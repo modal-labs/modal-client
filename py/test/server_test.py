@@ -61,6 +61,33 @@ def test_basic_server_registration(client, servicer):
         assert http_config.port == 8000
 
 
+def test_server_list_containers(client, servicer):
+    server_app.deploy(name="test", client=client)
+    function_id = servicer.app_objects[server_app.app_id]["BasicServer"]
+    response_container = api_pb2.FlashContainerListResponse.Container(
+        task_id="ta-123",
+        host="server.example.com",
+        port=443,
+    )
+    server = Server.from_name("test", "BasicServer", client=client)
+
+    with servicer.intercept() as ctx:
+        ctx.add_response(
+            "FlashContainerList",
+            api_pb2.FlashContainerListResponse(containers=[response_container]),
+        )
+        containers = server._experimental_list_containers()
+
+    assert containers == [
+        modal.types.ServerContainerInfo(
+            container_id="ta-123",
+            host="server.example.com",
+            port=443,
+        )
+    ]
+    assert ctx.pop_request("FlashContainerList").function_id == function_id
+
+
 def test_sessioned_server_registration(client, servicer):
     app = modal.App("sessioned-server-test", include_source=False)
 

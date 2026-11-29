@@ -2751,7 +2751,6 @@ def test_server_container_entry_lifecycle(servicer, tmp_path):
     subprocess using the deployed function definition and app layout. Server tasks
     leave Flash registration and deregistration to the worker-side HTTP relay.
     """
-    servicer.flash_rpc_calls = []
     deployed_server_support_definitions = isolated_deploy("test.supports.functions", "server_app")
 
     container_process = _run_container_process_auto(
@@ -2770,6 +2769,7 @@ def test_server_container_entry_lifecycle(servicer, tmp_path):
     assert f"[server_lifecycle_events:{expected_events}]" in stdout.decode(), f"stdout: {stdout.decode()}"
     assert "[server_is_local:False]" in stdout.decode(), f"stdout: {stdout.decode()}"
 
+    assert servicer.container_server_lifecycle_ready_count == 1
     assert servicer.flash_rpc_calls == []
 
 

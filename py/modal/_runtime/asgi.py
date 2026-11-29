@@ -14,8 +14,8 @@ from modal._utils.blob_utils import MAX_OBJECT_SIZE_BYTES
 from modal._utils.package_utils import parse_major_minor_version
 from modal.config import logger
 from modal.exception import ExecutionError, InvalidError
-from modal.experimental import stop_fetching_inputs
 
+from .container_io_manager import ContainerIOManager
 from .execution_context import current_attempt_token, current_function_call_id
 
 FIRST_MESSAGE_TIMEOUT_SECONDS = 5.0
@@ -523,6 +523,6 @@ def web_server_proxy(host: str, port: int):
         except aiohttp.ClientConnectorError as exc:
             # If the server is not running or not reachable, we should stop fetching new inputs.
             logger.warning(f"Terminating runner due to @web_server connection issue: {exc}")
-            await stop_fetching_inputs.aio()  # type: ignore
+            await ContainerIOManager.stop_fetching_inputs.aio()
 
     return web_server_proxy_app
