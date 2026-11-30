@@ -27,15 +27,6 @@ from ..cls import _Cls
 from ..exception import InvalidError as InvalidError
 from ..partial_function import clustered as _public_clustered, localized as localized
 from ..secret import _Secret as _Secret
-from .stream import (
-    AppendResult as AppendResult,
-    Entry as Entry,
-    IdempotencyConflict as IdempotencyConflict,
-    Stream as Stream,
-    StreamInfo as StreamInfo,
-    StreamToken as StreamToken,
-    StreamWriter as StreamWriter,
-)
 
 
 @synchronizer.create_blocking

@@ -14,13 +14,13 @@ from typing import Any, Literal
 
 from synchronicity import classproperty
 
-from .._environments import _Environment
-from .._object import _get_environment_name
-from .._utils.async_utils import synchronize_api
-from .._utils.http_utils import ClientSessionRegistry
-from ..client import _Client
-from ..config import DEFAULT_STREAMS_URL, config, logger
-from ..exception import (
+from ._environments import _Environment
+from ._object import _get_environment_name
+from ._utils.async_utils import synchronize_api
+from ._utils.http_utils import ClientSessionRegistry
+from .client import _Client
+from .config import DEFAULT_STREAMS_URL, config, logger
+from .exception import (
     AlreadyExistsError,
     AuthError,
     ConflictError,
@@ -30,7 +30,7 @@ from ..exception import (
     PermissionDeniedError,
     ServiceError,
 )
-from ..sandbox._sandbox import _Sandbox
+from .sandbox._sandbox import _Sandbox
 
 ENVIRONMENT_HEADER = "x-streams-environment"
 # URL-safe characters only, since names appear in URL paths; 64 matches other Modal object names.
@@ -256,7 +256,7 @@ class _StreamManager:
 
         Examples:
             ```python notest
-            modal.experimental.Stream.objects.delete("my-stream")
+            modal._stream.Stream.objects.delete("my-stream")
             ```
         """
         stream = _Stream.from_name(name, environment_name=environment_name, client=client)
@@ -278,14 +278,14 @@ class _Stream:
     and follow it for new values until it is sealed. Any number of handles, in any
     process, may append to the same stream.
 
-    Streams are in limited preview: other workspaces get a `PermissionDeniedError`.
+    Streams are internal to Modal and not available to customers: other workspaces get a `PermissionDeniedError`.
 
     **Usage**
 
     ```python notest
     import modal
 
-    stream = modal.experimental.Stream.from_name("my-stream", create_if_missing=True)
+    stream = modal._stream.Stream.from_name("my-stream", create_if_missing=True)
     stream.append({"role": "user", "content": "hi"}, idempotency_key="turn-1")
     for entry in stream.read(follow=True):
         print(entry.seq, entry.value)

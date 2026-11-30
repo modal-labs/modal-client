@@ -14,6 +14,7 @@ import jwt
 import pytest_asyncio
 
 from modal import App, Sandbox
+from modal._stream import MAX_VALUE_BYTES, AppendResult, IdempotencyConflict, Stream, StreamInfo, StreamToken
 from modal._utils.http_utils import run_temporary_http_server
 from modal.client import Client
 from modal.exception import (
@@ -24,8 +25,6 @@ from modal.exception import (
     PermissionDeniedError,
     ServiceError,
 )
-from modal.experimental import IdempotencyConflict, Stream, StreamInfo
-from modal.experimental.stream import MAX_VALUE_BYTES, AppendResult, StreamToken
 from modal_proto import api_pb2
 
 WORKSPACE_ID = "ac-" + "a" * 22
@@ -343,7 +342,7 @@ async def test_from_name_and_append(client, servicer, service, monkeypatch):
         Stream.from_name("a.b", client=client)
 
     # An empty setting means the default service, here pointed at the fake one.
-    monkeypatch.setattr("modal.experimental.stream.DEFAULT_STREAMS_URL", os.environ["MODAL_STREAMS_URL"])
+    monkeypatch.setattr("modal._stream.DEFAULT_STREAMS_URL", os.environ["MODAL_STREAMS_URL"])
     monkeypatch.setenv("MODAL_STREAMS_URL", "")
     assert await Stream.from_name("s", client=client).append.aio("e") == AppendResult(seq=5, deduped=False)
 
@@ -392,7 +391,7 @@ async def test_append_many_dedupe(client, service):
 
 @pytest.mark.asyncio
 async def test_fork(client, service, monkeypatch):
-    monkeypatch.setattr("modal.experimental.stream.RETRY_MAX_DELAY_S", 0)
+    monkeypatch.setattr("modal._stream.RETRY_MAX_DELAY_S", 0)
     stream = Stream.from_name("s", create_if_missing=True, retention=timedelta(days=3), client=client)
     await stream.append_many.aio(["a", "b", "c"])
     fork = await stream.fork.aio("f", at=2, retention=timedelta(hours=2))
@@ -483,7 +482,7 @@ async def test_follow_resumes_after_dropped_connection(client, service):
 async def test_follow_gives_up_on_repeated_errors(client, service, monkeypatch):
     # Each scripted error waits 0.02 s, far inside the 0.5 s deadline, so scheduling delays cannot flake this.
     for name, value in [("RETRY_DEADLINE_S", 0.5), ("RETRY_BASE_DELAY_S", 0.02), ("RETRY_MAX_DELAY_S", 0.02)]:
-        monkeypatch.setattr(f"modal.experimental.stream.{name}", value)
+        monkeypatch.setattr(f"modal._stream.{name}", value)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     service.follow_script = [503] * 100
     with pytest.raises(ServiceError, match="read failed"):
@@ -547,7 +546,7 @@ async def test_writer_reports_written_and_conflicts(client, service):
 
 @pytest.mark.asyncio
 async def test_writer_waits_while_full(client, service, monkeypatch):
-    monkeypatch.setattr("modal.experimental.stream.WRITER_MAX_PENDING", 1)
+    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 1)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     service.hold_appends = asyncio.Event()
     async with stream.writer() as w:
@@ -563,7 +562,7 @@ async def test_writer_waits_while_full(client, service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_writer_sync_append_from_threads(client, service, monkeypatch):
-    monkeypatch.setattr("modal.experimental.stream.WRITER_MAX_PENDING", 20)
+    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 20)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     w = stream.writer()
 
@@ -595,7 +594,7 @@ async def test_writer_close_again_after_a_cancelled_close(client, service):
 
 @pytest.mark.asyncio
 async def test_writer_close_rejects_waiting_append(client, service, monkeypatch):
-    monkeypatch.setattr("modal.experimental.stream.WRITER_MAX_PENDING", 1)
+    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 1)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     service.hold_appends = asyncio.Event()
     w = stream.writer()
@@ -634,7 +633,7 @@ async def test_access_tokens(client, service, monkeypatch):
     async def no_client():
         raise AssertionError("token handles must not create a Modal client")
 
-    monkeypatch.setattr("modal.experimental.stream._Client.from_env", no_client)
+    monkeypatch.setattr("modal._stream._Client.from_env", no_client)
     writer = Stream.from_token(write_token, name="s")
     assert await writer.append.aio("a") == AppendResult(1, False)
     async with writer.writer() as w:
@@ -765,7 +764,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
     await stream.seal.aio()
     assert [e.value async for e in stream.read.aio(follow=True)] == [inline, large, big, None, {"gen": 1}]
 
-    monkeypatch.setattr("modal.experimental.stream.MAX_BLOB_BYTES", MAX_VALUE_BYTES * 2)
+    monkeypatch.setattr("modal._stream.MAX_BLOB_BYTES", MAX_VALUE_BYTES * 2)
     with pytest.raises(InvalidError, match=f"limited to {MAX_VALUE_BYTES * 2} bytes"):
         await stream.append.aio("x" * MAX_VALUE_BYTES * 2)
     sent = len(service.requests)
@@ -777,7 +776,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_writer_uploads_large_values_before_queueing(client, service, monkeypatch):
-    monkeypatch.setattr("modal.experimental.stream.MAX_CONCURRENT_UPLOADS", 2)
+    monkeypatch.setattr("modal._stream.MAX_CONCURRENT_UPLOADS", 2)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     values = [f"{n}" * MAX_VALUE_BYTES for n in range(5)]
     service.hold_uploads = asyncio.Event()
@@ -800,7 +799,7 @@ async def test_writer_uploads_large_values_before_queueing(client, service, monk
 @pytest.mark.asyncio
 async def test_uploads_hold_a_bounded_number_of_bytes(client, service, monkeypatch):
     # Two values just over the inline limit fill the budget, so a third waits although four uploads may run.
-    monkeypatch.setattr("modal.experimental.stream.UPLOAD_BUDGET_BYTES", 2 * MAX_VALUE_BYTES)
+    monkeypatch.setattr("modal._stream.UPLOAD_BUDGET_BYTES", 2 * MAX_VALUE_BYTES)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     values = [f"{n}" * MAX_VALUE_BYTES for n in range(4)]
     service.hold_uploads = asyncio.Event()
@@ -812,7 +811,7 @@ async def test_uploads_hold_a_bounded_number_of_bytes(client, service, monkeypat
     assert service.max_uploading == 2
 
     # A value larger than the whole budget still uploads.
-    monkeypatch.setattr("modal.experimental.stream.UPLOAD_BUDGET_BYTES", 1000)
+    monkeypatch.setattr("modal._stream.UPLOAD_BUDGET_BYTES", 1000)
     large = "z" * (2 * MAX_VALUE_BYTES)
     assert await stream.append.aio(large) == AppendResult(5, False)
     assert (await asyncio.to_thread(stream.__getitem__, 5)).value == large
