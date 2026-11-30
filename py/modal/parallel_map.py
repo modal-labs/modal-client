@@ -1420,7 +1420,12 @@ class _MapItemContext:
         delay_ms: float | None
         if item.result.status == api_pb2.GenericResult.GENERIC_STATUS_INTERNAL_FAILURE:
             self.internal_failure_count += 1
-            delay_ms = 0 if self.internal_failure_count < MAX_INTERNAL_FAILURE_COUNT else None
+            if self.internal_failure_count < MAX_INTERNAL_FAILURE_COUNT:
+                delay_ms = 0
+            else:
+                delay_ms = None
+                attempts = self.retry_count + 1
+                item.result.exception = f"Input failed after {attempts} attempts. {item.result.exception}".rstrip()
         else:
             delay_ms = self.retry_manager.get_delay_ms()
 

@@ -408,7 +408,9 @@ def test_map_stops_after_repeated_lost_input_checks(client, setup_app_and_functi
     with servicer.intercept() as ctx:
         ctx.set_responder("MapCheckInputs", all_lost)
         with app.run(client=client):
-            with pytest.raises(InternalFailure, match="Server has lost track of input"):
+            with pytest.raises(
+                InternalFailure, match="^Input failed after 8 attempts. Server has lost track of input$"
+            ):
                 list(f.map([1]))
         assert fetch_input_plane_request_counts(ctx) == (1, 7)
 

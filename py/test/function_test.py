@@ -465,10 +465,22 @@ def _attempt_await_response(status: "api_pb2.GenericResult.GenericStatus.ValueTy
             [_attempt_await_response(api_pb2.GenericResult.GENERIC_STATUS_INTERNAL_FAILURE)]
             * MAX_INTERNAL_FAILURE_COUNT,
             None,
-            pytest.raises(InternalFailure),
+            pytest.raises(InternalFailure, match=f"^Input failed after {MAX_INTERNAL_FAILURE_COUNT} attempts\\.$"),
             MAX_INTERNAL_FAILURE_COUNT,
             0,
             id="internal failure max",
+        ),
+        # The attempt count in the final InternalFailure includes attempts retried under the user's retry policy.
+        pytest.param(
+            input_plane_func_with_immediate_retry,
+            [_attempt_await_response(api_pb2.GenericResult.GENERIC_STATUS_FAILURE)]
+            + [_attempt_await_response(api_pb2.GenericResult.GENERIC_STATUS_INTERNAL_FAILURE)]
+            * MAX_INTERNAL_FAILURE_COUNT,
+            None,
+            pytest.raises(InternalFailure, match=f"^Input failed after {MAX_INTERNAL_FAILURE_COUNT + 1} attempts\\.$"),
+            MAX_INTERNAL_FAILURE_COUNT + 1,
+            0,
+            id="internal failure max after a user retry",
         ),
         # The client should raise a RemoteError and not retry when it receives a GENERIC_STATUS_UNSPECIFIED status.
         pytest.param(
