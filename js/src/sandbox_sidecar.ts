@@ -32,7 +32,6 @@ import {
 } from "./sandbox";
 import { SandboxFilesystem } from "./sandbox_fs";
 import type {
-  SidecarCreateOptions,
   SidecarCreateRequest,
   SidecarCreateResult,
 } from "./sandbox_common";
@@ -83,7 +82,7 @@ type SandboxSidecarCommandRouter = Pick<
 type SandboxSidecarAccess = {
   client: ModalClient;
   ensureAttached(): void;
-  validateCreate(options: SidecarCreateOptions): void;
+  validateCreate(params: SidecarCreateParams | undefined): void;
   create(request: SidecarCreateRequest): Promise<SidecarCreateResult>;
   exec(
     command: string[],
@@ -291,13 +290,7 @@ export class SidecarService {
         `experimentalMemoryReserveConsumeMiB must be a positive integer number of MiB, got: ${params.experimentalMemoryReserveConsumeMiB}`,
       );
     }
-
-    this.#access.validateCreate({
-      hasCloudBucketMounts:
-        Object.keys(params?.cloudBucketMounts ?? {}).length > 0,
-      hasProxy: params?.proxy !== undefined,
-      includeOidcIdentityToken: params?.includeOidcIdentityToken ?? false,
-    });
+    this.#access.validateCreate(params);
 
     // Secrets and params.env are sent as ordered secret sources rather than
     // folded into a server-side Secret. Locally-created Secrets (fromObject)

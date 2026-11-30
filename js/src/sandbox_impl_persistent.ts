@@ -43,7 +43,6 @@ import {
 } from "./sandbox";
 import {
   type SandboxImpl,
-  type SidecarCreateOptions,
   type SidecarCreateRequest,
   type SidecarCreateResult,
   tunnelsFromProtos,
@@ -724,10 +723,6 @@ export class SandboxImplPersistent implements SandboxImpl {
     } catch (err) {
       throw err instanceof ExecNotSentError ? err.inner : err;
     }
-  }
-
-  validateSidecarCreate(options: SidecarCreateOptions): void {
-    new SandboxImplV2(this.client, "").validateSidecarCreate(options);
   }
 
   async createSidecar(

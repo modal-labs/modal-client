@@ -86,9 +86,6 @@ type sandboxImpl interface {
 	reloadVolumes(ctx context.Context, containerID string, timeout time.Duration) error
 	exec(ctx context.Context, command []string, params *SandboxExecParams, containerID string) (*ContainerProcess, error)
 
-	// validateSidecarCreate rejects sidecar options that createSidecar cannot
-	// provide on this backend.
-	validateSidecarCreate(params *SidecarCreateParams) error
 	createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error)
 }
 
@@ -538,34 +535,6 @@ func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params 
 	}
 
 	return newContainerProcess(commandRouterClient, impl.modalClient().logger, taskID, execID, *params, deadline), nil
-}
-
-// createSidecarViaTcr creates a sidecar container over the Sandbox's task
-// command router connection.
-func createSidecarViaTcr(ctx context.Context, impl sandboxImpl, in sidecarCreateInputs) (sidecarCreateResult, error) {
-	taskID, client, err := impl.getCommandRouter(ctx)
-	if err != nil {
-		return sidecarCreateResult{}, err
-	}
-
-	req := pb.TaskContainerCreateRequest_builder{
-		TaskId:                  taskID,
-		ContainerName:           in.name,
-		ImageId:                 in.image.ImageID,
-		Args:                    in.params.Command,
-		Workdir:                 in.params.Workdir,
-		SecretSources:           in.secretSources,
-		VolumeMounts:            in.volumeMounts,
-		NetworkAccess:           in.networkAccess,
-		PtyInfo:                 in.ptyInfo,
-		MemoryReserveConsumeMib: in.memoryReserveConsumeMib,
-	}.Build()
-
-	resp, err := client.ContainerCreate(ctx, req)
-	if err != nil {
-		return sidecarCreateResult{}, sidecarCreateError(err)
-	}
-	return sidecarCreateResult{containerID: resp.GetContainerId(), containerName: resp.GetContainerName()}, nil
 }
 
 // pollExitSnapshot polls rpcGetExitSnapshot until the exit snapshot of impl's

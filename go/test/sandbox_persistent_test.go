@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -171,12 +170,6 @@ func handleSidecarCreate(mock *grpcmock.MockClient, g *gomega.WithT, wantSandbox
 
 func createSidecar(t *testing.T, sb *modal.Sandbox) (string, error) {
 	t.Helper()
-	// An empty value still opts out, so the variable is removed after t.Setenv
-	// arranges for it to be restored.
-	t.Setenv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "")
-	if err := os.Unsetenv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE"); err != nil {
-		t.Fatal(err)
-	}
 	sidecar, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &modal.Image{ImageID: "im-1"}, nil)
 	if err != nil {
 		return "", err

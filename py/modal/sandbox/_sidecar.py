@@ -30,6 +30,7 @@ from ._common import (
     default_pty_info,
 )
 from ._filesystem import _SandboxFilesystem
+from ._impl_v1 import SandboxImplV1
 
 _MAIN_CONTAINER_NAME: str = "main"
 
@@ -404,11 +405,12 @@ class _SidecarManager:
         mounted_objects = validate_volumes(volumes if volumes is not None else {})
         cloud_bucket_mounts = [(path, v) for path, v in mounted_objects if isinstance(v, _CloudBucketMount)]
         validated_volumes = [(path, v) for path, v in mounted_objects if isinstance(v, _Volume)]
-        self._sandbox._impl.validate_sidecar_create(
-            cloud_bucket_mounts=cloud_bucket_mounts,
-            has_proxy=proxy is not None,
-            include_oidc_identity_token=include_oidc_identity_token,
-        )
+        if isinstance(self._sandbox._impl, SandboxImplV1):
+            self._sandbox._impl.validate_sidecar_create(
+                cloud_bucket_mounts=cloud_bucket_mounts,
+                has_proxy=proxy is not None,
+                include_oidc_identity_token=include_oidc_identity_token,
+            )
 
         if image._mount_layers:
             raise InvalidError(

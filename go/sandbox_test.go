@@ -8,7 +8,6 @@ import (
 	"io"
 	"iter"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2578,20 +2577,7 @@ func newSidecarCreateSandboxWithID(mock *mockSandboxContainerCreateV2Client, san
 	}, sandboxID)
 }
 
-// useDefaultSidecarCreatePath clears an opt-out inherited from the developer's
-// environment so the test exercises the default create path. t.Setenv restores
-// the original value on cleanup, but an empty value still counts as an opt-out,
-// so the variable is removed outright.
-func useDefaultSidecarCreatePath(t *testing.T) {
-	t.Helper()
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "")
-	if err := os.Unsetenv(controlPlaneSidecarCreateEnvVar); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSidecarCreateBuildsControlPlaneRequest(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -2643,7 +2629,6 @@ func TestSidecarCreateBuildsControlPlaneRequest(t *testing.T) {
 }
 
 func TestSidecarCreateForwardsVolumesAndCloudBucketMounts(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -2677,37 +2662,34 @@ func TestSidecarCreateForwardsVolumesAndCloudBucketMounts(t *testing.T) {
 	g.Expect(cloudBucketMounts[0].GetCredentialsSecretId()).To(gomega.Equal("st-bucket"))
 }
 
+type countingSecretHydrator struct {
+	calls atomic.Int32
+}
+
+func (h *countingSecretHydrator) hydrate(context.Context, *Client) (string, error) {
+	h.calls.Add(1)
+	return "st-hydrated", nil
+}
+
 func TestSidecarCreateRejectsCloudBucketMountsOnV1Sandbox(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{}
 	sb := newSidecarCreateSandboxWithID(mock, testV1SandboxID)
+	hydrator := &countingSecretHydrator{}
 
 	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, &SidecarCreateParams{
-		CloudBucketMounts: map[string]*CloudBucketMount{"/mnt/s3": {BucketName: "my-bucket"}},
+		CloudBucketMounts: map[string]*CloudBucketMount{
+			"/mnt/s3": {BucketName: "my-bucket", Secret: &Secret{hydrator: hydrator}},
+		},
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.ContainSubstring("V1 Sandboxes"))
-	g.Expect(mock.gotReq).To(gomega.BeNil())
-}
-
-func TestSidecarCreateRejectsCloudBucketMountsWhenOptedOut(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "0")
-	g := gomega.NewWithT(t)
-
-	mock := &mockSandboxContainerCreateV2Client{}
-	sb := newSidecarCreateSandbox(mock)
-
-	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, &SidecarCreateParams{
-		CloudBucketMounts: map[string]*CloudBucketMount{"/mnt/s3": {BucketName: "my-bucket"}},
-	})
-	g.Expect(err).Should(gomega.HaveOccurred())
-	g.Expect(err.Error()).To(gomega.ContainSubstring("=0"))
+	g.Expect(hydrator.calls.Load()).To(gomega.BeZero(), "it should reject the mount before resolving its Secret")
 	g.Expect(mock.gotReq).To(gomega.BeNil())
 }
 
 func TestSidecarCreateRejectsNilCloudBucketMount(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{}
@@ -2723,7 +2705,6 @@ func TestSidecarCreateRejectsNilCloudBucketMount(t *testing.T) {
 }
 
 func TestSidecarCreateOmitsEmptyOptionalFields(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -2755,7 +2736,6 @@ func volumeMountsByPath(mounts []*pb.VolumeMount) map[string]*pb.VolumeMount {
 }
 
 func TestSidecarCreateForwardsVolumeMountsToControlPlane(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -2813,12 +2793,12 @@ func (m *mockContainerCreateStub) TaskContainerCreate(
 	}.Build(), nil
 }
 
-func TestSidecarCreateForwardsVolumeMountsOverCommandRouter(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "0")
+func TestSidecarCreateForwardsVolumeMountsOverCommandRouterForV1Sandbox(t *testing.T) {
+	t.Parallel()
 	g := gomega.NewWithT(t)
 
 	stub := &mockContainerCreateStub{}
-	sb := newReadinessSandbox(t, sandboxVersionV2, stub)
+	sb := newReadinessSandbox(t, sandboxVersionV1, stub)
 
 	readOnly := true
 	readOnlyVolume := (&Volume{VolumeID: "vo-data", Name: "data"}).WithMountOptions(&VolumeMountOptionsParams{
@@ -2864,21 +2844,21 @@ func TestSidecarCreateRejectsInvalidVolumes(t *testing.T) {
 			wantSubstring: "/mnt/a, /mnt/b",
 		},
 	}
-	createPaths := []struct {
-		name            string
-		useControlPlane string
+	sandboxVersions := []struct {
+		name      string
+		sandboxID string
 	}{
-		{"control plane", "1"},
-		{"command router", "0"},
+		{"V2", testV2SandboxID},
+		{"V1", testV1SandboxID},
 	}
 	for _, tc := range cases {
-		for _, createPath := range createPaths {
-			t.Run(tc.name+" via "+createPath.name, func(t *testing.T) {
-				t.Setenv(controlPlaneSidecarCreateEnvVar, createPath.useControlPlane)
+		for _, version := range sandboxVersions {
+			t.Run(tc.name+" on "+version.name, func(t *testing.T) {
+				t.Parallel()
 				g := gomega.NewWithT(t)
 
 				mock := &mockSandboxContainerCreateV2Client{}
-				sb := newSidecarCreateSandbox(mock)
+				sb := newSidecarCreateSandboxWithID(mock, version.sandboxID)
 
 				_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, &SidecarCreateParams{
 					Volumes: tc.volumes,
@@ -2894,7 +2874,6 @@ func TestSidecarCreateRejectsInvalidVolumes(t *testing.T) {
 }
 
 func TestSidecarCreateMapsGRPCErrors(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 
 	cases := []struct {
 		name    string
@@ -2926,8 +2905,7 @@ func TestSidecarCreateMapsGRPCErrors(t *testing.T) {
 	}
 }
 
-func TestSidecarCreateUsesControlPlaneByDefault(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
+func TestSidecarCreateUsesControlPlaneForV2Sandbox(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -2941,24 +2919,6 @@ func TestSidecarCreateUsesControlPlaneByDefault(t *testing.T) {
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(container.ContainerID).To(gomega.Equal("sb-test-ctr-SIDECAR123"))
 	g.Expect(mock.gotReq).ShouldNot(gomega.BeNil(), "it should have called the Modal server")
-}
-
-func TestSidecarCreateSkipsControlPlaneWhenOptedOut(t *testing.T) {
-	for _, optOut := range []string{"0", "false"} {
-		t.Run(optOut, func(t *testing.T) {
-			t.Setenv(controlPlaneSidecarCreateEnvVar, optOut)
-			g := gomega.NewWithT(t)
-
-			mock := &mockSandboxContainerCreateV2Client{}
-			sb := newSidecarCreateSandbox(mock)
-
-			// Opted out, the call goes over the Sandbox connection, which fails on the
-			// stubbed task ID lookup; what matters is that nothing reached the Modal server.
-			_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, nil)
-			g.Expect(err).To(gomega.MatchError(errNoTaskIDInTest), "it should have gone over the Sandbox connection")
-			g.Expect(mock.gotReq).To(gomega.BeNil(), "and it should not have called the Modal server")
-		})
-	}
 }
 
 func TestSidecarCreateSkipsControlPlaneForV1Sandbox(t *testing.T) {
@@ -2975,7 +2935,6 @@ func TestSidecarCreateSkipsControlPlaneForV1Sandbox(t *testing.T) {
 }
 
 func TestSidecarCreateRejectsDetachedSandbox(t *testing.T) {
-	useDefaultSidecarCreatePath(t)
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{}
@@ -3016,22 +2975,6 @@ func TestSidecarCreateLeavesIncludeOidcIdentityTokenUnsetByDefault(t *testing.T)
 	g.Expect(mock.gotReq.GetDefinition().GetIncludeOidcIdentityToken()).To(gomega.BeFalse())
 }
 
-func TestSidecarCreateRejectsIncludeOidcIdentityTokenWhenOptedOut(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "0")
-	g := gomega.NewWithT(t)
-
-	mock := &mockSandboxContainerCreateV2Client{}
-	sb := newSidecarCreateSandbox(mock)
-
-	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, &SidecarCreateParams{
-		IncludeOidcIdentityToken: true,
-	})
-	g.Expect(err).Should(gomega.HaveOccurred())
-	g.Expect(err).To(gomega.BeAssignableToTypeOf(InvalidError{}))
-	g.Expect(err.Error()).To(gomega.ContainSubstring(controlPlaneSidecarCreateEnvVar))
-	g.Expect(mock.gotReq).To(gomega.BeNil())
-}
-
 func TestSidecarCreateRejectsIncludeOidcIdentityTokenOnV1Sandbox(t *testing.T) {
 	g := gomega.NewWithT(t)
 
@@ -3047,7 +2990,6 @@ func TestSidecarCreateRejectsIncludeOidcIdentityTokenOnV1Sandbox(t *testing.T) {
 }
 
 func TestSidecarCreateForwardsProxy(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "1")
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -3066,7 +3008,6 @@ func TestSidecarCreateForwardsProxy(t *testing.T) {
 }
 
 func TestSidecarCreateLeavesProxyUnsetByDefault(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "1")
 	g := gomega.NewWithT(t)
 
 	mock := &mockSandboxContainerCreateV2Client{
@@ -3077,22 +3018,6 @@ func TestSidecarCreateLeavesProxyUnsetByDefault(t *testing.T) {
 	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(mock.gotReq.GetDefinition().HasProxyId()).To(gomega.BeFalse())
-}
-
-func TestSidecarCreateRejectsProxyWhenOptedOut(t *testing.T) {
-	t.Setenv(controlPlaneSidecarCreateEnvVar, "0")
-	g := gomega.NewWithT(t)
-
-	mock := &mockSandboxContainerCreateV2Client{}
-	sb := newSidecarCreateSandbox(mock)
-
-	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, &SidecarCreateParams{
-		Proxy: &Proxy{ProxyID: "pr-123"},
-	})
-	g.Expect(err).Should(gomega.HaveOccurred())
-	g.Expect(err).To(gomega.BeAssignableToTypeOf(InvalidError{}))
-	g.Expect(err.Error()).To(gomega.ContainSubstring(controlPlaneSidecarCreateEnvVar))
-	g.Expect(mock.gotReq).To(gomega.BeNil())
 }
 
 func TestSidecarCreateRejectsProxyOnV1Sandbox(t *testing.T) {

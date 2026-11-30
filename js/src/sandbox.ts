@@ -1533,7 +1533,11 @@ export class Sandbox {
           this.#impl.reloadVolumes(containerId, params),
         snapshotFilesystem: (containerId, params) =>
           this.#impl.snapshotFilesystem(containerId, params),
-        validateCreate: (options) => this.#impl.validateSidecarCreate(options),
+        validateCreate: (params) => {
+          if (this.#impl instanceof SandboxImplV1) {
+            this.#impl.validateSidecarCreate(params);
+          }
+        },
         create: (request) => this.#impl.createSidecar(request),
       });
     }

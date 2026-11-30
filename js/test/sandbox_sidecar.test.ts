@@ -234,17 +234,7 @@ test("SidecarFilesystem", async () => {
   );
 });
 
-// Clears an opt-out inherited from the developer's environment so the test
-// exercises the default create path.
-function useDefaultSidecarCreatePath() {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", undefined);
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-}
-
 test("sidecar create sends SandboxContainerCreateV2 to the control plane", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -325,7 +315,6 @@ test("sidecar create sends SandboxContainerCreateV2 to the control plane", async
 });
 
 test("sidecar create lets a later fromName Secret override a fromObject Secret", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -360,7 +349,6 @@ test("sidecar create lets a later fromName Secret override a fromObject Secret",
 });
 
 test("sidecar create forwards volumes and cloud bucket mounts", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -409,7 +397,10 @@ test("sidecar create rejects cloud bucket mounts for a V1 sandbox", async () => 
     newSandboxImpl(mc, V1_SANDBOX_ID, { taskId: "ta-v1-123" }),
   );
 
-  const bucketMount = mc.cloudBucketMounts.create("my-bucket");
+  const hydrate = vi.fn().mockResolvedValue("st-hydrated");
+  const bucketMount = mc.cloudBucketMounts.create("my-bucket", {
+    secret: new Secret("", undefined, { hydrate }),
+  });
 
   const create = sb.experimentalSidecars.create(
     "worker",
@@ -420,33 +411,11 @@ test("sidecar create rejects cloud bucket mounts for a V1 sandbox", async () => 
   );
   await expect(create).rejects.toThrow(InvalidError);
   await expect(create).rejects.toThrow("V1 Sandboxes");
-});
-
-test("sidecar create rejects cloud bucket mounts when opted out", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const { mockClient: mc } = createMockModalClients();
-  const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
-  );
-
-  const bucketMount = mc.cloudBucketMounts.create("my-bucket");
-
-  const create = sb.experimentalSidecars.create(
-    "worker",
-    new Image(mc, "im-built", ""),
-    {
-      cloudBucketMounts: { "/mnt/s3": bucketMount },
-    },
-  );
-  await expect(create).rejects.toThrow(InvalidError);
-  await expect(create).rejects.toThrow("=0");
+  // Rejected before the mount's Secret is resolved.
+  expect(hydrate).not.toHaveBeenCalled();
 });
 
 test("sidecar create rejects a null cloud bucket mount entry", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -465,7 +434,6 @@ test("sidecar create rejects a null cloud bucket mount entry", async () => {
 });
 
 test("sidecar create omits ephemeral secrets when no env vars are set", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -490,14 +458,10 @@ test("sidecar create omits ephemeral secrets when no env vars are set", async ()
   mock.assertExhausted();
 });
 
-test("sidecar create sends volume mounts over the command router", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
+test("sidecar create sends volume mounts over the command router for a V1 sandbox", async () => {
   const { mockClient: mc } = createMockModalClients();
   const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
+    newSandboxImpl(mc, V1_SANDBOX_ID, { taskId: "ta-v1-123" }),
   );
 
   const containerCreate = vi.fn().mockResolvedValue({
@@ -529,7 +493,7 @@ test("sidecar create sends volume mounts over the command router", async () => {
   expect(containerCreate).toHaveBeenCalledTimes(1);
   const request = containerCreate.mock
     .calls[0][0] as TaskContainerCreateRequest;
-  expect(request.taskId).toBe("ta-v2-123");
+  expect(request.taskId).toBe("ta-v1-123");
   expect(request.volumeMounts).toEqual([
     {
       volumeId: "vo-plain",
@@ -549,13 +513,11 @@ test("sidecar create sends volume mounts over the command router", async () => {
 });
 
 test("sidecar create rejects invalid volume entries", async () => {
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
-  const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
-  );
+  const sandboxes = [
+    new Sandbox(newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" })),
+    new Sandbox(newSandboxImpl(mc, V1_SANDBOX_ID, { taskId: "ta-v1-123" })),
+  ];
   const tryInit = vi.spyOn(TaskCommandRouterClientImpl, "tryInit");
   onTestFinished(() => tryInit.mockRestore());
 
@@ -571,8 +533,7 @@ test("sidecar create rejects invalid volume entries", async () => {
     ],
   ];
   for (const [volumes, expectedMessage] of cases) {
-    for (const useControlPlane of ["1", "0"]) {
-      vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", useControlPlane);
+    for (const sb of sandboxes) {
       const create = sb.experimentalSidecars.create(
         "worker",
         new Image(mc, "im-built", ""),
@@ -587,8 +548,7 @@ test("sidecar create rejects invalid volume entries", async () => {
   mock.assertExhausted();
 });
 
-test("sidecar create uses the control plane by default", async () => {
-  useDefaultSidecarCreatePath();
+test("sidecar create uses the control plane for a V2 sandbox", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -610,35 +570,9 @@ test("sidecar create uses the control plane by default", async () => {
   mock.assertExhausted();
 });
 
-// The three tests below register a Modal server create handler they expect
+// The two tests below register a Modal server create handler they expect
 // never to fire, so they deliberately skip mock.assertExhausted(). If a guard
 // ever inverts, the create succeeds and usedControlPlane flips, failing the test.
-
-test("sidecar create uses the command router when opted out", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
-  const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
-  );
-
-  let usedControlPlane = false;
-  mock.handleUnary("/SandboxContainerCreateV2", () => {
-    usedControlPlane = true;
-    return SandboxContainerCreateV2Response.create({
-      containerId: "sb-test-ctr-SIDECAR123",
-    });
-  });
-
-  // Opted out, this goes over the Sandbox connection, which is not mocked
-  // here; what matters is that nothing reached the Modal server.
-  await expect(
-    sb.experimentalSidecars.create("worker", new Image(mc, "im-built", "")),
-  ).rejects.toThrow();
-  expect(usedControlPlane).toBe(false);
-});
 
 test("sidecar create always uses the command router for a V1 sandbox", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
@@ -688,7 +622,6 @@ test("sidecar create rejects a detached sandbox", async () => {
 });
 
 test("sidecar create maps control plane errors", async () => {
-  useDefaultSidecarCreatePath();
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -750,27 +683,6 @@ test("sidecar create forwards includeOidcIdentityToken to the control plane", as
   mock.assertExhausted();
 });
 
-test("sidecar create rejects includeOidcIdentityToken when opted out", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const { mockClient: mc } = createMockModalClients();
-  const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
-  );
-
-  const create = sb.experimentalSidecars.create(
-    "with-token",
-    new Image(mc, "im-built", ""),
-    {
-      includeOidcIdentityToken: true,
-    },
-  );
-  await expect(create).rejects.toThrow(InvalidError);
-  await expect(create).rejects.toThrow("=0");
-});
-
 test("sidecar create rejects includeOidcIdentityToken for a V1 sandbox", async () => {
   const { mockClient: mc } = createMockModalClients();
   const sb = new Sandbox(
@@ -789,10 +701,6 @@ test("sidecar create rejects includeOidcIdentityToken for a V1 sandbox", async (
 });
 
 test("sidecar create forwards the proxy to the control plane", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "1");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
@@ -820,25 +728,31 @@ test("sidecar create forwards the proxy to the control plane", async () => {
   mock.assertExhausted();
 });
 
-test("sidecar create rejects a proxy when opted out of the control plane", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
+test("sidecar create treats a null proxy as no proxy for a V1 sandbox", async () => {
   const { mockClient: mc } = createMockModalClients();
   const sb = new Sandbox(
-    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
+    newSandboxImpl(mc, V1_SANDBOX_ID, { taskId: "ta-v1-123" }),
   );
 
-  const create = sb.experimentalSidecars.create(
-    "proxied",
+  const containerCreate = vi.fn().mockResolvedValue({
+    containerId: "sb-test-ctr-SIDECAR123",
+    containerName: "worker",
+  });
+  const tryInit = vi
+    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+    .mockResolvedValue({
+      containerCreate,
+      close: vi.fn(),
+    } as unknown as TaskCommandRouterClientImpl);
+  onTestFinished(() => tryInit.mockRestore());
+
+  await sb.experimentalSidecars.create(
+    "worker",
     new Image(mc, "im-built", ""),
-    {
-      proxy: new Proxy("pr-123"),
-    },
+    { proxy: null as unknown as Proxy },
   );
-  await expect(create).rejects.toThrow(InvalidError);
-  await expect(create).rejects.toThrow("=0");
+
+  expect(containerCreate).toHaveBeenCalledTimes(1);
 });
 
 test("sidecar create rejects a proxy for a V1 sandbox", async () => {

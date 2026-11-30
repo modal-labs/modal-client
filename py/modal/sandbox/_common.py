@@ -859,16 +859,6 @@ class SandboxImpl(Protocol):
         container_id: str | None,
     ) -> _ContainerProcess[bytes] | _ContainerProcess[str]: ...
 
-    def validate_sidecar_create(
-        self,
-        *,
-        cloud_bucket_mounts: Sequence[tuple[str, _CloudBucketMount]],
-        has_proxy: bool,
-        include_oidc_identity_token: bool,
-    ) -> None:
-        """Reject sidecar options that `create_sidecar` cannot provide for this Sandbox."""
-        ...
-
     async def create_sidecar(
         self,
         *args: str,
@@ -885,10 +875,7 @@ class SandboxImpl(Protocol):
         pty_info: api_pb2.PTYInfo | None,
         memory_reserve_consume_mib: int | None,
     ) -> tuple[str, str]:
-        """Create a sidecar container and return its ID and name.
-
-        Options rejected by `validate_sidecar_create` are ignored here.
-        """
+        """Create a sidecar container and return its ID and name."""
         ...
 
     async def get_sidecar(self, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo: ...
@@ -1218,41 +1205,6 @@ async def exec_via_tcr(
         by_line=bufsize == 1,
         exec_deadline=time.monotonic() + int(timeout) if timeout else None,
     )
-
-
-async def create_sidecar_via_tcr(
-    impl: SandboxImpl,
-    *args: str,
-    name: str,
-    image_id: str,
-    secret_sources: Sequence[api_pb2.SecretSource],
-    workdir: str | None,
-    volume_mounts: Sequence[api_pb2.VolumeMount],
-    network_access: api_pb2.NetworkAccess,
-    pty_info: api_pb2.PTYInfo | None,
-    memory_reserve_consume_mib: int | None,
-) -> tuple[str, str]:
-    """Create a sidecar container through the task command router and return its ID and name.
-
-    Cloud bucket mounts, proxies and OIDC identity tokens are not supported on this path;
-    `validate_sidecar_create` rejects them before creation.
-    """
-    task_id, command_router_client = await command_router(impl)
-    create_resp = await command_router_client.container_create(
-        sr_pb2.TaskContainerCreateRequest(
-            task_id=task_id,
-            container_name=name,
-            image_id=image_id,
-            args=list(args),
-            workdir=workdir or "",
-            secret_sources=secret_sources,
-            volume_mounts=volume_mounts,
-            network_access=network_access,
-            pty_info=pty_info,
-            memory_reserve_consume_mib=memory_reserve_consume_mib,
-        )
-    )
-    return create_resp.container_id, create_resp.container_name or name
 
 
 async def get_sidecar_via_tcr(impl: SandboxImpl, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:

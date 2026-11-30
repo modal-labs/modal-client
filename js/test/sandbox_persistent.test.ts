@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
   App,
   ClientClosedError,
@@ -62,14 +62,6 @@ async function createPersistent(
 // convenient probe for the operations that follow the persistent Sandbox to its
 // running session.
 const SIDECAR_ID = "sb-ctr-1";
-
-beforeEach(() => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", undefined);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 function expectSidecarCreate(
   mock: MockGrpcClient,

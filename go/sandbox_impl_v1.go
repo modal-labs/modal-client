@@ -476,6 +476,8 @@ func (s *sandboxImplV1) snapshotMemory(ctx context.Context) (*SandboxSnapshot, e
 	return &SandboxSnapshot{SnapshotID: snapshotID, isV2: &isV2, client: s.client}, nil
 }
 
+// validateSidecarCreate rejects sidecar options that V1 Sandboxes do not
+// support.
 func (s *sandboxImplV1) validateSidecarCreate(params *SidecarCreateParams) error {
 	if len(params.CloudBucketMounts) > 0 {
 		return InvalidError{Exception: "CloudBucketMounts are not supported in sidecars of V1 Sandboxes. A Sandbox is V1 when it has a GPU or MODAL_SANDBOX_V2=0 is set; contact Modal support for more information"}
@@ -490,5 +492,27 @@ func (s *sandboxImplV1) validateSidecarCreate(params *SidecarCreateParams) error
 }
 
 func (s *sandboxImplV1) createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error) {
-	return createSidecarViaTcr(ctx, s, in)
+	taskID, client, err := s.getCommandRouter(ctx)
+	if err != nil {
+		return sidecarCreateResult{}, err
+	}
+
+	req := pb.TaskContainerCreateRequest_builder{
+		TaskId:                  taskID,
+		ContainerName:           in.name,
+		ImageId:                 in.image.ImageID,
+		Args:                    in.params.Command,
+		Workdir:                 in.params.Workdir,
+		SecretSources:           in.secretSources,
+		VolumeMounts:            in.volumeMounts,
+		NetworkAccess:           in.networkAccess,
+		PtyInfo:                 in.ptyInfo,
+		MemoryReserveConsumeMib: in.memoryReserveConsumeMib,
+	}.Build()
+
+	resp, err := client.ContainerCreate(ctx, req)
+	if err != nil {
+		return sidecarCreateResult{}, sidecarCreateError(err)
+	}
+	return sidecarCreateResult{containerID: resp.GetContainerId(), containerName: resp.GetContainerName()}, nil
 }

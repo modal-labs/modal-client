@@ -45,7 +45,6 @@ from ._common import (
     _validate_sandbox_env,
     apply_wait_response,
     command_router,
-    create_sidecar_via_tcr,
     exec_via_tcr,
     get_sidecar_via_tcr,
     list_sidecars_via_tcr,
@@ -83,9 +82,6 @@ from ._task_command_router_client import (
 
 if TYPE_CHECKING:
     import modal.app
-
-
-_CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR = "MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE"
 
 
 async def auth_metadata(client: _Client) -> list[tuple[str, str]]:
@@ -413,37 +409,6 @@ class SandboxImplV2:
     async def resume(self) -> None:
         raise NotImplementedError(_PERSISTENT_ONLY_MESSAGE.format("_experimental_resume()"))
 
-    @staticmethod
-    def _create_sidecar_via_control_plane() -> bool:
-        # Opt out via the `use_control_plane_sidecar_create` config setting to create
-        # sidecars over the task command router instead.
-        return config.get("use_control_plane_sidecar_create")
-
-    @staticmethod
-    def validate_sidecar_create(
-        *,
-        cloud_bucket_mounts: Sequence[tuple[str, _CloudBucketMount]],
-        has_proxy: bool,
-        include_oidc_identity_token: bool,
-    ) -> None:
-        if SandboxImplV2._create_sidecar_via_control_plane():
-            return
-        if cloud_bucket_mounts:
-            raise InvalidError(
-                "CloudBucketMount is not supported in sidecars when MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE=0 is set; "
-                "unset it to use cloud bucket mounts."
-            )
-        if has_proxy:
-            raise InvalidError(
-                "Sandbox._experimental_sidecars.create(proxy=...) is not supported when "
-                f"{_CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR}=0 is set; unset it to use a proxy."
-            )
-        if include_oidc_identity_token:
-            raise InvalidError(
-                f"include_oidc_identity_token is not supported when {_CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR}=0 is set; "
-                "unset it to use it."
-            )
-
     async def create_sidecar(
         self,
         *args: str,
@@ -461,22 +426,6 @@ class SandboxImplV2:
         memory_reserve_consume_mib: int | None,
     ) -> tuple[str, str]:
         client = await self._get_client()
-        if not self._create_sidecar_via_control_plane():
-            # TODO: Remove this path in favor of the control-plane creation below. Once it is gone,
-            # `create_sidecar_via_tcr` is only used by V1 Sandboxes and can move into `SandboxImplV1`.
-            return await create_sidecar_via_tcr(
-                self,
-                *args,
-                name=name,
-                image_id=image_id,
-                secret_sources=secret_sources,
-                workdir=workdir,
-                volume_mounts=volume_mounts,
-                network_access=network_access,
-                pty_info=pty_info,
-                memory_reserve_consume_mib=memory_reserve_consume_mib,
-            )
-
         cloud_bucket_mount_protos, cloud_bucket_credentials = cloud_bucket_mounts_to_proto(
             cloud_bucket_mounts, split_ephemeral_credentials=True
         )

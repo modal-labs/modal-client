@@ -10,6 +10,7 @@ import {
   type SandboxTagsGetResponse,
   type SandboxSetOutboundPolicyRequest,
 } from "../proto/modal_proto/api";
+import { TaskContainerCreateRequest } from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import {
   type ModalClient,
@@ -54,12 +55,10 @@ import {
   SB_LOGS_TASK_ID_TIMEOUT_SECONDS,
   type SandboxImpl,
   type SandboxImplParams,
-  type SidecarCreateOptions,
   type SidecarCreateRequest,
   type SidecarCreateResult,
   appIdFromWaitResponse,
   connectCommandRouter,
-  createSidecarViaTcr,
   execViaTcr,
   mountImageViaTcr,
   pollExitSnapshot,
@@ -78,6 +77,7 @@ import {
   waitUntilReadyViaTcr,
 } from "./sandbox_common";
 import type { ExperimentalOutboundPolicy } from "./experimental_outbound_policy";
+import type { SidecarCreateParams } from "./sandbox_sidecar";
 import { SandboxSnapshot } from "./sandbox_snapshot";
 import { mergeEnvIntoSecrets } from "./secret";
 import {
@@ -616,18 +616,19 @@ export class SandboxImplV1 implements SandboxImpl {
     return new SandboxSnapshot(this.client, snapshotId, { isV2: false });
   }
 
-  validateSidecarCreate(options: SidecarCreateOptions): void {
-    if (options.hasCloudBucketMounts) {
+  /** Rejects sidecar options that V1 Sandboxes do not support. */
+  validateSidecarCreate(params: SidecarCreateParams | undefined): void {
+    if (Object.keys(params?.cloudBucketMounts ?? {}).length > 0) {
       throw new InvalidError(
         "cloudBucketMounts are not supported in sidecars of V1 Sandboxes. A Sandbox is V1 when it has a GPU or MODAL_SANDBOX_V2=0 is set; contact Modal support for more information",
       );
     }
-    if (options.includeOidcIdentityToken) {
+    if (params?.includeOidcIdentityToken) {
       throw new InvalidError(
         "includeOidcIdentityToken is not supported for GPU Sandboxes",
       );
     }
-    if (options.hasProxy) {
+    if (params?.proxy != null) {
       throw new InvalidError("proxy is not supported for GPU Sandboxes");
     }
   }
@@ -635,7 +636,22 @@ export class SandboxImplV1 implements SandboxImpl {
   async createSidecar(
     request: SidecarCreateRequest,
   ): Promise<SidecarCreateResult> {
-    return createSidecarViaTcr(this, request);
+    const [taskId, client] = await this.getCommandRouter();
+    const resp = await client.containerCreate(
+      TaskContainerCreateRequest.create({
+        taskId,
+        containerName: request.containerName,
+        imageId: request.imageId,
+        args: request.command,
+        workdir: request.workdir ?? "",
+        secretSources: request.secretSources,
+        volumeMounts: request.volumeMounts,
+        networkAccess: request.networkAccess,
+        ptyInfo: request.ptyInfo,
+        memoryReserveConsumeMib: request.memoryReserveConsumeMiB,
+      }),
+    );
+    return { containerId: resp.containerId, containerName: resp.containerName };
   }
 }
 

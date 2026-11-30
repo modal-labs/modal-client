@@ -723,10 +723,6 @@ func (p *sandboxImplPersistent) exec(ctx context.Context, command []string, para
 	return process, err
 }
 
-func (p *sandboxImplPersistent) validateSidecarCreate(params *SidecarCreateParams) error {
-	return newSandboxImplV2(p.client, "", sandboxImplParams{}).validateSidecarCreate(params)
-}
-
 func (p *sandboxImplPersistent) createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error) {
 	return run(ctx, p, canReportPaused, func(s *sandboxImplV2) (sidecarCreateResult, error) { return s.createSidecar(ctx, in) })
 }

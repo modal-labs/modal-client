@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -16,21 +15,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-// controlPlaneSidecarCreateEnvVar opts a client out of sending sidecar create
-// requests to the Modal server: set it to "0" or "false" to create sidecars
-// over the Sandbox connection instead.
-const controlPlaneSidecarCreateEnvVar = "MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE"
-
-// controlPlaneSidecarCreateEnabled reports whether sidecar create sends its
-// request to the Modal server, which V2 Sandboxes do unless opted out.
-func controlPlaneSidecarCreateEnabled() bool {
-	value, isSet := os.LookupEnv(controlPlaneSidecarCreateEnvVar)
-	if !isSet {
-		return true
-	}
-	return parseBooleanFlag(value)
-}
 
 // sandboxImplV2 is the Sandbox backend whose control plane RPCs are the V2
 // Sandbox RPCs and whose stdio goes through the task command router.
@@ -532,36 +516,7 @@ func (s *sandboxImplV2) snapshotMemory(ctx context.Context) (*SandboxSnapshot, e
 	return &SandboxSnapshot{SnapshotID: resp.GetSnapshotId(), isV2: &isV2, client: s.client}, nil
 }
 
-func (s *sandboxImplV2) validateSidecarCreate(params *SidecarCreateParams) error {
-	if controlPlaneSidecarCreateEnabled() {
-		return nil
-	}
-	if len(params.CloudBucketMounts) > 0 {
-		return InvalidError{Exception: fmt.Sprintf(
-			"CloudBucketMounts are not supported in sidecars when %s=0 is set; unset it to use them",
-			controlPlaneSidecarCreateEnvVar,
-		)}
-	}
-	if params.IncludeOidcIdentityToken {
-		return InvalidError{Exception: fmt.Sprintf(
-			"IncludeOidcIdentityToken is not supported when %s=0 is set; unset it to use it",
-			controlPlaneSidecarCreateEnvVar,
-		)}
-	}
-	if params.Proxy != nil {
-		return InvalidError{Exception: fmt.Sprintf(
-			"Proxy is not supported when %s=0 is set; unset it to use a proxy",
-			controlPlaneSidecarCreateEnvVar,
-		)}
-	}
-	return nil
-}
-
 func (s *sandboxImplV2) createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error) {
-	if !controlPlaneSidecarCreateEnabled() {
-		return createSidecarViaTcr(ctx, s, in)
-	}
-
 	var workdir *string
 	if in.params.Workdir != "" {
 		workdir = &in.params.Workdir

@@ -4141,15 +4141,6 @@ class SidecarCreatePath(enum.Enum):
     CONTROL_PLANE = "control_plane"
 
 
-def _opt_out_of_control_plane_sidecar_create(monkeypatch) -> None:
-    monkeypatch.setenv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0")
-
-
-def _use_default_sidecar_create_path(monkeypatch) -> None:
-    """Clear an opt-out inherited from the developer's environment."""
-    monkeypatch.delenv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", raising=False)
-
-
 @pytest.fixture(params=list(SidecarCreatePath), ids=lambda path: path.value)
 def sidecar_create_path(request, monkeypatch) -> SidecarCreatePath:
     """Run a sidecar create test over both create paths.
@@ -4160,7 +4151,6 @@ def sidecar_create_path(request, monkeypatch) -> SidecarCreatePath:
     """
     if request.param is SidecarCreatePath.CONTROL_PLANE:
         monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-        _use_default_sidecar_create_path(monkeypatch)
     else:
         monkeypatch.setenv("MODAL_SANDBOX_V2", "0")
     return request.param
@@ -4388,7 +4378,6 @@ def test_sandbox_container_create_empty_cidr_allowlist_blocks_egress(app, servic
 @skip_non_subprocess
 def test_sandbox_container_create_targets_the_sandbox(app, servicer, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _use_default_sidecar_create_path(monkeypatch)
     image = mock.Mock()
     image.object_id = "im-test-1"
     image._mount_layers = []
@@ -4402,25 +4391,6 @@ def test_sandbox_container_create_targets_the_sandbox(app, servicer, monkeypatch
     (req,) = ctx.control_plane.get_requests("SandboxContainerCreateV2")
     assert req.sandbox_id == sb.object_id
     assert ctx.command_router.get_requests("TaskContainerCreate") == []
-
-
-@skip_non_subprocess
-def test_sandbox_container_create_opt_out_uses_sandbox_connection(app, servicer, monkeypatch):
-    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _opt_out_of_control_plane_sidecar_create(monkeypatch)
-    image = mock.Mock()
-    image.object_id = "im-test-1"
-    image._mount_layers = []
-
-    sb = Sandbox.create("bash", "-c", "sleep 100", app=app)
-    assert _get_sandbox_version(sb.object_id) == SandboxVersion.V2
-
-    with _intercept_sidecar_create(servicer) as ctx:
-        sb._experimental_sidecars.create("bash", "-c", "sleep 100", name="worker", image=image)
-
-    assert ctx.control_plane.get_requests("SandboxContainerCreateV2") == []
-    (req,) = ctx.command_router.get_requests("TaskContainerCreate")
-    assert req.container_name == "worker"
 
 
 @skip_non_subprocess
@@ -4530,7 +4500,6 @@ def test_sandbox_container_volume_mounts(app, servicer, sidecar_create_path):
 @skip_non_subprocess
 def test_sandbox_container_cloud_bucket_mounts(app, servicer, client, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _use_default_sidecar_create_path(monkeypatch)
 
     image = mock.Mock()
     image.object_id = "im-test-1"
@@ -4595,30 +4564,8 @@ def test_sandbox_container_cloud_bucket_mounts_require_a_v2_sandbox(app, service
 
 
 @skip_non_subprocess
-def test_sandbox_container_cloud_bucket_mounts_rejected_when_opted_out(app, servicer, monkeypatch):
-    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _opt_out_of_control_plane_sidecar_create(monkeypatch)
-    image = mock.Mock()
-    image.object_id = "im-test-1"
-    image._mount_layers = []
-
-    sb = Sandbox.create("bash", "-c", "sleep 100", app=app)
-
-    with pytest.raises(InvalidError, match="SIDECAR_CREATE=0"):
-        sb._experimental_sidecars.create(
-            "bash",
-            "-c",
-            "sleep 100",
-            name="worker",
-            image=image,
-            volumes={"/mnt": modal.CloudBucketMount(bucket_name="my-bucket")},
-        )
-
-
-@skip_non_subprocess
 def test_sandbox_container_create_forwards_include_oidc_identity_token(app, servicer, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _use_default_sidecar_create_path(monkeypatch)
     image = mock.Mock()
     image.object_id = "im-test-1"
     image._mount_layers = []
@@ -4661,32 +4608,8 @@ def test_sandbox_container_create_include_oidc_identity_token_requires_a_v2_sand
 
 
 @skip_non_subprocess
-def test_sandbox_container_create_include_oidc_identity_token_rejected_when_opted_out(app, servicer, monkeypatch):
-    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _opt_out_of_control_plane_sidecar_create(monkeypatch)
-    image = mock.Mock()
-    image.object_id = "im-test-1"
-    image._mount_layers = []
-
-    sb = Sandbox.create("bash", "-c", "sleep 100", app=app)
-    assert _get_sandbox_version(sb.object_id) == SandboxVersion.V2
-
-    with (
-        _intercept_sidecar_create(servicer) as ctx,
-        pytest.raises(InvalidError, match="SIDECAR_CREATE=0"),
-    ):
-        sb._experimental_sidecars.create(
-            "bash", "-c", "sleep 100", name="with-token", image=image, include_oidc_identity_token=True
-        )
-
-    assert ctx.command_router.get_requests("TaskContainerCreate") == []
-    assert ctx.control_plane.get_requests("SandboxContainerCreateV2") == []
-
-
-@skip_non_subprocess
 def test_sandbox_container_create_accepts_deserialized_dependencies(app, client, servicer, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _use_default_sidecar_create_path(monkeypatch)
     image = mock.Mock()
     image.object_id = "im-test-1"
     image._mount_layers = []
@@ -4709,7 +4632,6 @@ def test_sandbox_container_create_accepts_deserialized_dependencies(app, client,
 @skip_non_subprocess
 def test_sandbox_container_create_forwards_proxy(app, servicer, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _use_default_sidecar_create_path(monkeypatch)
     image = mock.Mock()
     image.object_id = "im-test-1"
     image._mount_layers = []
@@ -4730,25 +4652,6 @@ def test_sandbox_container_create_forwards_proxy(app, servicer, monkeypatch):
 
 
 @skip_non_subprocess
-def test_sandbox_container_create_proxy_rejected_when_opted_out(app, servicer, monkeypatch):
-    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
-    _opt_out_of_control_plane_sidecar_create(monkeypatch)
-    image = mock.Mock()
-    image.object_id = "im-test-1"
-    image._mount_layers = []
-
-    sb = Sandbox.create("bash", "-c", "sleep 100", app=app)
-
-    with _intercept_sidecar_create(servicer) as ctx, pytest.raises(InvalidError, match="SIDECAR_CREATE=0"):
-        sb._experimental_sidecars.create(
-            "bash", "-c", "sleep 100", name="proxied", image=image, proxy=Proxy.from_name("my-proxy")
-        )
-
-    assert ctx.command_router.get_requests("TaskContainerCreate") == []
-    assert ctx.control_plane.get_requests("SandboxContainerCreateV2") == []
-
-
-@skip_non_subprocess
 def test_sandbox_container_create_proxy_requires_a_v2_sandbox(app, servicer, monkeypatch):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "0")
     image = mock.Mock()
@@ -4763,6 +4666,7 @@ def test_sandbox_container_create_proxy_requires_a_v2_sandbox(app, servicer, mon
             "bash", "-c", "sleep 100", name="proxied", image=image, proxy=Proxy.from_name("my-proxy")
         )
 
+    assert ctx.control_plane.get_requests("ProxyGet") == []
     assert ctx.command_router.get_requests("TaskContainerCreate") == []
     assert ctx.control_plane.get_requests("SandboxContainerCreateV2") == []
 

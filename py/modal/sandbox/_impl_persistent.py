@@ -585,19 +585,6 @@ class SandboxImplPersistent:
 
     # Sidecar containers
 
-    def validate_sidecar_create(
-        self,
-        *,
-        cloud_bucket_mounts: Sequence[tuple[str, _CloudBucketMount]],
-        has_proxy: bool,
-        include_oidc_identity_token: bool,
-    ) -> None:
-        SandboxImplV2.validate_sidecar_create(
-            cloud_bucket_mounts=cloud_bucket_mounts,
-            has_proxy=has_proxy,
-            include_oidc_identity_token=include_oidc_identity_token,
-        )
-
     async def create_sidecar(
         self,
         *args: str,

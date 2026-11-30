@@ -20,7 +20,6 @@ import {
   type VolumeMount,
 } from "../proto/modal_proto/api";
 import {
-  TaskContainerCreateRequest,
   TaskReloadVolumesRequest,
   TaskSetExperimentalOutboundPolicyRequest,
   TaskSetNetworkAccessRequest,
@@ -192,19 +191,6 @@ function isTransientTaskIDLookupError(err: unknown): boolean {
 }
 
 /**
- * Sidecar options whose support depends on the Sandbox backend; checked by
- * {@link SandboxImpl.validateSidecarCreate} before a sidecar is created.
- *
- * @internal
- * @hidden
- */
-export type SidecarCreateOptions = {
-  hasCloudBucketMounts: boolean;
-  hasProxy: boolean;
-  includeOidcIdentityToken: boolean;
-};
-
-/**
  * Backend-independent description of a sidecar container to create.
  *
  * @internal
@@ -325,8 +311,6 @@ export interface SandboxImpl {
     containerId?: string,
   ): Promise<ContainerProcess>;
 
-  /** Reject sidecar options that `createSidecar` cannot provide on this backend. */
-  validateSidecarCreate(options: SidecarCreateOptions): void;
   createSidecar(request: SidecarCreateRequest): Promise<SidecarCreateResult>;
 }
 
@@ -986,32 +970,4 @@ export async function execViaTcr(
     params,
     deadline,
   );
-}
-
-/**
- * Create a sidecar container over the Sandbox's task command router connection.
- *
- * @internal
- * @hidden
- */
-export async function createSidecarViaTcr(
-  impl: SandboxImpl,
-  request: SidecarCreateRequest,
-): Promise<SidecarCreateResult> {
-  const [taskId, client] = await impl.getCommandRouter();
-  const resp = await client.containerCreate(
-    TaskContainerCreateRequest.create({
-      taskId,
-      containerName: request.containerName,
-      imageId: request.imageId,
-      args: request.command,
-      workdir: request.workdir ?? "",
-      secretSources: request.secretSources,
-      volumeMounts: request.volumeMounts,
-      networkAccess: request.networkAccess,
-      ptyInfo: request.ptyInfo,
-      memoryReserveConsumeMib: request.memoryReserveConsumeMiB,
-    }),
-  );
-  return { containerId: resp.containerId, containerName: resp.containerName };
 }

@@ -15,7 +15,6 @@ import {
 import { TaskSnapshotMemoryRequest } from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import { type ModalClient, type RetryOptions } from "./client";
-import { parseBooleanFlag } from "./config";
 import {
   AlreadyExistsError,
   ConflictError,
@@ -53,12 +52,10 @@ import {
   SB_LOGS_TASK_ID_TIMEOUT_SECONDS,
   type SandboxImpl,
   type SandboxImplParams,
-  type SidecarCreateOptions,
   type SidecarCreateRequest,
   type SidecarCreateResult,
   appIdFromWaitResponse,
   connectCommandRouter,
-  createSidecarViaTcr,
   execViaTcr,
   mountImageViaTcr,
   pollExitSnapshot,
@@ -91,23 +88,6 @@ import type {
   CommandRouterAccess,
   TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
-
-/**
- * Opts a client out of sending sidecar create requests to the Modal server:
- * set it to "0" or "false" to create sidecars over the Sandbox connection
- * instead.
- */
-const CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR =
-  "MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE";
-
-/**
- * Whether sidecar create sends its request to the Modal server, which V2
- * Sandboxes do unless opted out.
- */
-function useControlPlaneSidecarCreate(): boolean {
-  const value = process.env[CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR];
-  return value === undefined || parseBooleanFlag(value);
-}
 
 /**
  * Sandbox backend whose control plane RPCs are the V2 Sandbox RPCs and whose
@@ -650,33 +630,9 @@ export class SandboxImplV2 implements SandboxImpl {
     return new SandboxSnapshot(this.client, resp.snapshotId, { isV2: true });
   }
 
-  validateSidecarCreate(options: SidecarCreateOptions): void {
-    if (useControlPlaneSidecarCreate()) {
-      return;
-    }
-    if (options.hasCloudBucketMounts) {
-      throw new InvalidError(
-        `cloudBucketMounts are not supported in sidecars when ${CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR}=0 is set; unset it to use them`,
-      );
-    }
-    if (options.includeOidcIdentityToken) {
-      throw new InvalidError(
-        `includeOidcIdentityToken is not supported when ${CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR}=0 is set; unset it to use it`,
-      );
-    }
-    if (options.hasProxy) {
-      throw new InvalidError(
-        `proxy is not supported when ${CONTROL_PLANE_SIDECAR_CREATE_ENV_VAR}=0 is set; unset it to use a proxy`,
-      );
-    }
-  }
-
   async createSidecar(
     request: SidecarCreateRequest,
   ): Promise<SidecarCreateResult> {
-    if (!useControlPlaneSidecarCreate()) {
-      return createSidecarViaTcr(this, request);
-    }
     const resp = await this.client.cpClient.sandboxContainerCreateV2(
       SandboxContainerCreateV2Request.create({
         sandboxId: this.sandboxId,

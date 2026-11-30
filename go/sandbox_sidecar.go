@@ -220,8 +220,10 @@ func (s *sidecarServiceImpl) Create(ctx context.Context, name string, image *Ima
 	if err := s.sandbox.ensureAttached(); err != nil {
 		return nil, err
 	}
-	if err := s.sandbox.impl.validateSidecarCreate(params); err != nil {
-		return nil, err
+	if v1, isV1 := s.sandbox.impl.(*sandboxImplV1); isV1 {
+		if err := v1.validateSidecarCreate(params); err != nil {
+			return nil, err
+		}
 	}
 
 	var proxyID *string

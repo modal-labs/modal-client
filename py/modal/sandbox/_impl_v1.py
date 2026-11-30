@@ -51,7 +51,7 @@ from ._common import (
     SandboxImpl,
     _format_sandbox_create_timing_log,
     apply_wait_response,
-    create_sidecar_via_tcr,
+    command_router,
     exec_via_tcr,
     get_sidecar_via_tcr,
     list_sidecars_via_tcr,
@@ -374,6 +374,7 @@ class SandboxImplV1:
         has_proxy: bool,
         include_oidc_identity_token: bool,
     ) -> None:
+        """Reject sidecar options that V1 Sandboxes do not support."""
         if cloud_bucket_mounts:
             raise InvalidError(
                 "CloudBucketMount is not supported in sidecars of V1 Sandboxes. A Sandbox is V1 when it has a GPU "
@@ -558,18 +559,22 @@ class SandboxImplV1:
         pty_info: api_pb2.PTYInfo | None,
         memory_reserve_consume_mib: int | None,
     ) -> tuple[str, str]:
-        return await create_sidecar_via_tcr(
-            self,
-            *args,
-            name=name,
-            image_id=image_id,
-            secret_sources=secret_sources,
-            workdir=workdir,
-            volume_mounts=volume_mounts,
-            network_access=network_access,
-            pty_info=pty_info,
-            memory_reserve_consume_mib=memory_reserve_consume_mib,
+        task_id, command_router_client = await command_router(self)
+        create_resp = await command_router_client.container_create(
+            sr_pb2.TaskContainerCreateRequest(
+                task_id=task_id,
+                container_name=name,
+                image_id=image_id,
+                args=list(args),
+                workdir=workdir or "",
+                secret_sources=secret_sources,
+                volume_mounts=volume_mounts,
+                network_access=network_access,
+                pty_info=pty_info,
+                memory_reserve_consume_mib=memory_reserve_consume_mib,
+            )
         )
+        return create_resp.container_id, create_resp.container_name or name
 
     async def get_sidecar(self, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:
         return await get_sidecar_via_tcr(self, name, include_terminated)

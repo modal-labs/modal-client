@@ -3409,10 +3409,6 @@ test("updateNetworkPolicy sends correct request via mocked command router", asyn
 });
 
 test("sidecar snapshotFilesystem targets its container", async () => {
-  vi.stubEnv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", undefined);
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   const sb = new Sandbox(
     newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
