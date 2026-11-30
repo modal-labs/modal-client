@@ -164,19 +164,34 @@ def test_python_version_validation(builder_version):
 
 
 @pytest.mark.parametrize("builder_version", get_args(ImageBuilderVersion))
-def test_python_310_unsupported(servicer, client, server_url_env, modal_config, builder_version):
+@pytest.mark.parametrize("python_version,python_series", [("3.10", "3.10"), ("3.10.8", "3.10"), ("3.10t", "3.10t")])
+def test_python_310_unsupported(
+    servicer, client, server_url_env, modal_config, builder_version, python_version, python_series
+):
     with modal_config():
         with mock.patch("test.conftest.ImageBuilderVersion", Literal[builder_version]):  # type: ignore
-            for image in [
-                Image.debian_slim("3.10"),
-                Image.micromamba("3.10"),
-                Image.from_registry("ubuntu", add_python="3.10"),
-            ]:
-                with pytest.raises(InvalidError, match="Unsupported Python version: '3.10'"):
+            images = (
+                [Image.from_registry("ubuntu", add_python="3.10t")]
+                if python_version.endswith("t")
+                else [
+                    Image.debian_slim(python_version),
+                    Image.micromamba(python_version),
+                ]
+            )
+            if python_version == "3.10":
+                images.append(Image.from_registry("ubuntu", add_python=python_version))
+            for image in images:
+                with pytest.raises(InvalidError) as excinfo:
                     build_image(image, client)
+                assert str(excinfo.value) == (
+                    f"Python {python_series} is not supported by Modal 1.7.0 and later."
+                    " Use Python 3.11 or newer, or pin `modal<1.7.0`"
+                    f" to keep deploying Python {python_series} Images."
+                )
+                assert "builder" not in str(excinfo.value)
 
             with mock.patch.object(sys, "version_info", (3, 10, 0)):
-                with pytest.raises(InvalidError, match="Modal tried to match your local Python"):
+                with pytest.raises(InvalidError, match="Python 3.10 is not supported by Modal 1.7.0 and later"):
                     build_image(Image.debian_slim(), client)
 
 

@@ -87,6 +87,8 @@ SUPPORTED_PYTHON_SERIES: dict[ImageBuilderVersion, list[str]] = {
     "2023.12": ["3.11", "3.12"],
 }
 
+REMOVED_PYTHON_SERIES = {"3.10": "1.7.0"}
+
 
 LOCAL_REQUIREMENTS_DIR = Path(__file__).parent / "builder"
 CONTAINER_REQUIREMENTS_PATH = "/modal_requirements.txt"
@@ -198,6 +200,14 @@ def _validate_python_version(
             )
         suffix = "t" if len(components) == 3 and python_version.endswith("t") else ""
         series_version = f"{components[0]}.{components[1]}{suffix}"
+
+    if dropped_in := REMOVED_PYTHON_SERIES.get(series_version.removesuffix("t")):
+        oldest_supported = SUPPORTED_PYTHON_SERIES[builder_version][0]
+        raise InvalidError(
+            f"Python {series_version} is not supported by Modal {dropped_in} and later."
+            f" Use Python {oldest_supported} or newer, or pin `modal<{dropped_in}`"
+            f" to keep deploying Python {series_version} Images."
+        )
 
     supported_series = SUPPORTED_PYTHON_SERIES[builder_version]
     if series_version not in supported_series:
