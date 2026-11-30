@@ -48,6 +48,7 @@ class FinalizedFunction:
     is_generator: bool
     supported_output_formats: Sequence["api_pb2.DataFormat.ValueType"]
     lifespan_manager: "LifespanManager | None" = None
+    supported_input_formats: Sequence["api_pb2.DataFormat.ValueType"] = ()
 
 
 def call_lifecycle_functions(
@@ -318,6 +319,7 @@ class ImportedFunction(Service):
                     # FIXME (elias): the following `or [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR]` is only
                     # needed for tests
                     or [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR],
+                    supported_input_formats=fun_def.supported_input_formats,
                 )
             }
 
@@ -420,6 +422,7 @@ class ImportedClass(_LifecycleManager, Service):
                     # needed for tests
                     supported_output_formats=method_def.supported_output_formats
                     or [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR],
+                    supported_input_formats=method_def.supported_input_formats,
                 )
             else:
                 web_callable, lifespan_manager = construct_webhook_callable(

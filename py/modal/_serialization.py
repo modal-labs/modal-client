@@ -372,6 +372,18 @@ def check_pickle_allowed(operation: str) -> None:
         )
 
 
+def input_formats_disallow_pickle(supported_input_formats: typing.Iterable["api_pb2.DataFormat.ValueType"]) -> bool:
+    """Whether these input formats come from a definition with `allow_pickle=False` (CBOR-only inputs)."""
+    formats = set(supported_input_formats)
+    return api_pb2.DATA_FORMAT_CBOR in formats and api_pb2.DATA_FORMAT_PICKLE not in formats
+
+
+def function_def_allows_pickle(function_def: api_pb2.Function) -> bool:
+    """Whether the Function's container may pickle or unpickle data. False when the Function was defined with
+    `allow_pickle=False`; Functions that don't set it allow pickle."""
+    return not function_def.HasField("allow_pickle") or function_def.allow_pickle
+
+
 def get_preferred_payload_format() -> "api_pb2.DataFormat.ValueType":
     if not pickle_allowed():
         return api_pb2.DATA_FORMAT_CBOR

@@ -927,6 +927,7 @@ class _App:
         enable_memory_snapshot: bool = False,
         block_network: bool = False,
         restrict_modal_access: bool = False,
+        allow_pickle: bool = True,
         single_use_containers: bool = False,
         i6pn: bool | None = None,
         include_source: bool | None = None,
@@ -970,6 +971,14 @@ class _App:
             enable_memory_snapshot: Enable memory checkpointing for faster cold starts.
             block_network: Whether to block network access.
             restrict_modal_access: Whether to allow this function access to other Modal resources.
+            allow_pickle:
+                When False, the Function never accepts or returns pickled payloads. Inputs sent as pickle are
+                rejected, return values are never pickled, and exceptions are returned as their string
+                representation and traceback. Arguments and return values must be basic types such as `None`,
+                `bool`, `int`, `float`, `str`, `bytes`, lists and dicts. The Function's containers also turn off the
+                `allow_pickle` setting, so Function calls its code makes don't serialize their inputs with pickle. Not
+                supported for web functions, generators or batched functions. The Function's own code is still pickled
+                when `serialized=True` or when it's defined in a Jupyter notebook.
             single_use_containers: When True, containers will shut down after handling a single input.
             i6pn: Whether to enable IPv6 container networking within the region.
             include_source:
@@ -1131,6 +1140,7 @@ class _App:
                 enable_memory_snapshot=enable_memory_snapshot,
                 block_network=block_network,
                 restrict_modal_access=restrict_modal_access,
+                allow_pickle=allow_pickle,
                 single_use_containers=single_use_containers,
                 i6pn_enabled=i6pn_enabled,
                 cluster_size=cluster_size,  # Experimental: Clustered functions

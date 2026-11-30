@@ -25,6 +25,7 @@ from modal._runtime.task_lifecycle_manager import (
 )
 from modal._serialization import (
     deserialize_data_format,
+    input_formats_disallow_pickle,
     pickle_exception,
     pickle_traceback,
     serialize_data_format,
@@ -201,6 +202,14 @@ class IOContext:
         for input in self.function_inputs:
             if input.args:
                 data_format = input.data_format
+                if (
+                    input_formats_disallow_pickle(self.finalized_function.supported_input_formats)
+                    and data_format != api_pb2.DATA_FORMAT_CBOR
+                ):
+                    raise InvalidError(
+                        "This Function was defined with `allow_pickle=False`, so it can't accept an input encoded"
+                        f" as {api_pb2.DataFormat.Name(data_format)}."
+                    )
                 deserialized_args.append(deserialize_data_format(input.args, data_format, self._client))
             else:
                 deserialized_args.append(((), {}))
@@ -373,13 +382,17 @@ class IOContext:
             repr_exc = repr_exc[: MAX_OBJECT_SIZE_BYTES - 1000]
             repr_exc = f"{repr_exc}...\nTrimmed {trimmed_bytes} bytes from original exception"
 
-        data: bytes = pickle_exception(exc)
-        data_result_part = await format_blob_data(data, self._client._stub, exception_size_limit)
-        serialized_tb, tb_line_cache = pickle_traceback(exc, task_id)
+        output_formats = [self._determine_output_format(inp.data_format) for inp in self.function_inputs]
+        # Pickled exception data is only produced when some input expects a pickled output.
+        data_result_part: dict = {}
+        serialized_tb, tb_line_cache = b"", b""
+        if api_pb2.DATA_FORMAT_PICKLE in output_formats:
+            data: bytes = pickle_exception(exc)
+            data_result_part = await format_blob_data(data, self._client._stub, exception_size_limit)
+            serialized_tb, tb_line_cache = pickle_traceback(exc, task_id)
 
         # Failure outputs for when input exceptions occur
-        def data_format_specific_output(input_format: "api_pb2.DataFormat.ValueType") -> dict:
-            output_format = self._determine_output_format(input_format)
+        def data_format_specific_output(output_format: "api_pb2.DataFormat.ValueType") -> dict:
             if output_format == api_pb2.DATA_FORMAT_PICKLE:
                 return {
                     "data_format": output_format,
@@ -410,9 +423,9 @@ class IOContext:
                 input_started_at=started_at,
                 output_created_at=output_created_at,
                 retry_count=retry_count,
-                **data_format_specific_output(function_input.data_format),
+                **data_format_specific_output(output_format),
             )
-            for input_id, retry_count, function_input in zip(self.input_ids, self.retry_counts, self.function_inputs)
+            for input_id, retry_count, output_format in zip(self.input_ids, self.retry_counts, output_formats)
         ]
 
     def output_items_generator_done(self, started_at: float, items_total: int) -> list[api_pb2.FunctionPutOutputsItem]:

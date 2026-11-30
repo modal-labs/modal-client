@@ -49,6 +49,41 @@ def cbor_incompatible_output(x: int):
         return q
 
 
+@app.function(allow_pickle=False)
+def square_allow_pickle_false(x: int):
+    return x * x
+
+
+@app.function(allow_pickle=False)
+def no_args_allow_pickle_false():
+    return 123
+
+
+@app.function(allow_pickle=False)
+def raise_allow_pickle_false(x: int):
+    raise ValueError(f"bad value {x}")
+
+
+def _try_dict_get(x: int) -> str:
+    d = modal.Dict.from_name("allow-pickle-false-dict", create_if_missing=True)
+    d.put("k", x)
+    try:
+        d.get("k")
+    except modal.exception.InvalidError as exc:
+        return str(exc)
+    return "fetched"
+
+
+@app.function(allow_pickle=False)
+def dict_get_allow_pickle_false(x: int) -> str:
+    return _try_dict_get(x)
+
+
+@app.function()
+def dict_get(x: int) -> str:
+    return _try_dict_get(x)
+
+
 @app.cls()
 class SimpleCls:
     @method()

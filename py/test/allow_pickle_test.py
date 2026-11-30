@@ -439,3 +439,148 @@ def test_dict_and_queue_operations_without_values_work(client, servicer, allow_p
     with Queue.ephemeral(client=client) as q:
         assert q.len() == 0
         q.clear()
+
+
+def test_allow_pickle_false_function_formats(client, servicer):
+    app = App("allow-pickle-false-def-app", include_source=False)
+
+    @app.function(serialized=True, allow_pickle=False)
+    def f(x): ...
+
+    deploy_app(app, client=client)
+    f_metadata = f._get_metadata()
+    assert list(f_metadata.supported_input_formats) == [api_pb2.DATA_FORMAT_CBOR]
+    assert list(f_metadata.supported_output_formats) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def _sync_generator(x):
+    yield x
+
+
+async def _async_generator(x):
+    yield x
+
+
+def _not_a_generator(x):
+    return x
+
+
+@pytest.mark.parametrize(
+    "func, is_generator",
+    [(_sync_generator, None), (_async_generator, None), (_not_a_generator, True)],
+    ids=["sync", "async", "explicit"],
+)
+def test_allow_pickle_false_function_rejects_generators(func, is_generator):
+    app = App("allow-pickle-false-gen-def-app", include_source=False)
+
+    with pytest.raises(InvalidError, match=r"Generator function .* doesn't support `allow_pickle=False`"):
+        app.function(serialized=True, allow_pickle=False, is_generator=is_generator)(func)
+
+
+def test_allow_pickle_false_function_rejects_batched():
+    app = App("allow-pickle-false-batched-app", include_source=False)
+
+    def batched_f(xs: list[int]) -> list[int]:
+        return xs
+
+    with pytest.raises(InvalidError, match=r"Batched function .* doesn't support `allow_pickle=False`"):
+        app.function(serialized=True, allow_pickle=False)(modal.batched(max_batch_size=2, wait_ms=10)(batched_f))
+
+
+def test_allow_pickle_false_function_rejects_with_batching(client, servicer):
+    app = App("allow-pickle-false-with-batching-app", include_source=False)
+
+    @app.function(serialized=True, allow_pickle=False)
+    def no_pickle(x): ...
+
+    @app.function(serialized=True)
+    def default(x): ...
+
+    deploy_app(app, client=client)
+    with pytest.raises(InvalidError, match=r"`allow_pickle=False` don't support `with_batching`"):
+        no_pickle.with_batching(max_batch_size=2, wait_ms=10).hydrate(client)
+    default.with_batching(max_batch_size=2, wait_ms=10).hydrate(client)
+
+
+def test_allow_pickle_is_recorded_on_the_function_definition(client, servicer):
+    app = App("allow-pickle-def-app", include_source=False)
+
+    @app.function(serialized=True, allow_pickle=False)
+    def no_pickle(x): ...
+
+    @app.function(serialized=True)
+    def default(x): ...
+
+    @app.function(serialized=True, gpu=["A10G", "T4"], allow_pickle=False)
+    def no_pickle_gpu_fallback(x): ...
+
+    deploy_app(app, client=client)
+    no_pickle_def = servicer.app_functions[no_pickle.object_id]
+    assert no_pickle_def.HasField("allow_pickle") and not no_pickle_def.allow_pickle
+    # Functions that allow pickle leave it unset
+    assert not servicer.app_functions[default.object_id].HasField("allow_pickle")
+    # Each GPU fallback carries its own copy of the Function
+    gpu_fallback_data = servicer.app_functions[no_pickle_gpu_fallback.object_id]
+    assert len(gpu_fallback_data.ranked_functions) == 2
+    for ranked_function in gpu_fallback_data.ranked_functions:
+        assert ranked_function.function.HasField("allow_pickle") and not ranked_function.function.allow_pickle
+
+
+@pytest.mark.parametrize(
+    "web_decorator",
+    [
+        modal.fastapi_endpoint(),
+        modal.asgi_app(),
+        modal.wsgi_app(),
+        modal.web_server(8000),
+    ],
+    ids=["fastapi_endpoint", "asgi_app", "wsgi_app", "web_server"],
+)
+def test_allow_pickle_false_function_rejects_web_endpoints(web_decorator):
+    app = App("allow-pickle-false-web-app", include_source=False)
+
+    def web():
+        return {}
+
+    with pytest.raises(InvalidError, match=r"Web function .* doesn't support `allow_pickle=False`"):
+        app.function(serialized=True, allow_pickle=False)(web_decorator(web))
+
+
+def test_default_caller_sends_cbor_to_allow_pickle_false_function(client, servicer):
+    app = App("allow-pickle-false-def-app", include_source=False)
+
+    @app.function(serialized=True, allow_pickle=False)
+    def square(x):
+        return x * x
+
+    deploy_app(app, client=client)
+
+    # The caller doesn't turn off the `allow_pickle` setting, but CBOR is the only format the Function accepts
+    with servicer.intercept() as ctx:
+        assert square.remote(4) == 16
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_function_call_error_without_caller_setting(client, servicer):
+    app = App("allow-pickle-false-error-app", include_source=False)
+
+    @app.function(serialized=True, allow_pickle=False)
+    def square(x):
+        return x * x
+
+    deploy_app(app, client=client)
+
+    class QuotaError(Exception):
+        pass
+
+    @servicer.function_body
+    def failing(x):
+        raise QuotaError("over quota")
+
+    # The caller doesn't turn off the `allow_pickle` setting, but the CBOR-only Function never sends a pickled exception
+    with pytest.raises(FunctionCallError) as exc_info:
+        square.remote(1)
+
+    assert exc_info.value.exception_repr == "QuotaError('over quota')"
+    assert "over quota" in exc_info.value.remote_traceback

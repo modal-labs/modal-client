@@ -16,6 +16,7 @@ from synchronicity.async_wrap import asynccontextmanager
 
 from modal._runtime import gpu_memory_snapshot
 from modal._serialization import (
+    function_def_allows_pickle,
     pickle_exception,
     pickle_traceback,
 )
@@ -106,19 +107,19 @@ class _TaskLifecycleManager:
             # Since this is on a different thread, sys.exc_info() can't find the exception in the stack.
             print_exception(type(exc), exc, exc.__traceback__)
 
-            serialized_tb, tb_line_cache = pickle_traceback(exc, self.task_id)
-
-            data_or_blob = await format_blob_data(pickle_exception(exc), self._client._stub)
             result = api_pb2.GenericResult(
                 status=api_pb2.GenericResult.GENERIC_STATUS_FAILURE,
-                **data_or_blob,
-                # TODO: there is no way to communicate the data format here
-                #   since it usually goes on the envelope outside of GenericResult
                 exception=repr(exc),
                 traceback="".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
-                serialized_tb=serialized_tb or b"",
-                tb_line_cache=tb_line_cache or b"",
             )
+            if function_def_allows_pickle(self.function_def):
+                # Functions defined with `allow_pickle=False` report only the exception's text,
+                # so callers never receive pickled data from them.
+                # TODO: there is no way to communicate the data format here
+                #   since it usually goes on the envelope outside of GenericResult
+                result.serialized_tb, result.tb_line_cache = pickle_traceback(exc, self.task_id)
+                data_or_blob = await format_blob_data(pickle_exception(exc), self._client._stub)
+                result.MergeFrom(api_pb2.GenericResult(**data_or_blob))
 
             req = api_pb2.TaskResultRequest(result=result)
             await self._client._stub.TaskResult(req)

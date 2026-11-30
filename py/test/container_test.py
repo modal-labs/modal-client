@@ -330,6 +330,28 @@ def test_startup_failure(servicer, capsys):
 
 
 @skip_github_non_linux
+def test_startup_failure_allow_pickle_false(servicer, capsys):
+    # A Function defined with `allow_pickle=False` reports startup failures without pickled data
+    _run_container(
+        servicer,
+        "test.supports.startup_failure",
+        "f",
+        supported_input_formats=[api_pb2.DATA_FORMAT_CBOR],
+        supported_output_formats=[api_pb2.DATA_FORMAT_CBOR],
+        allow_pickle=False,
+    )
+
+    assert servicer.task_result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "No module named 'nonexistent_package'" in servicer.task_result.exception
+    assert "ModuleNotFoundError" in servicer.task_result.traceback
+    assert servicer.task_result.data == b""
+    assert not servicer.task_result.data_blob_id
+    assert servicer.task_result.serialized_tb == b""
+    assert servicer.task_result.tb_line_cache == b""
+    assert "ModuleNotFoundError: No module named 'nonexistent_package'" in capsys.readouterr().err
+
+
+@skip_github_non_linux
 def test_startup_failure_big_exception(servicer, capsys):
     _run_container(servicer, "test.supports.startup_failure_bigexception", "f")
 
@@ -1988,6 +2010,28 @@ def test_container_doesnt_send_large_exceptions(servicer, deployed_support_funct
 
 @skip_github_non_linux
 @pytest.mark.usefixtures("server_url_env")
+def test_container_doesnt_pickle_exceptions_for_cbor_outputs(servicer, deployed_support_function_definitions):
+    # A failure reported in CBOR format carries only the exception's text, so the large
+    # exception is neither pickled into the result nor uploaded as a blob
+    ret = _run_container_auto(
+        servicer,
+        "raise_large_unicode_exception",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((), {}), data_format=api_pb2.DATA_FORMAT_CBOR),
+    )
+
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "UnicodeDecodeError" in item.result.exception
+    assert item.result.data == b""
+    assert not item.result.data_blob_id
+    assert servicer.blobs == {}
+
+
+@skip_github_non_linux
+@pytest.mark.usefixtures("server_url_env")
 def test_sigint_termination_input_concurrent(servicer, tmp_path):
     # Sync and async container lifecycle methods on a sync function.
     with servicer.input_lockstep() as input_barrier:
@@ -2572,6 +2616,144 @@ def test_cbor_incompatible_output(servicer, deployed_support_function_definition
     assert "CBOR payload serialization failed: cannot encode type" in item.result.exception
     assert "modal.queue.Queue" in item.result.exception
     assert item.result.data == b""
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_function_accepts_cbor(servicer, deployed_support_function_definitions):
+    ret = _run_container_auto(
+        servicer,
+        "square_allow_pickle_false",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((3,), {}), data_format=api_pb2.DATA_FORMAT_CBOR),
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert deserialize_data_format(item.result.data, item.data_format, ret.client) == 9
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_function_rejects_pickle(servicer, deployed_support_function_definitions):
+    ret = _run_container_auto(
+        servicer,
+        "square_allow_pickle_false",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((3,), {}), data_format=api_pb2.DATA_FORMAT_PICKLE),
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "allow_pickle=False" in item.result.exception
+    assert "DATA_FORMAT_PICKLE" in item.result.exception
+    # The failure is reported without a pickled exception
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert item.result.data == b""
+
+
+@skip_github_non_linux
+@pytest.mark.parametrize("env_value", [None, "1"])
+def test_allow_pickle_false_function_calls_are_pickle_free(
+    servicer, deployed_support_function_definitions, monkeypatch, env_value
+):
+    # The Function's code can't unpickle data, even if the container's environment (e.g. a Secret) turns pickle
+    # back on, since the worker's `MODAL_ALLOW_PICKLE=0` takes precedence
+    if env_value is None:
+        monkeypatch.delenv("MODAL_ALLOW_PICKLE", raising=False)
+    else:
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", env_value)
+    ret = _run_container_auto(
+        servicer,
+        "dict_get_allow_pickle_false",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((3,), {}), data_format=api_pb2.DATA_FORMAT_CBOR),
+    )
+    result = deserialize_data_format(ret.items[0].result.data, api_pb2.DATA_FORMAT_CBOR, None)
+    assert "Dict.get" in result
+    assert "allow_pickle" in result
+
+
+@skip_github_non_linux
+@pytest.mark.parametrize(
+    "allow_pickle,supported_input_formats",
+    [
+        # Accepting only CBOR inputs doesn't stop the Function's own code from using pickle
+        (None, [api_pb2.DATA_FORMAT_CBOR]),
+        (True, [api_pb2.DATA_FORMAT_CBOR]),
+        # `allow_pickle=False` does, whatever the input formats
+        (False, [api_pb2.DATA_FORMAT_CBOR]),
+        (False, [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR]),
+    ],
+)
+def test_function_calls_follow_allow_pickle(servicer, monkeypatch, allow_pickle, supported_input_formats):
+    monkeypatch.delenv("MODAL_ALLOW_PICKLE", raising=False)
+    ret = _run_container(
+        servicer,
+        "test.supports.functions",
+        "dict_get",
+        inputs=_get_inputs(((3,), {}), data_format=api_pb2.DATA_FORMAT_CBOR),
+        supported_input_formats=supported_input_formats,
+        supported_output_formats=[api_pb2.DATA_FORMAT_CBOR],
+        allow_pickle=allow_pickle,
+    )
+    result = deserialize_data_format(ret.items[0].result.data, api_pb2.DATA_FORMAT_CBOR, None)
+    if allow_pickle is False:
+        assert "Dict.get" in result
+        assert "allow_pickle" in result
+    else:
+        assert result == "fetched"
+
+
+@skip_github_non_linux
+def test_regular_function_calls_can_pickle(servicer, deployed_support_function_definitions, monkeypatch):
+    monkeypatch.delenv("MODAL_ALLOW_PICKLE", raising=False)
+    ret = _run_container_auto(servicer, "dict_get", deployed_support_function_definitions)
+    assert _unwrap_scalar(ret) == "fetched"
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_function_exception_is_not_pickled(servicer, deployed_support_function_definitions):
+    ret = _run_container_auto(
+        servicer,
+        "raise_allow_pickle_false",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((3,), {}), data_format=api_pb2.DATA_FORMAT_CBOR),
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "bad value 3" in item.result.exception
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert item.result.data == b""
+    assert item.result.serialized_tb == b""
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_function_accepts_empty_args(servicer, deployed_support_function_definitions):
+    # Scheduled runs send inputs with no arguments and no data format
+    inputs = [
+        api_pb2.FunctionGetInputsResponse(
+            inputs=[
+                api_pb2.FunctionGetInputsItem(
+                    input_id="in-scheduled",
+                    function_call_id="fc-scheduled",
+                    input=api_pb2.FunctionInput(),
+                )
+            ]
+        ),
+        api_pb2.FunctionGetInputsResponse(inputs=[api_pb2.FunctionGetInputsItem(kill_switch=True)]),
+    ]
+    ret = _run_container_auto(
+        servicer,
+        "no_args_allow_pickle_false",
+        deployed_support_function_definitions,
+        inputs=inputs,
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert deserialize_data_format(item.result.data, item.data_format, ret.client) == 123
 
 
 @skip_github_non_linux

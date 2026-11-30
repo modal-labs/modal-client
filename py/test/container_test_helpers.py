@@ -122,6 +122,13 @@ def isolated_deploy(module_name: str, app_variable_name: str | None = None):
 #     with real deployed metadata (function_def and app_layout) from isolated deployment
 
 
+def _worker_function_env_vars(function_def: api_pb2.Function) -> dict[str, str]:
+    """Environment variables the worker sets from the Function definition."""
+    if function_def.HasField("allow_pickle") and not function_def.allow_pickle:
+        return {"MODAL_ALLOW_PICKLE": "0"}
+    return {}
+
+
 def _run_container(
     servicer,
     module_name,
@@ -156,8 +163,10 @@ def _run_container(
         api_pb2.DATA_FORMAT_PICKLE,
         api_pb2.DATA_FORMAT_CBOR,
     ],
+    supported_input_formats: Sequence["api_pb2.DataFormat.ValueType"] = (),
     method_definitions: dict[str, api_pb2.MethodDefinition] = {},
     is_server: bool = False,
+    allow_pickle: bool | None = None,
 ) -> ContainerResult:
     container_args = _container_args(
         module_name=module_name,
@@ -185,8 +194,10 @@ def _run_container(
         function_serialized=function_serialized,
         class_serialized=class_serialized,
         supported_output_formats=supported_output_formats,
+        supported_input_formats=supported_input_formats,
         method_definitions=method_definitions,
         is_server=is_server,
+        allow_pickle=allow_pickle,
     )
     with Client(servicer.container_addr, api_pb2.CLIENT_TYPE_CONTAINER, None) as client:
         if inputs is None:
@@ -218,6 +229,7 @@ def _run_container(
         env["MODAL_SERVER_URL"] = servicer.container_addr
         env["MODAL_TASK_ID"] = "ta-123"
         env["MODAL_IS_REMOTE"] = "1"
+        env.update(_worker_function_env_vars(container_args.function_def))
 
         # reset _App tracking state between runs
         _App._all_apps.clear()
@@ -281,6 +293,7 @@ def _run_container_auto(
         env["MODAL_SERVER_URL"] = servicer.container_addr
         env["MODAL_TASK_ID"] = "ta-123"
         env["MODAL_IS_REMOTE"] = "1"
+        env.update(_worker_function_env_vars(container_args.function_def))
 
         if is_checkpointing_function:
             temp_restore_file_path = tempfile.NamedTemporaryFile()
@@ -344,6 +357,7 @@ def _run_container_process(
     # These env vars are always present in containers
     env["MODAL_TASK_ID"] = "ta-123"
     env["MODAL_IS_REMOTE"] = "1"
+    env.update(_worker_function_env_vars(container_args.function_def))
 
     container_args_path = tmp_path / "container-arguments.bin"
     with container_args_path.open("wb") as f:
@@ -433,6 +447,7 @@ def _run_container_process_auto(
         env = {}
     env["MODAL_TASK_ID"] = "ta-123"
     env["MODAL_IS_REMOTE"] = "1"
+    env.update(_worker_function_env_vars(container_args.function_def))
     env["MODAL_CONTAINER_ARGUMENTS_PATH"] = str(container_args_path)
 
     process = subprocess.Popen(
@@ -536,9 +551,11 @@ def _container_args(
         api_pb2.DATA_FORMAT_PICKLE,
         api_pb2.DATA_FORMAT_CBOR,
     ],
+    supported_input_formats: Sequence["api_pb2.DataFormat.ValueType"] = (),
     method_definitions: dict[str, api_pb2.MethodDefinition] = {},
     http_config: api_pb2.HTTPConfig | None = None,
     is_server: bool = False,
+    allow_pickle: bool | None = None,
 ):
     if app_layout is DEFAULT_APP_LAYOUT_SENTINEL:
         app_layout = api_pb2.AppLayout(
@@ -592,10 +609,13 @@ def _container_args(
         function_serialized=function_serialized,
         class_serialized=class_serialized,
         supported_output_formats=supported_output_formats,
+        supported_input_formats=supported_input_formats,
         method_definitions=method_definitions,
         http_config=http_config,
         is_server=is_server,
     )
+    if allow_pickle is not None:
+        function_def.allow_pickle = allow_pickle
 
     return api_pb2.ContainerArguments(
         task_id="ta-123",

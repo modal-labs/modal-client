@@ -13,6 +13,7 @@ from ._resources import convert_fn_config_to_resources_config
 from ._serialization import (
     apply_defaults,
     deserialize_proto_params,
+    input_formats_disallow_pickle,
     pickle_allowed,
     serialize,
     serialize_proto_params,
@@ -411,6 +412,15 @@ def _make_function_variant(
 
         base_function._check_not_observability_only()
         assert base_function._client and base_function._client._stub
+
+        if (
+            options is not None
+            and options.batch_max_size is not None
+            and base_function._metadata is not None
+            and input_formats_disallow_pickle(base_function._metadata.supported_input_formats)
+        ):
+            # A batch fails as a whole, so one pickled input would fail the batch's other inputs too.
+            raise InvalidError("Functions defined with `allow_pickle=False` don't support `with_batching`.")
 
         if parameter_schema is None:
             # This branch is about backwards compatibility.

@@ -521,10 +521,16 @@ class _FunctionSpec:
     proxy: _Proxy | None
 
 
-def _get_supported_input_output_formats(is_web_endpoint: bool, is_generator: bool, restrict_output: bool):
+def _get_supported_input_output_formats(
+    is_web_endpoint: bool, is_generator: bool, restrict_output: bool, allow_pickle: bool = True
+):
     if is_web_endpoint:
         supported_input_formats = [api_pb2.DATA_FORMAT_ASGI]
         supported_output_formats = [api_pb2.DATA_FORMAT_ASGI, api_pb2.DATA_FORMAT_GENERATOR_DONE]
+    elif not allow_pickle:
+        # Generators don't support `allow_pickle=False`, so these Functions never emit GENERATOR_DONE
+        supported_input_formats = [api_pb2.DATA_FORMAT_CBOR]
+        supported_output_formats = [api_pb2.DATA_FORMAT_CBOR]
     else:
         supported_input_formats = [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR]
         if restrict_output:
@@ -667,6 +673,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         experimental_options: dict[str, str] | None = None,
         localized: api_pb2.LocalizedConfig | None = None,
         restrict_output: bool = False,
+        allow_pickle: bool = True,
         http_config: api_pb2.HTTPConfig | None = None,
         include_client_mounts: bool = True,
     ) -> "_Function":
@@ -884,8 +891,14 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             supported_output_formats = []
         else:
             is_web_endpoint = webhook_config is not None and webhook_config.type != api_pb2.WEBHOOK_TYPE_UNSPECIFIED
+            if not allow_pickle and is_web_endpoint:
+                raise InvalidError(f"Web function '{info.get_tag()}' doesn't support `allow_pickle=False`.")
+            if not allow_pickle and is_generator:
+                raise InvalidError(f"Generator function '{info.get_tag()}' doesn't support `allow_pickle=False`.")
+            if not allow_pickle and batch_max_size:
+                raise InvalidError(f"Batched function '{info.get_tag()}' doesn't support `allow_pickle=False`.")
             supported_input_formats, supported_output_formats = _get_supported_input_output_formats(
-                is_web_endpoint, is_generator, restrict_output
+                is_web_endpoint, is_generator, restrict_output, allow_pickle
             )
 
         class_parameter_info = info.class_parameter_info()
@@ -1052,6 +1065,9 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
                     is_sessioned=is_sessioned,
                     routing_region=routing_region or "",
                 )
+                if not allow_pickle:
+                    # Left unset otherwise, so the definitions of Functions that allow pickle don't change
+                    function_definition.allow_pickle = False
 
                 if isinstance(gpu, list):
                     function_data = api_pb2.FunctionData(
