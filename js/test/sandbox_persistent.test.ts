@@ -214,6 +214,7 @@ test.each<[string, SandboxCreateParams]>([
   ["idleTimeoutMs", { idleTimeoutMs: 60_000 }],
   ["name", { name: "my-persistent-sandbox" }],
   ["gpu", { gpu: "any" }],
+  ["gpu list", { gpu: ["A10G", "T4"] }],
   ["pty", { pty: true }],
   ["env", { env: { A: "1" } }],
   ["tags", { tags: { a: "b" } }],

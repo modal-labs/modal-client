@@ -1755,9 +1755,40 @@ def test_sandbox_no_entrypoint(app, servicer):
     sb.terminate()
 
 
-def test_sandbox_gpu_fallbacks_support(client, servicer):
-    with pytest.raises(InvalidError, match="do not support"):
-        Sandbox.create(client=client, gpu=["t4", "a100"])  # type: ignore
+def test_sandbox_gpu_list(app, servicer):
+    Sandbox.create(app=app, gpu=["h100:2", "a100-80gb:2"])
+
+    definition = servicer.sandbox_defs[0]
+    assert definition.resources.gpu_config == api_pb2.GPUConfig(gpu_type="H100", count=2)
+    assert list(definition.ranked_gpus) == [
+        api_pb2.GPUConfig(gpu_type="H100", count=2),
+        api_pb2.GPUConfig(gpu_type="A100-80GB", count=2),
+    ]
+
+
+@pytest.mark.parametrize("gpu, ranked", [("t4", []), (["t4"], [api_pb2.GPUConfig(gpu_type="T4", count=1)])])
+def test_sandbox_single_gpu(app, servicer, gpu, ranked):
+    Sandbox.create(app=app, gpu=gpu)
+
+    definition = servicer.sandbox_defs[0]
+    assert definition.resources.gpu_config == api_pb2.GPUConfig(gpu_type="T4", count=1)
+    assert list(definition.ranked_gpus) == ranked
+
+
+def test_sandbox_empty_gpu_list_is_rejected(app, servicer):
+    with pytest.raises(InvalidError, match="at least one GPU type"):
+        Sandbox.create(app=app, gpu=[])
+
+
+@pytest.mark.parametrize("gpu", [["t4", None], ("t4", "a10g"), 1])
+def test_sandbox_non_string_gpu_is_rejected(app, servicer, gpu):
+    with pytest.raises(InvalidError, match="must be a string or a list of strings"):
+        Sandbox.create(app=app, gpu=gpu)
+
+
+def test_sandbox_invalid_gpu_in_list_is_rejected(app, servicer):
+    with pytest.raises(InvalidError, match="Invalid GPU count: x"):
+        Sandbox.create(app=app, gpu=["t4", "a10g:x"])
 
 
 @skip_non_subprocess

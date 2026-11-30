@@ -515,7 +515,6 @@ class _FunctionSpec:
     mounts: Sequence[_Mount]
     secrets: Collection[_Secret]
     volumes: dict[str | PurePosixPath, _Volume | _CloudBucketMount]
-    # TODO(colin, was irfansharif): Somehow assert that it's the first kind, in sandboxes
     gpus: str | list[str] | None
     cloud: str | None
     cpu: float | tuple[float, float] | None

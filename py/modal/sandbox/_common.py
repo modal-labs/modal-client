@@ -32,6 +32,7 @@ from .._resources import convert_fn_config_to_resources_config
 from .._tunnel import Tunnel
 from .._utils.async_utils import TaskContext
 from .._utils.deprecation import deprecation_warning
+from .._utils.function_utils import parse_gpu_config
 from .._utils.grpc_utils import Retry
 from .._utils.mount_utils import validate_volumes, validate_volumes_by_object_id
 from .._utils.name_utils import check_object_name
@@ -427,7 +428,7 @@ class SandboxCreateArgs:
     timeout: int | None = 300
     idle_timeout: int | None = None
     workdir: str | None = None
-    gpu: str | None = None
+    gpu: str | list[str] | None = None
     cloud: str | None = None
     region: str | Sequence[str] | None = None
     cpu: float | tuple[float, float] | None = None
@@ -480,11 +481,11 @@ class SandboxCreateCommon:
         if a.workdir is not None and not a.workdir.startswith("/"):
             raise InvalidError(f"workdir must be an absolute path, got: {a.workdir}")
         _validate_sandbox_runtime(a.runtime)
-        if isinstance(a.gpu, list):
-            raise InvalidError(
-                "Sandboxes do not support configuring a list of GPUs. "
-                "Specify a single GPU configuration, e.g. gpu='a10g'"
-            )
+        gpus = a.gpu if isinstance(a.gpu, list) else [a.gpu]
+        if a.gpu is not None and not all(isinstance(gpu, str) for gpu in gpus):
+            raise InvalidError(f"`gpu` must be a string or a list of strings, got: {a.gpu!r}")
+        if a.gpu == []:
+            raise InvalidError("`gpu` must name at least one GPU type when it is a list.")
 
         if a.block_network and (a.encrypted_ports or a.h2_ports or a.unencrypted_ports):
             raise InvalidError("Cannot specify open ports when `block_network` is enabled")
@@ -563,13 +564,17 @@ class SandboxCreateCommon:
         """Build the definition of the Sandbox once its dependencies are loaded."""
         a = self.create_args
         image = self.image
+        gpus = a.gpu if isinstance(a.gpu, list) else [a.gpu]
         return api_pb2.Sandbox(
             entrypoint_args=a.args,
             image_id=image.object_id,
             mount_ids=[mount.object_id for mount in a.mounts] + [mount.object_id for mount in image._mount_layers],
             secret_ids=[secret.object_id for secret in self.secrets],
             # Ephemeral disk requests are not supported on Sandboxes.
-            resources=convert_fn_config_to_resources_config(cpu=a.cpu, memory=a.memory, gpu=a.gpu, ephemeral_disk=None),
+            resources=convert_fn_config_to_resources_config(
+                cpu=a.cpu, memory=a.memory, gpu=gpus[0], ephemeral_disk=None
+            ),
+            ranked_gpus=[parse_gpu_config(gpu) for gpu in gpus] if isinstance(a.gpu, list) else None,
             timeout_secs=self.timeout,
             idle_timeout_secs=a.idle_timeout,
             drain_timeout_secs=a.drain_timeout,

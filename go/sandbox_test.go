@@ -232,6 +232,11 @@ func TestSandboxCreateV2RequestProto_UnsupportedOptions(t *testing.T) {
 			params:  SandboxCreateParams{GPU: "A10G"},
 			wantErr: "GPUs are not supported",
 		},
+		{
+			name:    "gpus",
+			params:  SandboxCreateParams{GPUs: []string{"A10G", "T4"}},
+			wantErr: "GPUs are not supported",
+		},
 	}
 
 	for _, tt := range tests {
@@ -1112,6 +1117,63 @@ func TestSandboxCreateRequestProto_NegativeMemory(t *testing.T) {
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.ContainSubstring("must be a positive number"))
+}
+
+func TestSandboxCreateRequestProto_WithGPU(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	req, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+		GPU: "T4",
+	})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	g.Expect(req.GetDefinition().GetResources().GetGpuConfig().GetGpuType()).To(gomega.Equal("T4"))
+	g.Expect(req.GetDefinition().GetRankedGpus()).To(gomega.BeEmpty())
+}
+
+func TestSandboxCreateRequestProto_WithGPUs(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	req, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+		GPUs: []string{"H100:2", "A100-80GB:2"},
+	})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	gpuConfig := req.GetDefinition().GetResources().GetGpuConfig()
+	g.Expect(gpuConfig.GetGpuType()).To(gomega.Equal("H100"))
+	g.Expect(gpuConfig.GetCount()).To(gomega.Equal(uint32(2)))
+
+	rankedGPUs := req.GetDefinition().GetRankedGpus()
+	g.Expect(rankedGPUs).To(gomega.HaveLen(2))
+	g.Expect(rankedGPUs[0].GetGpuType()).To(gomega.Equal("H100"))
+	g.Expect(rankedGPUs[0].GetCount()).To(gomega.Equal(uint32(2)))
+	g.Expect(rankedGPUs[1].GetGpuType()).To(gomega.Equal("A100-80GB"))
+	g.Expect(rankedGPUs[1].GetCount()).To(gomega.Equal(uint32(2)))
+}
+
+func TestSandboxCreateRequestProto_GPUsWithGPU(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	_, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+		GPU:  "T4",
+		GPUs: []string{"T4", "A10G"},
+	})
+	g.Expect(err).Should(gomega.HaveOccurred())
+	g.Expect(err.Error()).To(gomega.ContainSubstring("GPUs cannot be used with GPU"))
+}
+
+func TestSandboxCreateRequestProto_InvalidGPUs(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	_, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+		GPUs: []string{"T4", "A10G:x"},
+	})
+	g.Expect(err).Should(gomega.HaveOccurred())
+	g.Expect(err.Error()).To(gomega.ContainSubstring("invalid GPU count: x"))
 }
 
 func TestSandboxCreateRequestProto_DefaultValues(t *testing.T) {
@@ -2093,6 +2155,19 @@ func TestSandboxV2FlagRoutesCreate(t *testing.T) {
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
 		g.Expect(sb.SandboxID).To(gomega.Equal(testV1SandboxID))
 		g.Expect(sb.task().taskID).To(gomega.Equal("ta-v1-123"))
+		g.Expect(stub.v1Creates).To(gomega.Equal(1))
+		g.Expect(stub.v2Creates).To(gomega.Equal(0))
+	})
+
+	t.Run("stays on V1 when a list of GPUs is requested", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+
+		stub := &sandboxV2RoutingStub{}
+		sb, err := newSandboxV2RoutingService(stub, true).Create(
+			t.Context(), app, image, &SandboxCreateParams{GPUs: []string{"T4", "A10G"}})
+		g.Expect(err).ShouldNot(gomega.HaveOccurred())
+		g.Expect(sb.SandboxID).To(gomega.Equal(testV1SandboxID))
 		g.Expect(stub.v1Creates).To(gomega.Equal(1))
 		g.Expect(stub.v2Creates).To(gomega.Equal(0))
 	})

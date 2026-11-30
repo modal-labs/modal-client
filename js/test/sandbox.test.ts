@@ -554,6 +554,51 @@ test("buildSandboxCreateRequestProto rejects an invalid name", async () => {
   await expect(build).rejects.toThrow(InvalidError);
 });
 
+test("buildSandboxCreateRequestProto sends ranked GPUs for a gpu list", async () => {
+  const req = await buildSandboxCreateRequestProto("app-123", "img-456", {
+    gpu: ["H100:2", "A100-80GB:2"],
+  });
+  expect(req.definition?.resources?.gpuConfig).toMatchObject({
+    gpuType: "H100",
+    count: 2,
+  });
+  expect(req.definition?.rankedGpus).toMatchObject([
+    { gpuType: "H100", count: 2 },
+    { gpuType: "A100-80GB", count: 2 },
+  ]);
+});
+
+test.each([
+  ["T4", []],
+  [["T4"], [{ gpuType: "T4", count: 1 }]],
+])(
+  "buildSandboxCreateRequestProto sends ranked GPUs only for a gpu list (%j)",
+  async (gpu, ranked) => {
+    const req = await buildSandboxCreateRequestProto("app-123", "img-456", {
+      gpu,
+    });
+    expect(req.definition?.resources?.gpuConfig).toMatchObject({
+      gpuType: "T4",
+      count: 1,
+    });
+    expect(req.definition?.rankedGpus).toMatchObject(ranked);
+  },
+);
+
+test("buildSandboxCreateRequestProto rejects an empty gpu list", async () => {
+  const build = buildSandboxCreateRequestProto("app-123", "img-456", {
+    gpu: [],
+  });
+  await expect(build).rejects.toThrow("at least one GPU type");
+});
+
+test("buildSandboxCreateRequestProto rejects an invalid entry in a gpu list", async () => {
+  const build = buildSandboxCreateRequestProto("app-123", "img-456", {
+    gpu: ["T4", "A10G:x"],
+  });
+  await expect(build).rejects.toThrow("Invalid GPU count: x");
+});
+
 test("CreateSandboxWithInboundCidrAllowlist", async () => {
   const app = await tc.apps.fromName("libmodal-test", {
     createIfMissing: true,
@@ -1766,7 +1811,10 @@ test("buildSandboxCreateV2RequestProto rejects non-boolean experimental options"
   ).rejects.toThrow("must be a boolean or string");
 });
 
-test.each([["gpu", { gpu: "A10G" }, "GPUs are not supported"]])(
+test.each([
+  ["gpu", { gpu: "A10G" }, "GPUs are not supported"],
+  ["gpu list", { gpu: ["T4", "A10G"] }, "GPUs are not supported"],
+])(
   "buildSandboxCreateV2RequestProto rejects unsupported option %s",
   async (_name, params, expectedError) => {
     await expect(

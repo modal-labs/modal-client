@@ -206,7 +206,7 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	if params.Name != "" {
 		return nil, InvalidError{Exception: "Named persistent Sandboxes are not supported yet."}
 	}
-	if params.GPU != "" || params.PTY {
+	if params.requestsGPU() || params.PTY {
 		return nil, InvalidError{Exception: "GPUs and PTYs are not supported by persistent Sandboxes yet."}
 	}
 	if params.ExperimentalEnableSnapshot {

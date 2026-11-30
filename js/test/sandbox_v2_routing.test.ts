@@ -108,6 +108,20 @@ describe("MODAL_SANDBOX_V2 routing for create", () => {
     expect(stub.v2Creates).toBe(0);
   });
 
+  test("stays on V1 when a list of GPUs is requested", async () => {
+    const stub = makeRoutingStub();
+    const client = makeClient(stub, true);
+    const image = new Image(client, "im-123", "");
+
+    const sb = await client.sandboxes.create(app, image, {
+      gpu: ["A10G", "T4"],
+    });
+    expect(sb.sandboxId).toBe(V1_SANDBOX_ID);
+    expect(stub.v1Creates).toBe(1);
+    expect(stub.v1TaskLookups).toBe(1);
+    expect(stub.v2Creates).toBe(0);
+  });
+
   test("stays on V1 when the flag is disabled", async () => {
     const stub = makeRoutingStub();
     const client = makeClient(stub, false);

@@ -12,6 +12,7 @@ from grpclib import GRPCError, Status
 from modal import config as config_module
 from modal.cli.shell import _parse_experimental_options, _parse_sandbox_container_ref, _passed_forbidden_args, shell
 from modal.exception import InteractiveTimeoutError
+from modal_proto import api_pb2
 
 from .conftest import run_cli_command
 from .supports.skip import skip_windows
@@ -50,6 +51,24 @@ def test_shell(servicer, set_env_client, mock_shell_pty, suffix, monkeypatch, su
     # first captured message is the empty message the mock server sends
     assert captured_out == [(1, shell_prompt), (1, b"Hello World\n")]
     captured_out.clear()
+
+
+@skip_windows("modal shell is not supported on Windows.")
+def test_shell_function_ref_with_gpu_list(servicer, set_env_client, mock_shell_pty, tmp_path):
+    app_file = tmp_path / "gpu_list_app.py"
+    app_file.write_text("import modal\napp = modal.App()\n@app.function(gpu=['a10g', 't4:2'])\ndef f():\n    pass\n")
+    fake_stdin, _ = mock_shell_pty
+    fake_stdin.clear()
+    fake_stdin.extend([b"exit\n"])
+
+    with servicer.intercept() as ctx:
+        run_cli_command(["shell", f"{app_file}::f"])
+
+    (create_req,) = ctx.get_requests("SandboxCreate")
+    assert list(create_req.definition.ranked_gpus) == [
+        api_pb2.GPUConfig(gpu_type="A10G", count=1),
+        api_pb2.GPUConfig(gpu_type="T4", count=2),
+    ]
 
 
 @skip_windows("modal shell is not supported on Windows.")

@@ -326,8 +326,11 @@ export type SandboxCreateParams = {
   /** Runtime under which the Sandbox executes, or undefined to let Modal pick. */
   runtime?: SandboxRuntime;
 
-  /** GPU reservation for the Sandbox (e.g. "A100", "T4:2", "A100-80GB:4"). */
-  gpu?: string;
+  /**
+   * GPU reservation for the Sandbox (e.g. "A100", "T4:2", "A100-80GB:4"), or a
+   * list of them in order of preference.
+   */
+  gpu?: string | string[];
 
   /** Maximum lifetime of the Sandbox in milliseconds. Defaults to 5 minutes. */
   timeoutMs?: number;
@@ -611,7 +614,11 @@ export async function buildSandboxCreateRequestProto(
     cidrAllowlist: "outboundCidrAllowlist",
   });
 
-  const gpuConfig = parseGpuConfig(params.gpu);
+  if (Array.isArray(params.gpu) && params.gpu.length === 0) {
+    throw new Error("gpu must name at least one GPU type when it is a list");
+  }
+  const gpus = Array.isArray(params.gpu) ? params.gpu : [params.gpu];
+  const gpuConfigs = gpus.map((gpu) => parseGpuConfig(gpu));
 
   // The gRPC API only accepts a whole number of seconds.
   if (params.timeoutMs != undefined && params.timeoutMs <= 0) {
@@ -843,8 +850,9 @@ export async function buildSandboxCreateRequestProto(
         milliCpuMax,
         memoryMb,
         memoryMbMax,
-        gpuConfig,
+        gpuConfig: gpuConfigs[0],
       }),
+      rankedGpus: Array.isArray(params.gpu) ? gpuConfigs : [],
       volumeMounts,
       cloudBucketMounts,
       ptyInfo,

@@ -222,6 +222,7 @@ func TestPersistentSandboxCreateRejectsUnsupportedOptionsMock(t *testing.T) {
 		{IdleTimeout: time.Minute},
 		{Name: "named"},
 		{GPU: "A10G"},
+		{GPUs: []string{"A10G"}},
 		{PTY: true},
 		{ExperimentalEnableSnapshot: true},
 		{Env: map[string]string{"A": "b"}},

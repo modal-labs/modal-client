@@ -209,6 +209,7 @@ type SandboxCreateParams struct {
 	MemoryLimitMiB    int                          // Hard memory limit in MiB. Zero means no limit.
 	Runtime           SandboxRuntime               // Runtime under which the Sandbox executes, or unset to let Modal pick.
 	GPU               string                       // GPU reservation for the Sandbox (e.g. "A100", "T4:2", "A100-80GB:4").
+	GPUs              []string                     // GPU reservations for the Sandbox in order of preference. Cannot be used with GPU.
 	Timeout           time.Duration                // Maximum lifetime of the Sandbox. Defaults to 5 minutes. If you pass zero you get the default 5 minutes.
 	IdleTimeout       time.Duration                // The amount of time that a Sandbox can be idle before being terminated.
 	Workdir           string                       // Working directory of the Sandbox.
@@ -364,10 +365,28 @@ func warnDeprecatedNetworkParams(ctx context.Context, logger *slog.Logger, param
 	}
 }
 
+func (p SandboxCreateParams) requestsGPU() bool {
+	return p.GPU != "" || len(p.GPUs) > 0
+}
+
 func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateParams) (*pb.SandboxCreateRequest, error) {
+	if params.GPU != "" && len(params.GPUs) > 0 {
+		return nil, fmt.Errorf("GPUs cannot be used with GPU")
+	}
 	gpuConfig, err := parseGPUConfig(params.GPU)
 	if err != nil {
 		return nil, err
+	}
+	var rankedGPUs []*pb.GPUConfig
+	for _, gpu := range params.GPUs {
+		rankedGPU, err := parseGPUConfig(gpu)
+		if err != nil {
+			return nil, err
+		}
+		rankedGPUs = append(rankedGPUs, rankedGPU)
+	}
+	if len(rankedGPUs) > 0 {
+		gpuConfig = rankedGPUs[0]
 	}
 
 	if err := validateWorkdir(params.Workdir); err != nil {
@@ -595,6 +614,7 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 			ExperimentalOutboundPolicy: params.ExperimentalOutboundPolicy.toProto(),
 			OutboundPolicy:             params.OutboundPolicy.toProto(),
 			Resources:                  resourcesBuilder.Build(),
+			RankedGpus:                 rankedGPUs,
 			VolumeMounts:               volumeMounts,
 			CloudBucketMounts:          cloudBucketMounts,
 			PtyInfo:                    ptyInfo,
@@ -618,7 +638,7 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 }
 
 func buildSandboxCreateV2RequestProto(appID, imageID string, params SandboxCreateParams, secretSources []*pb.SecretSource) (*pb.SandboxCreateV2Request, error) {
-	if params.GPU != "" {
+	if params.requestsGPU() {
 		return nil, fmt.Errorf("GPUs are not supported by V2 sandboxes")
 	}
 
@@ -661,7 +681,7 @@ func implCreateForParams(client *Client, params *SandboxCreateParams) sandboxCre
 	}
 	// GPUs are not supported on V2, so those calls use the V1 backend
 	// regardless of the setting.
-	if params.GPU != "" {
+	if params.requestsGPU() {
 		return createSandboxV1
 	}
 	if client.profile.SandboxV2 {

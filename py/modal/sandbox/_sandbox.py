@@ -197,7 +197,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         timeout: int | None = 300,
         idle_timeout: int | None = None,
         workdir: str | None = None,
-        gpu: str | None = None,
+        gpu: str | list[str] | None = None,
         cloud: str | None = None,
         region: str | Sequence[str] | None = None,
         cpu: float | tuple[float, float] | None = None,
@@ -243,7 +243,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             timeout: Maximum lifetime of the sandbox in seconds.
             idle_timeout: The amount of time in seconds that a sandbox can be idle before being terminated.
             workdir: Working directory of the sandbox.
-            gpu: GPU reservation for the sandbox.
+            gpu: GPU reservation for the sandbox, either a single GPU type or a list of types.
             cloud: Cloud provider for the sandbox.
             region: Region or regions to run the sandbox on.
             cpu:
