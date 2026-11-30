@@ -1,0 +1,441 @@
+# Copyright Modal Labs 2026
+import pickle
+import pytest
+
+import modal
+import modal._serialization
+from modal import App, Dict, Function, Queue
+from modal._serialization import deserialize_data_format, serialize_data_format
+from modal.exception import (
+    DeserializationError,
+    FunctionCallError,
+    InvalidError,
+    RemoteError,
+    SerializationError,
+)
+from modal.runner import deploy_app
+from modal_proto import api_pb2
+
+
+@pytest.fixture
+def allow_pickle_off(monkeypatch):
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    # Turning pickle off takes precedence over an explicit pickle preference
+    monkeypatch.setenv("MODAL_PAYLOAD_FORMAT", "pickle")
+
+
+def _deploy_square_function(client):
+    app = App("allow-pickle-false-app", include_source=False)
+
+    @app.function(serialized=True)
+    def square(x):
+        return x * x
+
+    deploy_app(app, client=client)
+    return square
+
+
+def _submitted_input_formats(ctx) -> list[int]:
+    formats = []
+    for request in ctx.get_requests("FunctionMap"):
+        formats += [item.input.data_format for item in request.pipelined_inputs]
+    for request in ctx.get_requests("FunctionPutInputs"):
+        formats += [item.input.data_format for item in request.inputs]
+    return formats
+
+
+def test_remote_sends_cbor_and_decodes_cbor_result(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        assert square.remote(7) == 49
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+    (request,) = ctx.get_requests("FunctionMap")
+    assert deserialize_data_format(request.pipelined_inputs[0].input.args, api_pb2.DATA_FORMAT_CBOR, client) == [
+        [7],
+        {},
+    ]
+
+
+def test_spawn_sends_cbor(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        assert square.spawn(3).get() == 9
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_map_sends_cbor(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        assert sorted(square.map([1, 2, 3])) == [1, 4, 9]
+
+    formats = _submitted_input_formats(ctx)
+    assert len(formats) == 3
+    assert set(formats) == {api_pb2.DATA_FORMAT_CBOR}
+
+
+def test_allow_pickle_default_sends_pickle(client, servicer):
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        assert square.remote(7) == 49
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_PICKLE]
+
+
+@pytest.mark.parametrize(
+    "supported_input_formats",
+    [[], [api_pb2.DATA_FORMAT_PICKLE]],
+    ids=["unspecified", "pickle-only"],
+)
+def test_function_without_cbor_input_raises(client, servicer, allow_pickle_off, supported_input_formats):
+    _deploy_square_function(client)
+    f = Function.from_name("allow-pickle-false-app", "square", client=client)
+
+    with servicer.intercept() as ctx:
+        ctx.add_response(
+            "FunctionGet",
+            api_pb2.FunctionGetResponse(
+                function_id="fu-pickle-only",
+                handle_metadata=api_pb2.FunctionHandleMetadata(
+                    function_name="square",
+                    function_type=api_pb2.Function.FUNCTION_TYPE_FUNCTION,
+                    supported_input_formats=supported_input_formats,
+                ),
+                function=api_pb2.FunctionData(
+                    ranked_functions=[api_pb2.FunctionData.RankedFunction(rank=1, function=api_pb2.Function())]
+                ),
+            ),
+        )
+        with pytest.raises(InvalidError, match="can't accept inputs without pickle"):
+            f.remote(7)
+
+    assert _submitted_input_formats(ctx) == []
+
+
+def test_unencodable_argument_raises(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    class Custom:
+        pass
+
+    with pytest.raises(SerializationError, match="CBOR payload serialization failed"):
+        square.remote(Custom())
+
+
+def test_remote_exception_is_not_unpickled(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    @servicer.function_body
+    def failing(x):
+        raise ValueError("boom")
+
+    with pytest.raises(FunctionCallError) as exc_info:
+        square.remote(1)
+
+    exc = exc_info.value
+    assert exc.exception_repr == "ValueError('boom')"
+    assert "ValueError: boom" in exc.remote_traceback
+    assert "boom" in str(exc)
+
+
+def test_function_call_error_from_spawn_get(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+
+    @servicer.function_body
+    def failing(x):
+        raise KeyError("missing")
+
+    function_call = square.spawn(1)
+    with pytest.raises(FunctionCallError) as exc_info:
+        function_call.get()
+
+    assert exc_info.value.exception_repr == "KeyError('missing')"
+    assert "KeyError: 'missing'" in exc_info.value.remote_traceback
+
+
+def test_function_call_error_survives_pickling():
+    exc = FunctionCallError("ValueError('boom')", "Traceback ...")
+
+    restored = pickle.loads(pickle.dumps(exc))
+
+    assert isinstance(restored, FunctionCallError)
+    assert restored.exception_repr == "ValueError('boom')"
+    assert restored.remote_traceback == "Traceback ..."
+    assert str(restored) == str(exc)
+
+
+def _output_response(
+    result: api_pb2.GenericResult, data_format: "api_pb2.DataFormat.ValueType"
+) -> api_pb2.FunctionGetOutputsResponse:
+    return api_pb2.FunctionGetOutputsResponse(
+        outputs=[api_pb2.FunctionGetOutputsItem(input_id="in-x", idx=0, result=result, data_format=data_format)]
+    )
+
+
+@pytest.mark.parametrize(
+    "data_format",
+    [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_UNSPECIFIED],
+    ids=["pickle", "unspecified"],
+)
+def test_pickled_failure_data_is_ignored(client, servicer, allow_pickle_off, data_format):
+    square = _deploy_square_function(client)
+    failure = api_pb2.GenericResult(
+        status=api_pb2.GenericResult.GENERIC_STATUS_FAILURE,
+        exception="ValueError('boom')",
+        # Not a valid pickle: unpickling it would surface a deserialization error instead of RemoteError
+        data=b"not a pickle",
+    )
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("FunctionGetOutputs", _output_response(failure, data_format))
+        with pytest.raises(FunctionCallError, match="boom") as exc_info:
+            square.remote(1)
+
+    assert exc_info.value.exception_repr == "ValueError('boom')"
+
+
+def test_container_startup_exception_raises_function_call_error(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+    # User code raised while the container started (e.g. in `@enter`), which failed the pending input
+    failure = api_pb2.GenericResult(
+        status=api_pb2.GenericResult.GENERIC_STATUS_FAILURE,
+        exception="RuntimeError('enter failed')",
+        traceback="Traceback (most recent call last):\nRuntimeError: enter failed\n",
+        data=b"not a pickle",
+        propagation_reason="failure on runner ta-123",
+    )
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("FunctionGetOutputs", _output_response(failure, api_pb2.DATA_FORMAT_UNSPECIFIED))
+        with pytest.raises(FunctionCallError, match="enter failed") as exc_info:
+            square.remote(1)
+
+    assert exc_info.value.exception_repr == "RuntimeError('enter failed')"
+    assert exc_info.value.remote_traceback == failure.traceback
+
+
+def test_container_crash_raises_remote_error(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+    # A container that crashed without user code raising, which failed the pending input
+    failure = api_pb2.GenericResult(
+        status=api_pb2.GenericResult.GENERIC_STATUS_FAILURE,
+        exception="RuntimeError('startup failed')",
+        propagation_reason="failure on runner ta-123",
+    )
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("FunctionGetOutputs", _output_response(failure, api_pb2.DATA_FORMAT_UNSPECIFIED))
+        with pytest.raises(RemoteError, match="startup failed") as exc_info:
+            square.remote(1)
+
+    # FunctionCallError subclasses RemoteError, so check the exact type
+    assert type(exc_info.value) is RemoteError
+
+
+def test_pickled_result_raises(client, servicer, allow_pickle_off):
+    square = _deploy_square_function(client)
+    success = api_pb2.GenericResult(
+        status=api_pb2.GenericResult.GENERIC_STATUS_SUCCESS,
+        data=serialize_data_format(49, api_pb2.DATA_FORMAT_PICKLE),
+    )
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("FunctionGetOutputs", _output_response(success, api_pb2.DATA_FORMAT_PICKLE))
+        with pytest.raises(DeserializationError, match="allow_pickle"):
+            square.remote(7)
+
+
+def test_function_call_from_id_with_pickled_result_raises(client, servicer, monkeypatch):
+    square = _deploy_square_function(client)
+    # Spawned with pickle allowed, so the input and its result are pickled
+    function_call = square.spawn(7)
+
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    with pytest.raises(DeserializationError, match="allow_pickle"):
+        modal.FunctionCall.from_id(function_call.object_id, client=client).get()
+
+
+def test_generator_items_are_cbor(client, servicer, allow_pickle_off):
+    app = App("allow-pickle-false-gen-app", include_source=False)
+
+    @app.function(serialized=True)
+    def gen(n):
+        yield from range(n)
+
+    deploy_app(app, client=client)
+
+    @servicer.function_body
+    def body(n):
+        yield from range(n)
+
+    with servicer.intercept() as ctx:
+        assert list(gen.remote_gen(3)) == [0, 1, 2]
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_cls_with_modal_parameters_sends_cbor(client, servicer, allow_pickle_off):
+    app = App("allow-pickle-false-cls-app", include_source=False)
+
+    @app.cls(serialized=True)
+    class C:
+        x: int = modal.parameter()
+
+        @modal.method()
+        def f(self, y):
+            return y
+
+    deploy_app(app, client=client)
+
+    with servicer.intercept() as ctx:
+        assert C(x=1).f.remote(5) == 25  # type: ignore[call-arg]  # The test servicer squares the argument
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_cls_constructor_args_are_not_pickled(client, servicer, allow_pickle_off, monkeypatch):
+    def fail_dump(self, obj):
+        raise AssertionError("constructor arguments must not be pickled")
+
+    monkeypatch.setattr(modal._serialization.ClsConstructorPickler, "dump", fail_dump)
+    app = App("allow-pickle-false-cls-app", include_source=False)
+
+    @app.cls(serialized=True)
+    class C:
+        x: int = modal.parameter()
+
+        @modal.method()
+        def f(self, y):
+            return y
+
+    deploy_app(app, client=client)
+
+    assert C(x=1).f.remote(5) == 25  # type: ignore[call-arg]
+
+
+def _deploy_class_without_parameters(client):
+    app = App("allow-pickle-false-cls-app", include_source=False)
+
+    @app.cls(serialized=True)
+    class NoParams:
+        @modal.method()
+        def f(self, y):
+            return y
+
+    deploy_app(app, client=client)
+    return NoParams
+
+
+@pytest.mark.parametrize(
+    "configure",
+    [
+        lambda cls: cls.with_options(cpu=2),
+        lambda cls: cls.with_concurrency(max_inputs=2),
+        lambda cls: cls.with_batching(max_batch_size=2, wait_ms=10),
+    ],
+)
+@pytest.mark.parametrize("allow_pickle", [True, False])
+def test_cls_without_parameters_binds_options(client, servicer, monkeypatch, configure, allow_pickle):
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "1" if allow_pickle else "0")
+    NoParams = _deploy_class_without_parameters(client)
+
+    with servicer.intercept() as ctx:
+        assert configure(NoParams)().f.remote(5) == 25  # type: ignore
+
+    (bind_request,) = ctx.get_requests("FunctionBindParams")
+    if allow_pickle:
+        assert bind_request.serialized_params == pickle.dumps(((), {}), protocol=4)
+    else:
+        # The server binds empty parameters to the same variant as pickled empty args/kwargs
+        assert bind_request.serialized_params == b""
+        assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_cls_without_parameters_rejects_constructor_arguments(client, servicer, allow_pickle_off):
+    NoParams = _deploy_class_without_parameters(client)
+
+    with servicer.intercept() as ctx:
+        with pytest.raises(InvalidError, match="no `modal.parameter\\(\\)` fields"):
+            NoParams(1).f.remote(5)  # type: ignore
+
+    assert ctx.get_requests("FunctionBindParams") == []
+    assert _submitted_input_formats(ctx) == []
+
+
+_DICT_OPERATIONS = {
+    "Dict.get": lambda d: d.get("k"),
+    "Dict.pop": lambda d: d.pop("k"),
+    "Dict.keys": lambda d: list(d.keys()),
+    "Dict.values": lambda d: list(d.values()),
+    "Dict.items": lambda d: list(d.items()),
+    "Dict.get ": lambda d: d["k"],  # __getitem__
+    "Dict.pop ": lambda d: d.__delitem__("k"),  # __delitem__
+}
+
+
+@pytest.mark.parametrize("operation", list(_DICT_OPERATIONS), ids=lambda op: op.strip())
+def test_dict_value_operations_raise(client, servicer, monkeypatch, operation):
+    with Dict.ephemeral(client=client) as d:
+        d["k"] = 1  # Set up a value before blocking pickle
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+        with servicer.intercept() as ctx:
+            with pytest.raises(InvalidError, match=f"`{operation.strip()}` returns pickled data"):
+                _DICT_OPERATIONS[operation](d)
+        # No request carrying keys or values was sent
+        assert [call[0] for call in ctx.calls if call[0].startswith("Dict")] == []
+
+
+_QUEUE_OPERATIONS = {
+    "Queue.get": lambda q: q.get(block=False),
+    "Queue.get_many": lambda q: q.get_many(2, block=False),
+    "Queue.iterate": lambda q: list(q.iterate()),
+}
+
+
+@pytest.mark.parametrize("operation", list(_QUEUE_OPERATIONS))
+def test_queue_value_operations_raise(client, servicer, monkeypatch, operation):
+    with Queue.ephemeral(client=client) as q:
+        q.put(1)
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+        with servicer.intercept() as ctx:
+            with pytest.raises(InvalidError, match=f"`{operation}` returns pickled data"):
+                _QUEUE_OPERATIONS[operation](q)
+        # Nothing was sent, so Queue.get didn't remove the item
+        assert [call[0] for call in ctx.calls if call[0].startswith("Queue")] == []
+        monkeypatch.delenv("MODAL_ALLOW_PICKLE")
+        assert q.len() == 1
+
+
+def test_dict_and_queue_operations_that_store_or_look_up_values_work(client, servicer, monkeypatch):
+    with Dict.ephemeral(client=client) as d, Queue.ephemeral(client=client) as q:
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+        d.put("a", 1)
+        d["b"] = 2
+        d.update({"c": 3}, d=4)
+        assert d.put("a", 5, skip_if_exists=True) is False
+        assert d.contains("a")
+        assert "b" in d
+        assert not d.contains("missing")
+        assert d.len() == 4
+        q.put(1)
+        q.put_many([2, 3])
+        assert q.len() == 3
+
+        # The stored values are readable by a process that allows pickle
+        monkeypatch.delenv("MODAL_ALLOW_PICKLE")
+        assert dict(d.items()) == {"a": 1, "b": 2, "c": 3, "d": 4}
+        assert [q.get() for _ in range(3)] == [1, 2, 3]
+
+
+def test_dict_and_queue_operations_without_values_work(client, servicer, allow_pickle_off):
+    with Dict.ephemeral(client=client) as d:
+        assert d.len() == 0
+        d.clear()
+    with Queue.ephemeral(client=client) as q:
+        assert q.len() == 0
+        q.clear()

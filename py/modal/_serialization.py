@@ -358,7 +358,23 @@ def _deserialize_asgi(asgi: api_pb2.Asgi) -> Any:
         return None
 
 
+def pickle_allowed() -> bool:
+    """Whether this process may use pickle when calling Functions (the `allow_pickle` setting)."""
+    return bool(config.get("allow_pickle"))
+
+
+def check_pickle_allowed(operation: str) -> None:
+    """Raise if `operation` would unpickle data while the `allow_pickle` setting is off."""
+    if not pickle_allowed():
+        raise InvalidError(
+            f"`{operation}` returns pickled data, and unpickling is disabled because the `allow_pickle` setting"
+            " is off (e.g. MODAL_ALLOW_PICKLE=0)."
+        )
+
+
 def get_preferred_payload_format() -> "api_pb2.DataFormat.ValueType":
+    if not pickle_allowed():
+        return api_pb2.DATA_FORMAT_CBOR
     payload_format = (config.get("payload_format") or "pickle").lower()
     data_format = api_pb2.DATA_FORMAT_CBOR if payload_format == "cbor" else api_pb2.DATA_FORMAT_PICKLE
     return data_format

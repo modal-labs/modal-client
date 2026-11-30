@@ -22,7 +22,7 @@ from ._partial_function import (
     _PartialFunctionFlags,
 )
 from ._resolver import Resolver
-from ._serialization import check_valid_cls_constructor_arg
+from ._serialization import check_valid_cls_constructor_arg, pickle_allowed
 from ._traceback import print_server_warnings
 from ._type_manager import parameter_serde_registry
 from ._utils.async_utils import synchronize_api, synchronizer
@@ -196,10 +196,13 @@ class _Obj:
         args,
         kwargs,
     ):
-        for i, arg in enumerate(args):
-            check_valid_cls_constructor_arg(i + 1, arg)
-        for key, kwarg in kwargs.items():
-            check_valid_cls_constructor_arg(key, kwarg)
+        if pickle_allowed():
+            # Without the setting, parameters may be sent pickled, so check that they can be.
+            # With it, parameters are only sent proto-encoded and are validated against the schema when bound.
+            for i, arg in enumerate(args):
+                check_valid_cls_constructor_arg(i + 1, arg)
+            for key, kwarg in kwargs.items():
+                check_valid_cls_constructor_arg(key, kwarg)
         self._cls = cls
 
         # Used for construction local object lazily

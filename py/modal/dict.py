@@ -20,7 +20,7 @@ from ._object import (
     live_method_gen,
 )
 from ._resolver import Resolver
-from ._serialization import deserialize, serialize
+from ._serialization import check_pickle_allowed, deserialize, serialize
 from ._utils.async_utils import TaskContext, synchronize_api
 from ._utils.name_utils import check_object_name
 from ._utils.time_utils import as_timestamp, timestamp_to_localized_dt
@@ -496,6 +496,7 @@ class _Dict(_Object, type_prefixes=("di",)):
 
         Returns `default` if key does not exist.
         """
+        check_pickle_allowed("Dict.get")
         req = api_pb2.DictGetRequest(dict_id=self.object_id, key=serialize(key))
         resp = await self.client._stub.DictGet(req)
         if not resp.found:
@@ -585,6 +586,7 @@ class _Dict(_Object, type_prefixes=("di",)):
 
         If key is not found, return default if provided, otherwise raise KeyError.
         """
+        check_pickle_allowed("Dict.pop")
         req = api_pb2.DictPopRequest(dict_id=self.object_id, key=serialize(key))
         resp = await self.client._stub.DictPop(req)
         if not resp.found:
@@ -616,6 +618,7 @@ class _Dict(_Object, type_prefixes=("di",)):
         Note that (unlike with Python dicts) the return value is a simple iterator,
         and results are unordered.
         """
+        check_pickle_allowed("Dict.keys")
         req = api_pb2.DictContentsRequest(dict_id=self.object_id, keys=True)
         async for resp in self.client._stub.DictContents.unary_stream(req):
             yield _deserialize_dict_key(self, resp.key)
@@ -627,6 +630,7 @@ class _Dict(_Object, type_prefixes=("di",)):
         Note that (unlike with Python dicts) the return value is a simple iterator,
         and results are unordered.
         """
+        check_pickle_allowed("Dict.values")
         req = api_pb2.DictContentsRequest(dict_id=self.object_id, values=True)
         async for resp in self.client._stub.DictContents.unary_stream(req):
             try:
@@ -642,6 +646,7 @@ class _Dict(_Object, type_prefixes=("di",)):
         Note that (unlike with Python dicts) the return value is a simple iterator,
         and results are unordered.
         """
+        check_pickle_allowed("Dict.items")
         req = api_pb2.DictContentsRequest(dict_id=self.object_id, keys=True, values=True)
         async for resp in self.client._stub.DictContents.unary_stream(req):
             key_deser = _deserialize_dict_key(self, resp.key)

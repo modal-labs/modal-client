@@ -85,6 +85,16 @@ Other possible configuration options are:
   Overrides the default `-dev` suffix added to URLs generated for Web Functions
   when the App is ephemeral (i.e., created via `modal serve`). Must be a short
   alphanumeric string.
+* `allow_pickle` (in the .toml file) / `MODAL_ALLOW_PICKLE` (as an env var).
+  Defaults to True. When False, calls made from this process (`.remote()`, `.spawn()`,
+  `.map()` and related methods) send their arguments without pickle, and raise
+  an error if the target Function can't accept inputs without pickle. Results
+  and exceptions returned by those calls are never unpickled: a pickled result
+  raises an error, and a remote exception is raised as a `modal.exception.FunctionCallError`
+  with its repr and traceback. `modal.Dict` and `modal.Queue` operations that
+  return stored keys or values (e.g. `Dict.get`, `Dict.keys`, `Queue.get`) raise an
+  error, since those are always pickled. Operations that only store or look up
+  keys and values (e.g. `Dict.put`, `Dict.contains`, `Queue.put`) still work.
 
 Meta-configuration
 ------------------
@@ -390,6 +400,7 @@ _SETTINGS = {
     # --- User-facing feature flags ----------------------------------------------
     "sandbox_v2": _Setting(True, transform=_to_boolean),
     "payload_format": _Setting("pickle", transform=_check_value(["pickle", "cbor"])),
+    "allow_pickle": _Setting(True, transform=_to_boolean),
     "async_warnings": _Setting(True, transform=_to_boolean, deprecated=(2026, 9, 12)),
     # --- User-facing configuration ----------------------------------------------
     "environment": _Setting(),

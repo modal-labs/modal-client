@@ -182,6 +182,31 @@ class RemoteError(Error):
     """Raised when an error occurs on the Modal server."""
 
 
+class FunctionCallError(RemoteError):
+    """Raised when a Function call fails with an exception that isn't unpickled locally.
+
+    This happens when the caller turns off the `allow_pickle` setting, or when the Function returns its failure without
+    pickled data (e.g. a Function defined with `allow_pickle=False`). The remote exception is described
+    by its attributes instead of being re-raised.
+
+    Attributes:
+        exception_repr: `repr()` of the remote exception.
+        remote_traceback: The remote exception's formatted traceback.
+    """
+
+    exception_repr: str
+    remote_traceback: str
+
+    def __init__(self, exception_repr: str, remote_traceback: str = ""):
+        """mdmd:hidden"""
+        message = exception_repr
+        if remote_traceback:
+            message = f"{exception_repr}\n\nRemote traceback:\n{remote_traceback}"
+        super().__init__(message)
+        self.exception_repr = exception_repr
+        self.remote_traceback = remote_traceback
+
+
 class WorkspaceManagementError(Error):
     """Raised when an error occurs while managing a workspace."""
 

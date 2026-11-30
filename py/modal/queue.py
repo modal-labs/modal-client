@@ -23,7 +23,7 @@ from ._object import (
     live_method_gen,
 )
 from ._resolver import Resolver
-from ._serialization import deserialize, serialize
+from ._serialization import check_pickle_allowed, deserialize, serialize
 from ._utils.async_utils import TaskContext, synchronize_api, warn_if_generator_is_not_consumed
 from ._utils.grpc_utils import Retry, RetryTimeoutError
 from ._utils.name_utils import check_object_name
@@ -569,6 +569,7 @@ class _Queue(_Object, type_prefixes=("qu",)):
             partition: FIFO partition to read from; uses the default partition when omitted.
         """
 
+        check_pickle_allowed("Queue.get")
         if block:
             values = await self._get_blocking(partition, timeout, 1)
         else:
@@ -604,6 +605,7 @@ class _Queue(_Object, type_prefixes=("qu",)):
             partition: FIFO partition to read from; uses the default partition when omitted.
         """
 
+        check_pickle_allowed("Queue.get_many")
         if block:
             return await self._get_blocking(partition, timeout, n_values)
         else:
@@ -762,6 +764,7 @@ class _Queue(_Object, type_prefixes=("qu",)):
             partition: Partition to scan; uses the default partition when omitted.
             item_poll_timeout: How long to wait for another item before stopping the iterator.
         """
+        check_pickle_allowed("Queue.iterate")
         last_entry_id = ""
         validated_partition_key = self.validate_partition_key(partition)
         fetch_deadline = time.time() + item_poll_timeout

@@ -13,6 +13,7 @@ from ._resources import convert_fn_config_to_resources_config
 from ._serialization import (
     apply_defaults,
     deserialize_proto_params,
+    pickle_allowed,
     serialize,
     serialize_proto_params,
     validate_parameter_values,
@@ -417,7 +418,20 @@ def _make_function_variant(
             # use a custom constructor (and hence use pickle serialization) and for
             # un-parameterized classes of any vintage, because such classes historically
             # sent serialized empty args/kwargs rather than a null `serialized_params` bytestring.
-            serialized_params = serialize((args, kwargs))
+            if pickle_allowed():
+                serialized_params = serialize((args, kwargs))
+            elif not args and not kwargs:
+                # Without arguments, the parameters are proto-encoded and empty, so no pickle is needed.
+                # The server binds empty parameters and pickled empty args/kwargs to the same variant,
+                # so these callers share containers with callers that allow pickle. Containers construct
+                # the class without arguments when `serialized_params` is empty.
+                serialized_params = serialize_proto_params({})
+            else:
+                raise InvalidError(
+                    "This class has no `modal.parameter()` fields, so constructor arguments are sent pickled,"
+                    " and pickle is disabled because the `allow_pickle` setting is off (e.g. MODAL_ALLOW_PICKLE=0)."
+                    " To pass arguments, define the class's parameters using `modal.parameter()` and redeploy it."
+                )
         else:
             # New-style modal.parameter() based parameterization with protobuf serialization,
             # including true Function variants with no parameters defined

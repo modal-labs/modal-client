@@ -46,7 +46,11 @@ from modal._functions import _Function
 from modal._image import SUPPORTED_PYTHON_SERIES, ImageBuilderVersion
 from modal._runtime.container_io_manager import _ContainerIOManager
 from modal._runtime.task_lifecycle_manager import _TaskLifecycleManager
-from modal._serialization import deserialize_data_format, deserialize_params, serialize_data_format
+from modal._serialization import (
+    deserialize_data_format,
+    deserialize_params,
+    serialize_data_format,
+)
 from modal._utils.async_utils import asyncify, synchronize_api
 from modal._utils.blob_utils import BLOCK_SIZE, MAX_OBJECT_SIZE_BYTES
 from modal._utils.grpc_testing import patch_mock_servicer
@@ -963,6 +967,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.files_sha2data = files_sha2data
         self.function_id_for_function_call = {}
         self.function_call_inputs = {}
+        # input_id -> data format of the submitted input; outputs mirror CBOR inputs like a real container
+        self.input_data_formats: dict[str, int] = {}
         self.function_call_inputs_update_event = asyncio.Event()
         self.function_is_running = False
         self.n_functions = 0
@@ -2529,10 +2535,6 @@ class MockClientServicer(api_grpc.ModalClientBase):
         request: api_pb2.FunctionBindParamsRequest = await stream.recv_message()
         assert request.function_id
         base_function = self.app_functions[request.function_id]
-        if base_function.is_class:
-            # Backwards compatibility: Cls() always sends serialized empty args/kwargs
-            # even when it is not parameterized. True Function variants will not have this debt.
-            assert request.serialized_params
         bind_params_key = request.SerializeToString(deterministic=True)
         existing_func_id = self.bound_functions.get(bind_params_key, None)
         if existing_func_id:
@@ -2549,7 +2551,12 @@ class MockClientServicer(api_grpc.ModalClientBase):
             self.app_functions.definition_ids[function_id] = self.app_functions.definition_ids[request.function_id]
             self.function_id_to_app_id[function_id] = self.function_id_to_app_id.get(request.function_id, "")
             self.bound_functions[bind_params_key] = function_id
-            self.function_params[function_id] = deserialize_params(request.serialized_params, bound_func, None)
+            if request.serialized_params:
+                params = deserialize_params(request.serialized_params, bound_func, None)
+            else:
+                # Containers construct the class without arguments when `serialized_params` is empty
+                params = ((), {})
+            self.function_params[function_id] = params
             self.function_serialized_params[function_id] = request.serialized_params
             self.function_options[function_id] = request.function_options
             self.function_variants.setdefault(request.function_id, []).append(function_id)
@@ -3002,6 +3009,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
             args, kwargs = deserialize_data_format(item.input.args, item.input.data_format, None)
         else:
             args, kwargs = deserialize_data_format(self.blobs[item.input.args_blob_id], item.input.data_format, None)
+        self.input_data_formats[input_id] = item.input.data_format
         function_call_inputs = self.function_call_inputs.setdefault(function_call_id, [])
         function_call_inputs.append(((item.idx, input_id, retry_count), (args, kwargs)))
         self.function_call_inputs_update_event.set()
@@ -3021,20 +3029,25 @@ class MockClientServicer(api_grpc.ModalClientBase):
                 # Async outputs always fetch a specific output.
                 (idx, input_id, retry_count), (args, kwargs) = fc_inputs[request.start_idx]
             output_exc = None
+            # Like a real container, respond in CBOR to CBOR inputs and in pickle otherwise
+            if self.input_data_formats.get(input_id) == api_pb2.DATA_FORMAT_CBOR:
+                value_data_format = api_pb2.DATA_FORMAT_CBOR
+            else:
+                value_data_format = api_pb2.DATA_FORMAT_PICKLE
             try:
                 res = self._function_body(*args, **kwargs)
 
                 if inspect.iscoroutine(res):
                     result = await res
-                    result_data_format = api_pb2.DATA_FORMAT_PICKLE
+                    result_data_format = value_data_format
                 elif inspect.isgenerator(res):
                     count = 0
                     for item in res:
                         count += 1
                         await self.fc_data_out[request.function_call_id].put(
                             api_pb2.DataChunk(
-                                data_format=api_pb2.DATA_FORMAT_PICKLE,
-                                data=serialize_data_format(item, api_pb2.DATA_FORMAT_PICKLE),
+                                data_format=value_data_format,
+                                data=serialize_data_format(item, value_data_format),
                                 index=count,
                             )
                         )
@@ -3042,9 +3055,13 @@ class MockClientServicer(api_grpc.ModalClientBase):
                     result_data_format = api_pb2.DATA_FORMAT_GENERATOR_DONE
                 else:
                     result = res
-                    result_data_format = api_pb2.DATA_FORMAT_PICKLE
+                    result_data_format = value_data_format
             except Exception as exc:
-                serialized_exc = cloudpickle.dumps(exc)
+                # Like a real container, exceptions are only pickled in response to pickle inputs
+                if value_data_format == api_pb2.DATA_FORMAT_PICKLE:
+                    serialized_exc = cloudpickle.dumps(exc)
+                else:
+                    serialized_exc = b""
                 result = api_pb2.GenericResult(
                     status=self.failure_status,
                     data=serialized_exc,
@@ -3055,7 +3072,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
                     input_id=input_id,
                     idx=idx,
                     result=result,
-                    data_format=api_pb2.DATA_FORMAT_PICKLE,
+                    data_format=value_data_format,
                     retry_count=retry_count,
                 )
 

@@ -29,7 +29,7 @@ from modal._image import (
     _get_modal_requirements_path,
     _validate_python_version,
 )
-from modal._serialization import serialize
+from modal._serialization import serialize, serialize_data_format
 from modal._utils.async_utils import synchronizer
 from modal.client import Client
 from modal.exception import (
@@ -1136,6 +1136,18 @@ def test_image_run_function_with_args(builder_version, servicer, client):
     layers = get_image_layers(image.object_id, servicer)
     input = layers[0].build_function.input
     assert input.args == serialize((("foo",), {"kwarg": "bar"}))
+
+
+def test_image_run_function_with_args_allow_pickle_false(builder_version, servicer, client, monkeypatch):
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    image = Image.debian_slim().run_function(
+        run_f_with_args, args=("foo",), kwargs={"kwarg": "bar"}, include_source=False
+    )
+    build_image(image, client)
+    layers = get_image_layers(image.object_id, servicer)
+    input = layers[0].build_function.input
+    assert input.data_format == api_pb2.DATA_FORMAT_CBOR
+    assert input.args == serialize_data_format((("foo",), {"kwarg": "bar"}), api_pb2.DATA_FORMAT_CBOR)
 
 
 def test_image_run_function_with_region_selection(servicer, client):
