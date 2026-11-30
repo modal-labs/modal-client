@@ -382,7 +382,18 @@ class _Setting(typing.NamedTuple):
     default: typing.Any = None
     transform: typing.Callable[[str], typing.Any] = lambda x: x  # noqa: E731
     deprecated: tuple[int, int, int] | None = None
+    # Appended to the deprecation warning, e.g. to name the replacement.
+    deprecation_hint: str = ""
     internal: bool = False
+
+
+def _warn_if_deprecated(setting: _Setting, subject: str) -> None:
+    if setting.deprecated is None:
+        return
+    message = f"{subject} is deprecated and will be ignored in the future."
+    if setting.deprecation_hint:
+        message += f" {setting.deprecation_hint}"
+    deprecation_warning(setting.deprecated, message, show_source=False)
 
 
 _SETTINGS = {
@@ -399,7 +410,12 @@ _SETTINGS = {
     "log_pattern": _Setting(),
     # --- User-facing feature flags ----------------------------------------------
     "sandbox_v2": _Setting(True, transform=_to_boolean),
-    "payload_format": _Setting("pickle", transform=_check_value(["pickle", "cbor"])),
+    "payload_format": _Setting(
+        "pickle",
+        transform=_check_value(["pickle", "cbor"]),
+        deprecated=(2026, 11, 20),
+        deprecation_hint="To call Functions without pickle, turn off the `allow_pickle` setting instead.",
+    ),
     "allow_pickle": _Setting(True, transform=_to_boolean),
     "async_warnings": _Setting(True, transform=_to_boolean, deprecated=(2026, 9, 12)),
     # --- User-facing configuration ----------------------------------------------
@@ -478,20 +494,10 @@ class Config:
                 raise InvalidError(f"Invalid value for {key} config ({val!r}): {e}")
 
         if use_env and env_var_key in os.environ:
-            if s.deprecated is not None:
-                deprecation_warning(
-                    s.deprecated,
-                    f"The MODAL_{key.upper()} environment variable is deprecated and will be ignored in the future.",
-                    show_source=False,
-                )
+            _warn_if_deprecated(s, f"The MODAL_{key.upper()} environment variable")
             return transform(os.environ[env_var_key])
         elif profile in _user_config and key in _user_config[profile]:
-            if s.deprecated is not None:
-                deprecation_warning(
-                    s.deprecated,
-                    f"The {key} profile setting is deprecated and will be ignored in the future.",
-                    show_source=False,
-                )
+            _warn_if_deprecated(s, f"The {key} profile setting")
             return transform(_user_config[profile][key])
         else:
             return s.default

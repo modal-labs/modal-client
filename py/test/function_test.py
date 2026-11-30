@@ -2506,7 +2506,7 @@ class _CustomCborArg:
 
 
 def test_cbor_input_serialization_error_names_offending_type(client, servicer, monkeypatch):
-    monkeypatch.setenv("MODAL_PAYLOAD_FORMAT", "cbor")
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
     app = App()
 
     @app.function(serialized=True)

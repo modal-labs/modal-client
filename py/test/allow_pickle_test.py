@@ -7,6 +7,7 @@ import modal._serialization
 from modal import App, Dict, Function, Queue
 from modal._serialization import deserialize_data_format, deserialize_proto_params, serialize_data_format
 from modal.exception import (
+    DeprecationError,
     DeserializationError,
     FunctionCallError,
     InvalidError,
@@ -20,8 +21,6 @@ from modal_proto import api_pb2
 @pytest.fixture
 def allow_pickle_off(monkeypatch):
     monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
-    # Turning pickle off takes precedence over an explicit pickle preference
-    monkeypatch.setenv("MODAL_PAYLOAD_FORMAT", "pickle")
 
 
 def _deploy_square_function(client):
@@ -76,6 +75,28 @@ def test_map_sends_cbor(client, servicer, allow_pickle_off):
     formats = _submitted_input_formats(ctx)
     assert len(formats) == 3
     assert set(formats) == {api_pb2.DATA_FORMAT_CBOR}
+
+
+def test_allow_pickle_off_takes_precedence_over_payload_format(client, servicer, allow_pickle_off, monkeypatch):
+    monkeypatch.setenv("MODAL_PAYLOAD_FORMAT", "pickle")
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        assert square.remote(7) == 49
+
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_payload_format_is_deprecated(client, servicer, monkeypatch):
+    monkeypatch.setenv("MODAL_PAYLOAD_FORMAT", "cbor")
+    square = _deploy_square_function(client)
+
+    with servicer.intercept() as ctx:
+        with pytest.warns(DeprecationError, match="MODAL_PAYLOAD_FORMAT .*`allow_pickle` setting"):
+            assert square.remote(7) == 49
+
+    # The setting still selects CBOR while it's deprecated
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
 
 
 def test_allow_pickle_default_sends_pickle(client, servicer):
