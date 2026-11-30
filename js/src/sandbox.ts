@@ -1050,6 +1050,17 @@ export function implClassForCreateParams(
   return client.profile.sandboxV2 ? SandboxImplV2 : SandboxImplV1;
 }
 
+/** Optional parameters for {@link Sandbox#experimentalPause Sandbox.experimentalPause()}. */
+export type SandboxExperimentalPauseParams = {
+  /**
+   * How long running exec commands may finish before the Sandbox pauses. New
+   * exec commands are refused meanwhile. Must be a multiple of 1000ms.
+   * Defaults to the Sandbox's own drain timeout: the `drain_timeout_secs`
+   * experimental option it was created with, or 60 seconds.
+   */
+  drainTimeoutMs?: number;
+};
+
 /** Optional parameters for {@link SandboxService#list client.sandboxes.list()}. */
 export type SandboxListParams = {
   /** Filter Sandboxes for a specific {@link App}. */
@@ -1665,15 +1676,18 @@ export class Sandbox {
 
   /**
    * Stop the Sandbox's current container, keeping its state so it can be
-   * resumed.
+   * resumed. Running commands may finish first, for up to
+   * `params.drainTimeoutMs`.
    *
    * Only supported for experimental persistent Sandboxes.
    *
    * EXPERIMENTAL: the API is subject to change.
    */
-  async experimentalPause(): Promise<void> {
+  async experimentalPause(
+    params: SandboxExperimentalPauseParams = {},
+  ): Promise<void> {
     this.#ensureAttached();
-    await this.#impl.pause();
+    await this.#impl.pause(params.drainTimeoutMs);
   }
 
   /**

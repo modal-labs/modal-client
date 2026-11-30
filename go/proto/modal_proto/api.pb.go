@@ -65353,10 +65353,13 @@ func (b0 SxSandboxNameLookup_builder) Build() *SxSandboxNameLookup {
 }
 
 type SxSandboxPauseRequest struct {
-	state           protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_SxId string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state                       protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_SxId             string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
+	xxx_hidden_DrainTimeoutSecs uint32                 `protobuf:"varint,2,opt,name=drain_timeout_secs,json=drainTimeoutSecs,proto3,oneof"`
+	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
+	XXX_presence                [1]uint32
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *SxSandboxPauseRequest) Reset() {
@@ -65391,14 +65394,41 @@ func (x *SxSandboxPauseRequest) GetSxId() string {
 	return ""
 }
 
+func (x *SxSandboxPauseRequest) GetDrainTimeoutSecs() uint32 {
+	if x != nil {
+		return x.xxx_hidden_DrainTimeoutSecs
+	}
+	return 0
+}
+
 func (x *SxSandboxPauseRequest) SetSxId(v string) {
 	x.xxx_hidden_SxId = v
+}
+
+func (x *SxSandboxPauseRequest) SetDrainTimeoutSecs(v uint32) {
+	x.xxx_hidden_DrainTimeoutSecs = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
+}
+
+func (x *SxSandboxPauseRequest) HasDrainTimeoutSecs() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
+}
+
+func (x *SxSandboxPauseRequest) ClearDrainTimeoutSecs() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
+	x.xxx_hidden_DrainTimeoutSecs = 0
 }
 
 type SxSandboxPauseRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	SxId string
+	// How long the session lets running exec commands finish before it stops,
+	// refusing new ones meanwhile. Unset uses the SX Sandbox's own drain timeout.
+	DrainTimeoutSecs *uint32
 }
 
 func (b0 SxSandboxPauseRequest_builder) Build() *SxSandboxPauseRequest {
@@ -65406,6 +65436,10 @@ func (b0 SxSandboxPauseRequest_builder) Build() *SxSandboxPauseRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_SxId = b.SxId
+	if b.DrainTimeoutSecs != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
+		x.xxx_hidden_DrainTimeoutSecs = *b.DrainTimeoutSecs
+	}
 	return m0
 }
 
@@ -85981,9 +86015,11 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x13SxSandboxNameLookup\x12\x19\n" +
 	"\bapp_name\x18\x01 \x01(\tR\aappName\x12)\n" +
 	"\x10environment_name\x18\x02 \x01(\tR\x0fenvironmentName\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\",\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"v\n" +
 	"\x15SxSandboxPauseRequest\x12\x13\n" +
-	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"K\n" +
+	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x121\n" +
+	"\x12drain_timeout_secs\x18\x02 \x01(\rH\x00R\x10drainTimeoutSecs\x88\x01\x01B\x15\n" +
+	"\x13_drain_timeout_secs\"K\n" +
 	"\x16SxSandboxPauseResponse\x12\"\n" +
 	"\n" +
 	"sandbox_id\x18\x01 \x01(\tH\x00R\tsandboxId\x88\x01\x01B\r\n" +
@@ -89616,6 +89652,7 @@ func file_modal_proto_api_proto_init() {
 		(*sxSandboxGetRequest_Name)(nil),
 	}
 	file_modal_proto_api_proto_msgTypes[566].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[568].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[569].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[573].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[604].OneofWrappers = []any{

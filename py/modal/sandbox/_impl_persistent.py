@@ -407,14 +407,18 @@ class SandboxImplPersistent:
             # The last session, which holds the exit snapshot and logs.
             await self._set_session(resp.last_session_sandbox_id)
 
-    async def pause(self) -> None:
+    async def pause(self, drain_timeout: int | None) -> None:
         """Stop the current session, which saves its state for the next `resume`, and wait for it to stop.
 
-        Does nothing if the Sandbox is already paused. A paused Sandbox is never resumed in order to pause it.
+        The session first lets running commands finish, for up to `drain_timeout` seconds, or for the
+        Sandbox's own drain timeout when it's None. Does nothing if the Sandbox is already paused. A paused
+        Sandbox is never resumed in order to pause it.
         """
         self._check_not_terminated()
+        if drain_timeout is not None and not 0 < drain_timeout <= PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT:
+            raise InvalidError(f"`drain_timeout` must be between 1 and {PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT} seconds.")
         client = await self._get_client()
-        req = api_pb2.SxSandboxPauseRequest(sx_id=self.sandbox_id)
+        req = api_pb2.SxSandboxPauseRequest(sx_id=self.sandbox_id, drain_timeout_secs=drain_timeout)
         resp = await client._stub.SxSandboxPause(req, metadata=await auth_metadata(client), retry=_PAUSE_RETRY)
         if not resp.HasField("sandbox_id"):
             return

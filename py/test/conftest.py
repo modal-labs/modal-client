@@ -1115,6 +1115,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.sandbox_create_v2_omits_router_access = False
         self.sandbox_create_v2_requests: list[api_pb2.SandboxCreateV2Request] = []
         self.persistent_sandbox_create_requests: list[api_pb2.SxSandboxCreateRequest] = []
+        self.persistent_sandbox_pause_requests: list[api_pb2.SxSandboxPauseRequest] = []
         self.persistent_sandbox_terminated: set[str] = set()
         self.persistent_sandbox_resumes = 0
         self.persistent_sandbox_session_id = "sb-v2-123"
@@ -3922,6 +3923,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
 
     async def SxSandboxPause(self, stream):
         request: api_pb2.SxSandboxPauseRequest = await stream.recv_message()
+        self.persistent_sandbox_pause_requests.append(request)
         if request.sx_id in self.persistent_sandbox_terminated:
             raise GRPCError(Status.FAILED_PRECONDITION, "persistent sandbox is terminated")
         # Stopping the session saves its state. A paused Sandbox has no session to stop.

@@ -3216,3 +3216,44 @@ func TestPersistentResumeGivesUpEventually(t *testing.T) {
 		g.Expect(stub.calls).To(gomega.BeNumerically("<", 150))
 	})
 }
+
+// pauseStub records the drain timeout of each SxSandboxPause, nil when unset,
+// answers it with a running session, and reports that session as terminated.
+type pauseStub struct {
+	pb.ModalClientClient
+	drainTimeouts []*uint32
+}
+
+func (s *pauseStub) SxSandboxPause(_ context.Context, req *pb.SxSandboxPauseRequest, _ ...grpc.CallOption) (*pb.SxSandboxPauseResponse, error) {
+	var drainTimeout *uint32
+	if req.HasDrainTimeoutSecs() {
+		secs := req.GetDrainTimeoutSecs()
+		drainTimeout = &secs
+	}
+	s.drainTimeouts = append(s.drainTimeouts, drainTimeout)
+	sessionID := testV2SandboxID
+	return pb.SxSandboxPauseResponse_builder{SandboxId: &sessionID}.Build(), nil
+}
+
+func (s *pauseStub) SandboxWaitV2(context.Context, *pb.SandboxWaitRequest, ...grpc.CallOption) (*pb.SandboxWaitResponse, error) {
+	return pb.SandboxWaitResponse_builder{
+		Result: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_TERMINATED}.Build(),
+	}.Build(), nil
+}
+
+func TestPersistentPauseDrains(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	stub := &pauseStub{}
+	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
+	sb := newSandboxFromImpl(newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{}))
+
+	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
+	g.Expect(sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 5 * time.Minute})).To(gomega.Succeed())
+	fiveMinutes := uint32(300)
+	g.Expect(stub.drainTimeouts).To(gomega.Equal([]*uint32{nil, &fiveMinutes}), "by default the session drains for its own drain timeout")
+
+	var invalidErr InvalidError
+	err := sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 11 * time.Minute})
+	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue())
+}

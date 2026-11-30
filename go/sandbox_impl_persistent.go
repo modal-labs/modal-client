@@ -500,13 +500,22 @@ func (p *sandboxImplPersistent) terminate(ctx context.Context) error {
 // pause stops the current session, which saves its state for the next resume,
 // and waits for it to stop.
 //
-// It does nothing if the Sandbox is already paused. A paused Sandbox is never
-// resumed in order to pause it.
-func (p *sandboxImplPersistent) pause(ctx context.Context) error {
+// The session drains for up to drainTimeout first, or for the Sandbox's own
+// drain timeout if drainTimeout is zero. It does nothing if the Sandbox is
+// already paused. A paused Sandbox is never resumed in order to pause it.
+func (p *sandboxImplPersistent) pause(ctx context.Context, drainTimeout time.Duration) error {
 	if err := p.checkNotTerminated(); err != nil {
 		return err
 	}
-	req := pb.SxSandboxPauseRequest_builder{SxId: p.id}.Build()
+	var drainTimeoutSecs *uint32
+	if drainTimeout != 0 {
+		if drainTimeout < 0 || drainTimeout > persistentSandboxMaxDrainTimeout || drainTimeout%time.Second != 0 {
+			return InvalidError{Exception: fmt.Sprintf("DrainTimeout must be a whole number of seconds between 1s and %v, got %v", persistentSandboxMaxDrainTimeout, drainTimeout)}
+		}
+		secs := uint32(drainTimeout / time.Second)
+		drainTimeoutSecs = &secs
+	}
+	req := pb.SxSandboxPauseRequest_builder{SxId: p.id, DrainTimeoutSecs: drainTimeoutSecs}.Build()
 	resp, err := retryWhileBusy(ctx, time.Now().Add(persistentPauseRetryTimeout), func() (*pb.SxSandboxPauseResponse, error) {
 		return p.client.cpClient.SxSandboxPause(ctx, req, noCallRetries())
 	})

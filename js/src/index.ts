@@ -134,6 +134,7 @@ export type {
   SandboxListParams,
   SandboxExperimentalFromSnapshotParams,
   SandboxCreateParams,
+  SandboxExperimentalPauseParams,
   SandboxRuntime,
   SandboxUpdateNetworkPolicyParams,
 } from "./sandbox";

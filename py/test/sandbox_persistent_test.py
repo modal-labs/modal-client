@@ -313,6 +313,19 @@ def fake_resume_clock(monkeypatch):
     return _FakeClock(monkeypatch)
 
 
+def test_persistent_sandbox_pause_drain_timeout(app, client, servicer):
+    sb = _create(app, client)
+
+    sb._experimental_pause()
+    sb._experimental_pause(drain_timeout=300)
+    default, explicit = servicer.persistent_sandbox_pause_requests
+    assert not default.HasField("drain_timeout_secs"), "the session drains for its own drain timeout"
+    assert explicit.drain_timeout_secs == 300
+
+    with pytest.raises(InvalidError, match="must be between 1 and 600 seconds"):
+        sb._experimental_pause(drain_timeout=0)
+
+
 def test_persistent_sandbox_resume_waits_out_a_long_drain(app, client, servicer, fake_resume_clock):
     sb = _create(app, client)
     sb._experimental_pause()

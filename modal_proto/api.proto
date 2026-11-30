@@ -5439,6 +5439,9 @@ message SxSandboxNameLookup {
 
 message SxSandboxPauseRequest {
   string sx_id = 1;
+  // How long the session lets running exec commands finish before it stops,
+  // refusing new ones meanwhile. Unset uses the SX Sandbox's own drain timeout.
+  optional uint32 drain_timeout_secs = 2;
 }
 
 message SxSandboxPauseResponse {

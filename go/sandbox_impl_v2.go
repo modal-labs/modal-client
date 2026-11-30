@@ -219,7 +219,7 @@ func (s *sandboxImplV2) terminate(ctx context.Context) error {
 	return err
 }
 
-func (s *sandboxImplV2) pause(ctx context.Context) error {
+func (s *sandboxImplV2) pause(ctx context.Context, drainTimeout time.Duration) error {
 	return InvalidError{Exception: persistentOnlyMessage("ExperimentalPause")}
 }
 

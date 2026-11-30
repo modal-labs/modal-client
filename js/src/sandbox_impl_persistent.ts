@@ -543,14 +543,30 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   /**
    * Stop the current session, which saves its state for the next `resume`,
-   * and wait for it to stop.
+   * and wait for it to stop. The session first lets running commands finish,
+   * for up to `drainTimeoutMs`, or for the Sandbox's own drain timeout if it's
+   * undefined.
    *
    * Does nothing if the Sandbox is already paused. A paused Sandbox is never
    * resumed in order to pause it.
    */
-  async pause(): Promise<void> {
+  async pause(drainTimeoutMs: number | undefined): Promise<void> {
     this.#checkNotTerminated();
-    const req = SxSandboxPauseRequest.create({ sxId: this.sandboxId });
+    if (
+      drainTimeoutMs !== undefined &&
+      (drainTimeoutMs <= 0 ||
+        drainTimeoutMs > PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS ||
+        drainTimeoutMs % 1000 !== 0)
+    ) {
+      throw new InvalidError(
+        `drainTimeoutMs must be a multiple of 1000 between 1000 and ${PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS}, got ${drainTimeoutMs}`,
+      );
+    }
+    const req = SxSandboxPauseRequest.create({
+      sxId: this.sandboxId,
+      drainTimeoutSecs:
+        drainTimeoutMs !== undefined ? drainTimeoutMs / 1000 : undefined,
+    });
     const resp = await retryWhileBusy(Date.now() + PAUSE_RETRY_TIMEOUT_MS, () =>
       this.client.cpClient.sxSandboxPause(req, { retries: 0 }),
     );
