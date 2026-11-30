@@ -898,6 +898,7 @@ func (s *SandboxSnapshot) hydrate(ctx context.Context) error {
 // SandboxSnapshotService provides operations for stored Sandbox memory snapshots.
 type SandboxSnapshotService interface {
 	FromID(ctx context.Context, snapshotID string, params *SandboxSnapshotFromIDParams) (*SandboxSnapshot, error)
+	ExperimentalDelete(ctx context.Context, snapshotID string, params *SandboxSnapshotExperimentalDeleteParams) error
 }
 
 type sandboxSnapshotServiceImpl struct{ client *Client }
@@ -908,6 +909,24 @@ type SandboxSnapshotFromIDParams struct{}
 // FromID constructs a SandboxSnapshot for an existing snapshot ID.
 func (s *sandboxSnapshotServiceImpl) FromID(ctx context.Context, snapshotID string, params *SandboxSnapshotFromIDParams) (*SandboxSnapshot, error) {
 	return &SandboxSnapshot{SnapshotID: snapshotID, client: s.client}, nil
+}
+
+// SandboxSnapshotExperimentalDeleteParams are options for SandboxSnapshotService.ExperimentalDelete.
+type SandboxSnapshotExperimentalDeleteParams struct{}
+
+// ExperimentalDelete permanently deletes a Sandbox memory snapshot by ID.
+//
+// The snapshot's contents become unrecoverable, and Sandboxes can no longer be
+// restored from it. Deleting a snapshot that is still being uploaded returns an
+// error.
+//
+// EXPERIMENTAL: the API is subject to change.
+func (s *sandboxSnapshotServiceImpl) ExperimentalDelete(ctx context.Context, snapshotID string, params *SandboxSnapshotExperimentalDeleteParams) error {
+	_, err := s.client.cpClient.SandboxSnapshotDelete(ctx, pb.SandboxSnapshotDeleteRequest_builder{SnapshotId: snapshotID}.Build())
+	if status, ok := status.FromError(err); ok && status.Code() == codes.NotFound {
+		return NotFoundError{fmt.Sprintf("Sandbox snapshot '%s' not found", snapshotID)}
+	}
+	return err
 }
 
 // SandboxExperimentalFromSnapshotParams are options for SandboxService.ExperimentalFromSnapshot.
