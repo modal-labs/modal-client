@@ -4453,6 +4453,11 @@ message Sandbox {
   // it refuses new exec commands and lets running ones finish for up to this
   // long. Only persistent Sandboxes accept it for now.
   optional uint32 drain_timeout_secs = 46;
+
+  // GPUs the Sandbox may run on, in order of preference. When set,
+  // `resources.gpu_config` must be one of the entries and every entry must
+  // request a GPU.
+  repeated GPUConfig ranked_gpus = 47;
 }
 
 message SandboxContainerCreateV2Request {
