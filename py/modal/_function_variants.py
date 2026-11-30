@@ -413,14 +413,17 @@ def _make_function_variant(
         base_function._check_not_observability_only()
         assert base_function._client and base_function._client._stub
 
-        if (
-            options is not None
-            and options.batch_max_size is not None
-            and base_function._metadata is not None
-            and input_formats_disallow_pickle(base_function._metadata.supported_input_formats)
-        ):
-            # A batch fails as a whole, so one pickled input would fail the batch's other inputs too.
-            raise InvalidError("Functions defined with `allow_pickle=False` don't support `with_batching`.")
+        if options is not None and options.batch_max_size is not None and base_function._metadata is not None:
+            # A class's input formats are set per method, so they are checked along with the Function's own.
+            metadata = base_function._metadata
+            input_formats = [metadata.supported_input_formats] + [
+                method_metadata.supported_input_formats for method_metadata in metadata.method_handle_metadata.values()
+            ]
+            if any(input_formats_disallow_pickle(formats) for formats in input_formats):
+                # A batch fails as a whole, so one pickled input would fail the batch's other inputs too.
+                raise InvalidError(
+                    "Functions and classes defined with `allow_pickle=False` don't support `with_batching`."
+                )
 
         if parameter_schema is None:
             # This branch is about backwards compatibility.

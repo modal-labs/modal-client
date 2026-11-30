@@ -84,6 +84,26 @@ def dict_get(x: int) -> str:
     return _try_dict_get(x)
 
 
+@app.cls(allow_pickle=False)
+class NoPicklePayloadsCls:
+    @method()
+    def square(self, x: int) -> int:
+        return x**2
+
+    @method()
+    def dict_get(self, x: int) -> str:
+        return _try_dict_get(x)
+
+
+@app.cls(allow_pickle=False)
+class NoPicklePayloadsParamCls:
+    p: int = modal.parameter()
+
+    @method()
+    def mul(self, x: int) -> int:
+        return self.p * x
+
+
 @app.cls()
 class SimpleCls:
     @method()

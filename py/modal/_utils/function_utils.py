@@ -336,7 +336,7 @@ class FunctionSourceInfo:
         f_globals = {k: func.__globals__[k] for k in f_globals_ref if k in func.__globals__}
         return f_globals
 
-    def class_parameter_info(self) -> api_pb2.ClassParameterInfo:
+    def class_parameter_info(self, allow_pickle: bool = True) -> api_pb2.ClassParameterInfo:
         if not self.user_cls:
             return api_pb2.ClassParameterInfo()
 
@@ -344,6 +344,12 @@ class FunctionSourceInfo:
         from modal.cls import _get_class_constructor_signature, _use_annotation_parameters
 
         if not _use_annotation_parameters(self.user_cls):
+            if not allow_pickle:
+                # A class without parameters still uses the proto format (with an empty schema),
+                # so that constructor parameters are never pickled
+                return api_pb2.ClassParameterInfo(
+                    format=api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO, schema=[]
+                )
             return api_pb2.ClassParameterInfo(format=api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PICKLE)
 
         # annotation parameters trigger strictly typed parametrization

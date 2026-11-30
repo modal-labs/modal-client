@@ -33,6 +33,7 @@ from modal._runtime.user_code_imports import FinalizedFunction
 from modal._serialization import (
     deserialize,
     deserialize_data_format,
+    serialize,
     serialize_data_format,
     serialize_proto_params,
 )
@@ -349,6 +350,37 @@ def test_startup_failure_allow_pickle_false(servicer, capsys):
     assert servicer.task_result.serialized_tb == b""
     assert servicer.task_result.tb_line_cache == b""
     assert "ModuleNotFoundError: No module named 'nonexistent_package'" in capsys.readouterr().err
+
+
+@skip_github_non_linux
+@pytest.mark.parametrize("allow_pickle", [False, None])
+def test_startup_failure_allow_pickle_false_cls(servicer, allow_pickle):
+    # A class defined with `allow_pickle=False` reports startup failures without pickled data. Methods that only
+    # accept CBOR inputs don't change that on their own.
+    cbor_only = [api_pb2.DATA_FORMAT_CBOR]
+    _run_container(
+        servicer,
+        "test.supports.startup_failure",
+        "Cls.*",
+        is_class=True,
+        method_definitions={
+            "f": api_pb2.MethodDefinition(
+                function_name="f", supported_input_formats=cbor_only, supported_output_formats=cbor_only
+            )
+        },
+        allow_pickle=allow_pickle,
+    )
+
+    assert servicer.task_result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "No module named 'nonexistent_package'" in servicer.task_result.exception
+    if allow_pickle is False:
+        assert servicer.task_result.data == b""
+        assert not servicer.task_result.data_blob_id
+        assert servicer.task_result.serialized_tb == b""
+        assert servicer.task_result.tb_line_cache == b""
+    else:
+        assert servicer.task_result.data or servicer.task_result.data_blob_id
+        assert servicer.task_result.serialized_tb
 
 
 @skip_github_non_linux
@@ -2754,6 +2786,78 @@ def test_allow_pickle_false_function_accepts_empty_args(servicer, deployed_suppo
     assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS
     assert item.data_format == api_pb2.DATA_FORMAT_CBOR
     assert deserialize_data_format(item.result.data, item.data_format, ret.client) == 123
+
+
+@skip_github_non_linux
+@pytest.mark.parametrize(
+    "data_format,expected_status",
+    [
+        (api_pb2.DATA_FORMAT_CBOR, api_pb2.GenericResult.GENERIC_STATUS_SUCCESS),
+        (api_pb2.DATA_FORMAT_PICKLE, api_pb2.GenericResult.GENERIC_STATUS_FAILURE),
+    ],
+)
+def test_allow_pickle_false_cls_method_input_formats(
+    servicer, deployed_support_function_definitions, data_format, expected_status
+):
+    ret = _run_container_auto(
+        servicer,
+        "NoPicklePayloadsCls.*",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((5,), {}), method_name="square", data_format=data_format),
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == expected_status
+    assert item.data_format == api_pb2.DATA_FORMAT_CBOR
+    if expected_status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS:
+        assert deserialize_data_format(item.result.data, item.data_format, ret.client) == 25
+    else:
+        assert "allow_pickle=False" in item.result.exception
+        assert item.result.data == b""
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_cls_calls_are_pickle_free(servicer, deployed_support_function_definitions, monkeypatch):
+    monkeypatch.delenv("MODAL_ALLOW_PICKLE", raising=False)
+    ret = _run_container_auto(
+        servicer,
+        "NoPicklePayloadsCls.*",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((3,), {}), method_name="dict_get", data_format=api_pb2.DATA_FORMAT_CBOR),
+    )
+    result = deserialize_data_format(ret.items[0].result.data, api_pb2.DATA_FORMAT_CBOR, None)
+    assert "Dict.get" in result
+    assert "allow_pickle" in result
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_cls_proto_params(servicer, deployed_support_function_definitions):
+    ret = _run_container_auto(
+        servicer,
+        "NoPicklePayloadsParamCls.*",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((4,), {}), method_name="mul", data_format=api_pb2.DATA_FORMAT_CBOR),
+        serialized_params=serialize_proto_params({"p": 3}),
+    )
+    assert len(ret.items) == 1
+    item = ret.items[0]
+    assert item.result.status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS
+    assert deserialize_data_format(item.result.data, item.data_format, ret.client) == 12
+
+
+@skip_github_non_linux
+def test_allow_pickle_false_cls_rejects_pickled_params(servicer, deployed_support_function_definitions):
+    # Pickled parameters fail to decode as proto, and are not unpickled as a fallback
+    ret = _run_container_auto(
+        servicer,
+        "NoPicklePayloadsParamCls.*",
+        deployed_support_function_definitions,
+        inputs=_get_inputs(((4,), {}), method_name="mul", data_format=api_pb2.DATA_FORMAT_CBOR),
+        serialized_params=serialize(((), {"p": 3})),
+    )
+    assert ret.items == []
+    assert servicer.task_result.status == api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert "DecodeError" in servicer.task_result.exception
 
 
 @skip_github_non_linux

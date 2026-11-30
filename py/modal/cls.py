@@ -237,8 +237,13 @@ class _Obj:
                         )
 
             instance_uses_function_variant = (
-                # Cls uses explicit modal.parameter() annotations for parameterization
-                parameter_format == api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO
+                # Cls uses explicit modal.parameter() annotations for parameterization. A proto format with
+                # an empty schema means the class has no parameters, so instances without options use the base
+                # function, like un-parameterized classes using the pickle format.
+                (
+                    parameter_format == api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO
+                    and bool(parameter_schema)
+                )
                 # This is an un-parameterized class *or* it uses an "old-style" custom constructor.
                 # A Cls with a custom constructor will use the base_function_id for the instance
                 # with all *default* parameter values, whereas new style classes with an explicit schema

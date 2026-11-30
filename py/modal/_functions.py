@@ -844,6 +844,24 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             interface_methods = _find_partial_methods_for_user_cls(
                 info.user_cls, _PartialFunctionFlags.interface_flags()
             )
+            if not allow_pickle:
+                web_methods = [name for name, pf in interface_methods.items() if pf._is_web_endpoint()]
+                if web_methods:
+                    raise InvalidError(
+                        f"Class '{info.user_cls.__name__}' has web methods ({', '.join(web_methods)}),"
+                        " which don't support `allow_pickle=False`."
+                    )
+                generator_methods = [name for name, pf in interface_methods.items() if pf.params.is_generator]
+                if generator_methods:
+                    raise InvalidError(
+                        f"Class '{info.user_cls.__name__}' has generator methods ({', '.join(generator_methods)}),"
+                        " which don't support `allow_pickle=False`."
+                    )
+                if batch_max_size:
+                    raise InvalidError(
+                        f"Class '{info.user_cls.__name__}' has a batched method,"
+                        " which doesn't support `allow_pickle=False`."
+                    )
             for method_name, partial_function in interface_methods.items():
                 function_type = get_function_type(partial_function.params.is_generator)
                 function_name = f"{info.user_cls.__name__}.{method_name}"
@@ -854,7 +872,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
                     ignore_first_argument=True,
                 )
                 method_input_formats, method_output_formats = _get_supported_input_output_formats(
-                    is_web_endpoint, partial_function.params.is_generator or False, restrict_output
+                    is_web_endpoint, partial_function.params.is_generator or False, restrict_output, allow_pickle
                 )
 
                 method_definition = api_pb2.MethodDefinition(
@@ -901,7 +919,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
                 is_web_endpoint, is_generator, restrict_output, allow_pickle
             )
 
-        class_parameter_info = info.class_parameter_info()
+        class_parameter_info = info.class_parameter_info(allow_pickle=allow_pickle)
 
         async def _preload(
             self: _Function, resolver: Resolver, load_context: LoadContext, existing_object_id: str | None

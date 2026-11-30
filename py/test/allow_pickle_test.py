@@ -5,7 +5,7 @@ import pytest
 import modal
 import modal._serialization
 from modal import App, Dict, Function, Queue
-from modal._serialization import deserialize_data_format, serialize_data_format
+from modal._serialization import deserialize_data_format, deserialize_proto_params, serialize_data_format
 from modal.exception import (
     DeserializationError,
     FunctionCallError,
@@ -584,3 +584,185 @@ def test_function_call_error_without_caller_setting(client, servicer):
 
     assert exc_info.value.exception_repr == "QuotaError('over quota')"
     assert "over quota" in exc_info.value.remote_traceback
+
+
+def _deploy_allow_pickle_false_classes(client):
+    app = App("allow-pickle-false-cls-def-app", include_source=False)
+
+    @app.cls(serialized=True, allow_pickle=False)
+    class NoParams:
+        @modal.method()
+        def f(self, x):
+            return x
+
+    @app.cls(serialized=True, allow_pickle=False)
+    class WithParams:
+        p: int = modal.parameter()
+
+        @modal.method()
+        def f(self, x):
+            return x
+
+    deploy_app(app, client=client)
+    return NoParams, WithParams
+
+
+def test_allow_pickle_false_cls_formats(client, servicer):
+    NoParams, WithParams = _deploy_allow_pickle_false_classes(client)
+
+    service_function = NoParams._get_class_service_function()
+    metadata = service_function._get_metadata()
+    assert list(metadata.method_handle_metadata["f"].supported_input_formats) == [api_pb2.DATA_FORMAT_CBOR]
+    assert list(metadata.method_handle_metadata["f"].supported_output_formats) == [api_pb2.DATA_FORMAT_CBOR]
+
+    # Classes without parameters still use the proto format, with an empty schema
+    no_params_info = metadata.class_parameter_info
+    assert no_params_info.format == api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO
+    assert list(no_params_info.schema) == []
+
+    with_params_info = WithParams._get_class_service_function()._get_metadata().class_parameter_info
+    assert with_params_info.format == api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO
+    assert [spec.name for spec in with_params_info.schema] == ["p"]
+
+    service_function_def = servicer.app_functions[service_function.object_id]
+    assert service_function_def.HasField("allow_pickle") and not service_function_def.allow_pickle
+
+
+def test_allow_pickle_false_cls_rejects_web_methods():
+    app = App("allow-pickle-false-cls-web-app", include_source=False)
+
+    class WithWeb:
+        @modal.method()
+        def f(self, x):
+            return x
+
+        @modal.fastapi_endpoint()
+        def web(self):
+            return {}
+
+    with pytest.raises(InvalidError, match=r"has web methods \(web\)"):
+        app.cls(serialized=True, allow_pickle=False)(WithWeb)
+
+
+def test_allow_pickle_false_cls_rejects_generator_methods():
+    app = App("allow-pickle-false-cls-gen-app", include_source=False)
+
+    class WithGenerators:
+        @modal.method()
+        def f(self, x):
+            return x
+
+        @modal.method()
+        def sync_gen(self, x):
+            yield x
+
+        @modal.method()
+        async def async_gen(self, x):
+            yield x
+
+        @modal.method(is_generator=True)
+        def explicit_gen(self, x):
+            return x
+
+    with pytest.raises(InvalidError, match=r"has generator methods \(sync_gen, async_gen, explicit_gen\)"):
+        app.cls(serialized=True, allow_pickle=False)(WithGenerators)
+
+
+def test_allow_pickle_false_cls_rejects_batched_methods():
+    app = App("allow-pickle-false-cls-batched-app", include_source=False)
+
+    class WithBatched:
+        @modal.batched(max_batch_size=2, wait_ms=10)
+        def f(self, xs: list[int]) -> list[int]:
+            return xs
+
+    with pytest.raises(InvalidError, match=r"has a batched method, which doesn't support `allow_pickle=False`"):
+        app.cls(serialized=True, allow_pickle=False)(WithBatched)
+
+
+def test_allow_pickle_false_cls_rejects_with_batching(client, servicer):
+    NoParams, _ = _deploy_allow_pickle_false_classes(client)
+
+    with pytest.raises(InvalidError, match=r"`allow_pickle=False` don't support `with_batching`"):
+        NoParams.with_batching(max_batch_size=2, wait_ms=10)().f.remote(3)  # type: ignore
+
+
+def test_allow_pickle_false_cls_without_methods(client, servicer):
+    app = App("allow-pickle-false-cls-no-methods-app", include_source=False)
+
+    @app.cls(serialized=True, allow_pickle=False)
+    class NoMethods:
+        @modal.enter()
+        def setup(self):
+            pass
+
+    deploy_app(app, client=client)
+    service_function_def = servicer.app_functions[NoMethods._get_class_service_function().object_id]  # type: ignore[attr-defined]
+    assert service_function_def.HasField("allow_pickle") and not service_function_def.allow_pickle
+
+
+@pytest.mark.parametrize("caller_allow_pickle_off", [False, True])
+def test_allow_pickle_false_cls_method_captured_before_app_run(client, servicer, monkeypatch, caller_allow_pickle_off):
+    if caller_allow_pickle_off:
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    app = App("allow-pickle-false-cls-early-bound-app", include_source=False)
+
+    @app.cls(serialized=True, allow_pickle=False)
+    class NoParams:
+        @modal.method()
+        def f(self, x):
+            return x**2
+
+    # The method is bound before the App is running
+    method = NoParams.with_options(cpu=2)().f  # type: ignore
+    with app.run(client=client):
+        with servicer.intercept() as ctx:
+            assert method.remote(3) == 9  # The test servicer squares the argument
+
+    # The empty parameters are proto-encoded, not pickled
+    (bind_params,) = ctx.get_requests("FunctionBindParams")
+    assert bind_params.serialized_params == b""
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+@pytest.mark.parametrize("caller_allow_pickle_off", [False, True])
+def test_allow_pickle_false_cls_without_params_uses_base_function(
+    client, servicer, monkeypatch, caller_allow_pickle_off
+):
+    if caller_allow_pickle_off:
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    NoParams, _ = _deploy_allow_pickle_false_classes(client)
+
+    with servicer.intercept() as ctx:
+        assert NoParams().f.remote(3) == 9  # The test servicer squares the argument
+
+    assert ctx.get_requests("FunctionBindParams") == []
+    (function_map,) = ctx.get_requests("FunctionMap")
+    assert function_map.function_id == NoParams._get_class_service_function().object_id
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+@pytest.mark.parametrize("caller_allow_pickle_off", [False, True])
+def test_allow_pickle_false_cls_without_params_with_options(client, servicer, monkeypatch, caller_allow_pickle_off):
+    if caller_allow_pickle_off:
+        monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    NoParams, _ = _deploy_allow_pickle_false_classes(client)
+
+    with servicer.intercept() as ctx:
+        assert NoParams.with_options(cpu=2)().f.remote(3) == 9  # type: ignore
+
+    # The empty parameters are proto-encoded, not pickled
+    (bind_params,) = ctx.get_requests("FunctionBindParams")
+    assert bind_params.serialized_params == b""
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
+
+
+def test_allow_pickle_false_cls_with_params(client, servicer):
+    _, WithParams = _deploy_allow_pickle_false_classes(client)
+
+    with servicer.intercept() as ctx:
+        assert WithParams(p=2).f.remote(3) == 9  # type: ignore[call-arg]
+
+    (bind_params,) = ctx.get_requests("FunctionBindParams")
+    assert deserialize_proto_params(bind_params.serialized_params) == {"p": 2}
+    assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]

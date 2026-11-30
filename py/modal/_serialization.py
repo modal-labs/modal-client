@@ -379,8 +379,8 @@ def input_formats_disallow_pickle(supported_input_formats: typing.Iterable["api_
 
 
 def function_def_allows_pickle(function_def: api_pb2.Function) -> bool:
-    """Whether the Function's container may pickle or unpickle data. False when the Function was defined with
-    `allow_pickle=False`; Functions that don't set it allow pickle."""
+    """Whether the Function's container may pickle or unpickle data. False when the Function or class was defined
+    with `allow_pickle=False`; definitions that don't set it allow pickle."""
     return not function_def.HasField("allow_pickle") or function_def.allow_pickle
 
 
@@ -529,6 +529,15 @@ def validate_parameter_values(payload: dict[str, Any], schema: typing.Sequence[a
 
 
 def deserialize_params(serialized_params: bytes, function_def: api_pb2.Function, _client: "modal.client._Client"):
+    allows_pickle = function_def_allows_pickle(function_def)
+    if not allows_pickle and (
+        function_def.class_parameter_info.format != api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PROTO
+    ):
+        raise ExecutionError(
+            "This class was defined with `allow_pickle=False`, but its constructor parameters are set up to be"
+            " pickled. Redeploy the class with a recent version of `modal`."
+        )
+
     if function_def.class_parameter_info.format in (
         api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_UNSPECIFIED,
         api_pb2.ClassParameterInfo.PARAM_SERIALIZATION_FORMAT_PICKLE,
@@ -551,6 +560,8 @@ def deserialize_params(serialized_params: bytes, function_def: api_pb2.Function,
         try:
             param_kwargs = deserialize_proto_params(serialized_params)
         except google.protobuf.message.DecodeError as original_exc:
+            if not allows_pickle:
+                raise
             # Fallback in case of pickle -> proto upgrades of a parameter serialization format
             # I.e. FunctionBindParams binding pickle serialized params to a function defintion
             # that now assumes proto data according to class_parameter_info

@@ -1192,6 +1192,7 @@ class _App:
         include_source: bool | None = None,
         experimental_options: dict[str, Any] | None = None,
         _experimental_restrict_output: bool = False,
+        allow_pickle: bool = True,
         max_inputs: int | None = None,
     ) -> Callable[[CLS_T | _PartialFunction[..., Any, Any]], CLS_T]:
         """
@@ -1232,6 +1233,14 @@ class _App:
             include_source: When ``False``, don't automatically add the App source to the container.
             experimental_options: Experimental options for the class service.
             _experimental_restrict_output: Experimental; do not use pickle for return values.
+            allow_pickle:
+                When False, no method accepts or returns pickled payloads, and constructor parameters are never
+                pickled. Inputs sent as pickle are rejected, return values are never pickled, and exceptions are
+                returned as their string representation and traceback. Arguments and return values must be basic
+                types such as `None`, `bool`, `int`, `float`, `str`, `bytes`, lists and dicts. The class's containers
+                also turn off the `allow_pickle` setting, so Function calls its code makes don't serialize their inputs
+                with pickle. Not supported for classes with web, generator or batched methods. The class's own code
+                is still pickled when `serialized=True` or when it's defined in a Jupyter notebook.
             max_inputs: Deprecated; replaced with `single_use_containers`.
 
         Returns:
@@ -1383,6 +1392,7 @@ class _App:
                 experimental_options={k: str(v) for k, v in (experimental_options or {}).items()},
                 localized=localized,
                 restrict_output=_experimental_restrict_output,
+                allow_pickle=allow_pickle,
             )
 
             self._add_function(cls_func, is_web_endpoint=False)
