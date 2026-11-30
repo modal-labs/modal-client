@@ -50,30 +50,45 @@ func persistentDrainTimeout(options map[string]any) (time.Duration, error) {
 	return drainTimeout, nil
 }
 
-// Resuming is unavailable while the previous session is still saving its
-// state or another resume is in progress, and pausing is while a session is
-// starting, so both are retried this long at this interval.
+// Resuming is unavailable while the previous session drains and saves its
+// state, or another resume is in progress, so it is retried for the longest
+// drain plus time to save the state.
+const persistentResumeRetryTimeout = persistentSandboxMaxDrainTimeout + 10*time.Minute
+
+// Pausing is unavailable while a session is starting, so it is retried this
+// long.
+const persistentPauseRetryTimeout = 120 * time.Second
+
+// Busy retries back off between these delays.
 const (
-	persistentBusyRetryTimeout  = 120 * time.Second
-	persistentBusyRetryInterval = time.Second
+	persistentBusyRetryMinDelay = time.Second
+	persistentBusyRetryMaxDelay = 10 * time.Second
 )
 
-// retryWhileBusy calls call until it succeeds, retrying retryable errors. Only
-// for calls that are idempotent.
-func retryWhileBusy[T any](ctx context.Context, call func() (T, error)) (T, error) {
-	deadline := time.Now().Add(persistentBusyRetryTimeout)
+// retryWhileBusy calls call until it succeeds, retrying retryable errors until
+// deadline. Only for calls that are idempotent. It backs off on its own, so
+// call should disable the client's per-call retries.
+func retryWhileBusy[T any](ctx context.Context, deadline time.Time, call func() (T, error)) (T, error) {
+	delay := persistentBusyRetryMinDelay
 	for {
 		resp, err := call()
-		if err == nil || !isRetryableGrpc(err) || time.Now().After(deadline) {
+		if err == nil || !isRetryableGrpc(err) || ctx.Err() != nil || time.Now().After(deadline) {
 			return resp, err
 		}
 		select {
 		case <-ctx.Done():
 			var zero T
 			return zero, ctx.Err()
-		case <-time.After(persistentBusyRetryInterval):
+		case <-time.After(delay):
 		}
+		delay = min(delay*2, persistentBusyRetryMaxDelay)
 	}
+}
+
+// noCallRetries disables the client's per-call retries.
+func noCallRetries() retryCallOption {
+	retries := 0
+	return retryCallOption{retries: &retries}
 }
 
 // How often wait checks whether the persistent Sandbox has been terminated.
@@ -337,8 +352,8 @@ func (p *sandboxImplPersistent) getCurrentSessionID(ctx context.Context) (string
 // running session.
 func (p *sandboxImplPersistent) resumeSession(ctx context.Context) (string, error) {
 	req := pb.SxSandboxResumeRequest_builder{SxId: p.id}.Build()
-	resp, err := retryWhileBusy(ctx, func() (*pb.SxSandboxResumeResponse, error) {
-		return p.client.cpClient.SxSandboxResume(ctx, req)
+	resp, err := retryWhileBusy(ctx, time.Now().Add(persistentResumeRetryTimeout), func() (*pb.SxSandboxResumeResponse, error) {
+		return p.client.cpClient.SxSandboxResume(ctx, req, noCallRetries())
 	})
 	if err != nil {
 		return "", err
@@ -492,8 +507,8 @@ func (p *sandboxImplPersistent) pause(ctx context.Context) error {
 		return err
 	}
 	req := pb.SxSandboxPauseRequest_builder{SxId: p.id}.Build()
-	resp, err := retryWhileBusy(ctx, func() (*pb.SxSandboxPauseResponse, error) {
-		return p.client.cpClient.SxSandboxPause(ctx, req)
+	resp, err := retryWhileBusy(ctx, time.Now().Add(persistentPauseRetryTimeout), func() (*pb.SxSandboxPauseResponse, error) {
+		return p.client.cpClient.SxSandboxPause(ctx, req, noCallRetries())
 	})
 	if err != nil || !resp.HasSandboxId() {
 		return err

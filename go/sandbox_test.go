@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
@@ -3118,4 +3119,100 @@ func TestPersistentDrainTimeout(t *testing.T) {
 		var invalidErr InvalidError
 		g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue(), "%#v", value)
 	}
+}
+
+// busyResumeStub answers SxSandboxResume with Unavailable, as while
+// the previous session drains, until busyFor has passed since start.
+type busyResumeStub struct {
+	pb.ModalClientClient
+	start   time.Time
+	busyFor time.Duration
+	calls   int
+}
+
+func (s *busyResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResumeRequest, ...grpc.CallOption) (*pb.SxSandboxResumeResponse, error) {
+	s.calls++
+	if time.Since(s.start) < s.busyFor {
+		return nil, status.Error(codes.Unavailable, "busy")
+	}
+	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed"}.Build(), nil
+}
+
+func newBusyResumeSandbox(busyFor time.Duration) (*sandboxImplPersistent, *busyResumeStub) {
+	stub := &busyResumeStub{start: time.Now(), busyFor: busyFor}
+	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
+	return newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{sessionID: testV2SandboxID}), stub
+}
+
+func TestPersistentResumeWaitsOutALongDrain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		p, _ := newBusyResumeSandbox(15 * time.Minute)
+
+		g.Expect(p.resume(t.Context())).To(gomega.Succeed())
+		g.Expect(p.currentSession().sandboxID()).To(gomega.Equal("sb-resumed"))
+	})
+}
+
+// scriptedResumeStub answers SxSandboxResume with errs in order, then
+// succeeds.
+type scriptedResumeStub struct {
+	pb.ModalClientClient
+	errs  []error
+	calls int
+}
+
+func (s *scriptedResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResumeRequest, ...grpc.CallOption) (*pb.SxSandboxResumeResponse, error) {
+	s.calls++
+	if len(s.errs) > 0 {
+		err := s.errs[0]
+		s.errs = s.errs[1:]
+		return nil, err
+	}
+	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed"}.Build(), nil
+}
+
+func newScriptedResumeSandbox(errs ...error) (*sandboxImplPersistent, *scriptedResumeStub) {
+	stub := &scriptedResumeStub{errs: errs}
+	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
+	return newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{sessionID: testV2SandboxID}), stub
+}
+
+func TestPersistentResumeRetriesTransientErrors(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		p, _ := newScriptedResumeSandbox(status.Error(codes.Internal, "hiccup"))
+
+		g.Expect(p.resume(t.Context())).To(gomega.Succeed())
+		g.Expect(p.currentSession().sandboxID()).To(gomega.Equal("sb-resumed"))
+	})
+}
+
+func TestPersistentResumeStopsOnAPermanentError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		p, stub := newScriptedResumeSandbox(status.Error(codes.FailedPrecondition, "cannot be resumed"))
+
+		err := p.resume(t.Context())
+		g.Expect(status.Code(err)).To(gomega.Equal(codes.FailedPrecondition))
+		g.Expect(stub.calls).To(gomega.Equal(1))
+	})
+}
+
+func TestPersistentResumeGivesUpEventually(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		p, stub := newBusyResumeSandbox(time.Hour)
+
+		err := p.resume(t.Context())
+		g.Expect(status.Code(err)).To(gomega.Equal(codes.Unavailable))
+		g.Expect(time.Since(stub.start)).To(gomega.BeNumerically(">", 20*time.Minute))
+		g.Expect(time.Since(stub.start)).To(gomega.BeNumerically("<=", 20*time.Minute+persistentBusyRetryMaxDelay))
+		// Retries back off, so a long drain costs the server few calls.
+		g.Expect(stub.calls).To(gomega.BeNumerically("<", 150))
+	})
 }

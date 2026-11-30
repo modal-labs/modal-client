@@ -457,6 +457,83 @@ test("resume retries while the previous session is still pausing", async () => {
   mock.assertExhausted();
 });
 
+test("resume retries transient errors", async () => {
+  const { sb, mock } = await createPersistent();
+
+  mock.handleUnary("/SxSandboxResume", () => {
+    throw new ClientError("/SxSandboxResume", Status.INTERNAL, "hiccup");
+  });
+  mock.handleUnary("/SxSandboxResume", () => ({
+    sandboxId: SESSION_2,
+  }));
+  await sb.experimentalResume();
+
+  expectSidecarCreate(mock, SESSION_2);
+  expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+  mock.assertExhausted();
+});
+
+test("resume stops on a permanent error", async () => {
+  const { sb, mock } = await createPersistent();
+
+  mock.handleUnary("/SxSandboxResume", () => {
+    throw new ClientError(
+      "/SxSandboxResume",
+      Status.FAILED_PRECONDITION,
+      "cannot be resumed",
+    );
+  });
+
+  await expect(sb.experimentalResume()).rejects.toThrow("cannot be resumed");
+  mock.assertExhausted();
+});
+
+/** Advances `Date.now()` by 10 minutes on each read. */
+function useFakeClock() {
+  let now = 0;
+  return vi.spyOn(Date, "now").mockImplementation(() => (now += 10 * 60_000));
+}
+
+function busyResume(mock: MockGrpcClient) {
+  mock.handleUnary("/SxSandboxResume", () => {
+    throw new ClientError("/SxSandboxResume", Status.UNAVAILABLE, "busy");
+  });
+}
+
+test("resume waits out a long drain of the previous session", async () => {
+  const { sb, mock } = await createPersistent();
+  const clock = useFakeClock();
+  try {
+    // The previous session drains, then saves its state, for 20 minutes.
+    busyResume(mock);
+    busyResume(mock);
+    mock.handleUnary("/SxSandboxResume", () => ({
+      sandboxId: SESSION_2,
+    }));
+    await sb.experimentalResume();
+  } finally {
+    clock.mockRestore();
+  }
+
+  expectSidecarCreate(mock, SESSION_2);
+  expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+  mock.assertExhausted();
+});
+
+test("resume gives up after 20 minutes", async () => {
+  const { sb, mock } = await createPersistent();
+  const clock = useFakeClock();
+  try {
+    busyResume(mock);
+    busyResume(mock);
+    busyResume(mock);
+    await expect(sb.experimentalResume()).rejects.toThrow("busy");
+  } finally {
+    clock.mockRestore();
+  }
+  mock.assertExhausted();
+});
+
 test("terminate stops the persistent Sandbox for good", async () => {
   const { sb, mock } = await createPersistent();
 

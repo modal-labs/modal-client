@@ -14,6 +14,7 @@ from modal._serialization import deserialize, serialize
 from modal._utils.async_utils import synchronize_api, synchronizer
 from modal.exception import (
     ClientClosed,
+    ConflictError,
     DeprecationError,
     InvalidError,
     NotFoundError,
@@ -276,6 +277,114 @@ def test_persistent_sandbox_rejects_unsupported_options(app, client, servicer, k
     with pytest.raises(InvalidError, match="not supported by persistent Sandboxes"):
         _create(app, client, **kwargs)
     assert not servicer.persistent_sandbox_create_requests
+
+
+class _FakeClock:
+    """A clock for retried requests that only moves when `advance` is called, once `install`ed."""
+
+    def __init__(self, monkeypatch):
+        self.now = 0.0
+        self._monkeypatch = monkeypatch
+
+    def time(self):
+        return self.now
+
+    def monotonic(self):
+        return self.now
+
+    def advance(self, seconds: float):
+        self.now += seconds
+
+    def install(self):
+        from modal._utils import grpc_utils
+
+        self._monkeypatch.setattr(grpc_utils, "time", self)
+
+
+@pytest.fixture
+def fake_resume_clock(monkeypatch):
+    """Retry resumes without delay, on a fake clock."""
+    import dataclasses
+
+    from modal.sandbox import _impl_persistent
+
+    retry = dataclasses.replace(_impl_persistent._RESUME_RETRY, base_delay=0, max_delay=0)
+    monkeypatch.setattr(_impl_persistent, "_RESUME_RETRY", retry)
+    return _FakeClock(monkeypatch)
+
+
+def test_persistent_sandbox_resume_waits_out_a_long_drain(app, client, servicer, fake_resume_clock):
+    sb = _create(app, client)
+    sb._experimental_pause()
+
+    async def busy_for_15_minutes(servicer, stream):
+        # The previous session drains, then saves its snapshot, for 15 minutes.
+        await stream.recv_message()
+        fake_resume_clock.advance(5 * 60)
+        if fake_resume_clock.now < 15 * 60:
+            raise GRPCError(Status.UNAVAILABLE, "busy")
+        await stream.send_message(api_pb2.SxSandboxResumeResponse(sandbox_id="sb-resumed"))
+
+    with servicer.intercept() as ctx:
+        ctx.set_responder("SxSandboxResume", busy_for_15_minutes)
+        fake_resume_clock.install()
+        sb._experimental_resume()
+    assert _impl(sb)._session.sandbox_id == "sb-resumed"
+
+
+def test_persistent_sandbox_resume_gives_up_eventually(app, client, servicer, fake_resume_clock):
+    sb = _create(app, client)
+    sb._experimental_pause()
+
+    async def busy(servicer, stream):
+        await stream.recv_message()
+        fake_resume_clock.advance(5 * 60)
+        raise GRPCError(Status.UNAVAILABLE, "busy")
+
+    with servicer.intercept() as ctx:
+        ctx.set_responder("SxSandboxResume", busy)
+        fake_resume_clock.install()
+        with pytest.raises(modal.exception.TimeoutError, match="busy"):
+            sb._experimental_resume()
+    # Resuming gave up after 20 minutes of the fake clock.
+    assert 20 * 60 <= fake_resume_clock.now <= 25 * 60
+
+
+def test_persistent_sandbox_resume_retries_transient_errors(app, client, servicer, fake_resume_clock):
+    sb = _create(app, client)
+    sb._experimental_pause()
+    calls = 0
+
+    async def flaky(servicer, stream):
+        nonlocal calls
+        calls += 1
+        await stream.recv_message()
+        if calls == 1:
+            raise GRPCError(Status.INTERNAL, "hiccup")
+        await stream.send_message(api_pb2.SxSandboxResumeResponse(sandbox_id="sb-resumed"))
+
+    with servicer.intercept() as ctx:
+        ctx.set_responder("SxSandboxResume", flaky)
+        sb._experimental_resume()
+    assert _impl(sb)._session.sandbox_id == "sb-resumed"
+
+
+def test_persistent_sandbox_resume_stops_on_a_permanent_error(app, client, servicer, fake_resume_clock):
+    sb = _create(app, client)
+    sb._experimental_pause()
+    calls = 0
+
+    async def failed(servicer, stream):
+        nonlocal calls
+        calls += 1
+        await stream.recv_message()
+        raise GRPCError(Status.FAILED_PRECONDITION, "cannot be resumed")
+
+    with servicer.intercept() as ctx:
+        ctx.set_responder("SxSandboxResume", failed)
+        with pytest.raises(ConflictError, match="cannot be resumed"):
+            sb._experimental_resume()
+    assert calls == 1
 
 
 def test_persistent_sandbox_pause_resume(app, client, servicer):

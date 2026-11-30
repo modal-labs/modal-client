@@ -113,27 +113,38 @@ function persistentDrainTimeoutSecs(
   return value;
 }
 
-// Resuming is UNAVAILABLE while the previous session is still saving its state
-// or another resume is in progress, and pausing is while a session is starting,
-// so both are retried this long at this interval.
-const BUSY_RETRY_TIMEOUT_MS = 120_000;
-const BUSY_RETRY_INTERVAL_MS = 1000;
+// Resuming is UNAVAILABLE while the previous session drains and saves its
+// state, or another resume is in progress, so it is retried for the longest
+// drain plus time to save the state.
+const RESUME_RETRY_TIMEOUT_MS =
+  PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS + 10 * 60 * 1000;
+// Pausing is UNAVAILABLE while a session is starting, so it is retried this
+// long.
+const PAUSE_RETRY_TIMEOUT_MS = 120_000;
+// Busy retries back off between these delays.
+const BUSY_RETRY_MIN_DELAY_MS = 1000;
+const BUSY_RETRY_MAX_DELAY_MS = 10_000;
 
 /**
- * Call `call` until it succeeds, retrying retryable errors. Only for calls that
- * are idempotent.
+ * Call `call` until it succeeds, retrying retryable errors until `deadlineMs`.
+ * Only for calls that are idempotent. It backs off on its own, so `call`
+ * should disable the client's per-call retries.
  */
-async function retryWhileBusy<T>(call: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + BUSY_RETRY_TIMEOUT_MS;
+async function retryWhileBusy<T>(
+  deadlineMs: number,
+  call: () => Promise<T>,
+): Promise<T> {
+  let delayMs = BUSY_RETRY_MIN_DELAY_MS;
   while (true) {
     try {
       return await call();
     } catch (err) {
-      if (!isRetryableGrpc(err) || Date.now() > deadline) {
+      if (!isRetryableGrpc(err) || Date.now() > deadlineMs) {
         throw err;
       }
     }
-    await setTimeout(BUSY_RETRY_INTERVAL_MS);
+    await setTimeout(delayMs);
+    delayMs = Math.min(delayMs * 2, BUSY_RETRY_MAX_DELAY_MS);
   }
 }
 
@@ -389,8 +400,9 @@ export class SandboxImplPersistent implements SandboxImpl {
     const req = SxSandboxResumeRequest.create({
       sxId: this.sandboxId,
     });
-    const resp = await retryWhileBusy(() =>
-      this.client.cpClient.sxSandboxResume(req),
+    const resp = await retryWhileBusy(
+      Date.now() + RESUME_RETRY_TIMEOUT_MS,
+      () => this.client.cpClient.sxSandboxResume(req, { retries: 0 }),
     );
     return resp.sandboxId;
   }
@@ -539,8 +551,8 @@ export class SandboxImplPersistent implements SandboxImpl {
   async pause(): Promise<void> {
     this.#checkNotTerminated();
     const req = SxSandboxPauseRequest.create({ sxId: this.sandboxId });
-    const resp = await retryWhileBusy(() =>
-      this.client.cpClient.sxSandboxPause(req),
+    const resp = await retryWhileBusy(Date.now() + PAUSE_RETRY_TIMEOUT_MS, () =>
+      this.client.cpClient.sxSandboxPause(req, { retries: 0 }),
     );
     if (resp.sandboxId === undefined) return;
     // Wait on the session the pause stops, even if another handle has resumed

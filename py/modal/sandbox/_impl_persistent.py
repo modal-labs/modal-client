@@ -61,9 +61,16 @@ PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT = 5 * 60
 PERSISTENT_SANDBOX_DRAIN_TIMEOUT = 60
 PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT = 10 * 60
 
-# Resuming is UNAVAILABLE while the previous session is still saving its exit snapshot or another resume is
-# in progress, and pausing is while a session is starting, so both are retried this long at this interval.
-_BUSY_RETRY = Retry(base_delay=1.0, max_delay=1.0, max_retries=None, total_timeout=120.0)
+# Resuming is UNAVAILABLE while the previous session drains and saves its exit snapshot, or another resume is in
+# progress, so it is retried for the longest drain plus time to save the snapshot.
+_RESUME_RETRY = Retry(
+    base_delay=1.0,
+    max_delay=10.0,
+    max_retries=None,
+    total_timeout=float(PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT + 10 * 60),
+)
+# Pausing is UNAVAILABLE while a session is starting, so it is retried this long.
+_PAUSE_RETRY = Retry(base_delay=1.0, max_delay=10.0, max_retries=None, total_timeout=120.0)
 
 # How often `wait()` checks whether the persistent Sandbox has been terminated.
 _WAIT_POLL_INTERVAL = 1.0
@@ -331,7 +338,7 @@ class SandboxImplPersistent:
         """Resume the persistent Sandbox, returning the ID of its running session."""
         client = await self._get_client()
         req = api_pb2.SxSandboxResumeRequest(sx_id=self.sandbox_id)
-        resp = await client._stub.SxSandboxResume(req, metadata=await auth_metadata(client), retry=_BUSY_RETRY)
+        resp = await client._stub.SxSandboxResume(req, metadata=await auth_metadata(client), retry=_RESUME_RETRY)
         return resp.sandbox_id
 
     async def _set_session(self, session_id: str) -> SandboxImplV2:
@@ -408,7 +415,7 @@ class SandboxImplPersistent:
         self._check_not_terminated()
         client = await self._get_client()
         req = api_pb2.SxSandboxPauseRequest(sx_id=self.sandbox_id)
-        resp = await client._stub.SxSandboxPause(req, metadata=await auth_metadata(client), retry=_BUSY_RETRY)
+        resp = await client._stub.SxSandboxPause(req, metadata=await auth_metadata(client), retry=_PAUSE_RETRY)
         if not resp.HasField("sandbox_id"):
             return
         # Wait on the session the pause stops, even if another handle has resumed the Sandbox since.
