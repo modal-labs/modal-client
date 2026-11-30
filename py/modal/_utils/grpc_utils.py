@@ -23,7 +23,7 @@ from grpclib import GRPCError, Status
 from grpclib.config import Configuration
 from grpclib.encoding.base import CodecBase, StatusDetailsCodecBase
 from grpclib.exceptions import StreamTerminatedError
-from grpclib.protocol import H2Protocol
+from grpclib.protocol import Connection, H2Protocol
 from h2.exceptions import ProtocolError as H2ProtocolError
 
 from modal.exception import (
@@ -203,6 +203,33 @@ RETRYABLE_GRPC_STATUS_CODES = [
     Status.INTERNAL,
     Status.UNKNOWN,
 ]
+
+
+def is_closed_connection_error(exc: BaseException) -> bool:
+    """Whether `exc` is an AttributeError from a grpclib call on a connection that already closed.
+
+    This works around a grpclib bug: a call on a closed connection should fail with `StreamTerminatedError`.
+    https://github.com/vmagamedov/grpclib/issues/185 fixed some of these code paths in grpclib 0.4.8, but the
+    ones below remain in grpclib 0.4.9.
+
+    A connection can close mid-call, e.g. after an unacknowledged keepalive ping or a network drop. The call then
+    fails with an AttributeError instead of `StreamTerminatedError`, from one of two places:
+
+    - grpclib's `Connection.close()` deletes the connection's `_transport`, which grpclib still reads afterwards,
+      e.g. in `get_peer()` when a stream is opened, or in `flush()` when response data is acknowledged.
+    - asyncio's SSL transport drops its protocol once closed, so a TLS connection's `write()` reads
+      `_write_appdata` on `None`.
+
+    Either can happen before or after the server received the request, as with `StreamTerminatedError`, so the call
+    is retried the same way.
+    """
+    if not isinstance(exc, AttributeError):
+        return False
+    if exc.name == "_transport":
+        return isinstance(exc.obj, Connection)
+    return exc.name == "_write_appdata"
+
+
 SERVER_RETRY_WARNING_TIME_INTERVAL = 30.0
 DEFAULT_MAX_RETRIES = 3
 GRPC_KEEPALIVE_TIME_SECS = 30.0
@@ -595,12 +622,8 @@ def process_exception_before_retry(
             else:
                 raise exc
 
-        if isinstance(exc, AttributeError) and "_write_appdata" not in str(exc):
-            # StreamTerminatedError are not properly raised in grpclib<=0.4.7
-            # fixed in https://github.com/vmagamedov/grpclib/issues/185
-            # TODO: update to newer version (>=0.4.8) once stable
-            # Also be sure to remove the AttributeError from the set of exceptions
-            # we handle in the retry logic once we drop this check!
+        if isinstance(exc, AttributeError) and not is_closed_connection_error(exc):
+            # Only grpclib's closed-connection AttributeError is retryable; see `is_closed_connection_error`.
             raise exc
 
     logger.debug(
@@ -674,8 +697,7 @@ async def _retry_transient_errors(
             with suppress_tb_frame():
                 return await fn_callable(req, metadata=attempt_metadata, timeout=timeout)
         except (TimeoutError, StreamTerminatedError, GRPCError, OSError, AttributeError, H2ProtocolError) as exc:
-            # Note that we only catch AttributeError to handle a specific case that works around a bug
-            # in grpclib<=0.4.7. See above (search for `write_appdata`).
+            # AttributeError is caught only for grpclib's closed-connection error; see `is_closed_connection_error`.
 
             # Server side instruction for retries
             max_throttle_wait: int | None = config.get("max_throttle_wait")

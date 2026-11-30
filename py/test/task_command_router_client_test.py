@@ -108,7 +108,7 @@ async def make_router_client():
         StreamTerminatedError("connection lost"),
         OSError("connection reset"),
         TimeoutError("start timed out"),
-        AttributeError("'NoneType' object has no attribute '_write_appdata'"),
+        AttributeError("'NoneType' object has no attribute '_write_appdata'", name="_write_appdata"),
     ],
 )
 @pytest.mark.parametrize("terminal_status", [Status.NOT_FOUND, Status.FAILED_PRECONDITION])
@@ -798,7 +798,7 @@ async def test_exec_stdio_read_deadline_respected_on_attribute_error(make_router
             return self
 
         async def __anext__(self):
-            raise AttributeError("_write_appdata")
+            raise AttributeError("_write_appdata", name="_write_appdata")
 
     def _open(timeout: float | None = None):
         return _Stream()
@@ -1007,7 +1007,7 @@ async def test_exec_wait_logs_transient_failures(make_router_client, monkeypatch
         ConnectionRefusedError(),
         OSError("Network is unreachable"),
         StreamTerminatedError("Connection lost"),
-        AttributeError("'NoneType' object has no attribute '_write_appdata'"),
+        AttributeError("'NoneType' object has no attribute '_write_appdata'", name="_write_appdata"),
         GRPCError(Status.UNAVAILABLE),
         GRPCError(Status.INTERNAL),
         GRPCError(Status.UNKNOWN),

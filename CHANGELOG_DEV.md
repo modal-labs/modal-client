@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- Fixed Sandbox operations and other Modal calls occasionally failing with `AttributeError: 'Connection' object has no attribute '_transport'`.
 - Minor **breaking** change: `Sandbox.from_id()` now constructs a Sandbox handle without any server side validation or status inspection. The `returncode` attribute is now `None` until the first `poll()` or `wait()` operation, even if the sandbox has terminated. Errors for unknown IDs surface on the first operation. `Sandbox.from_id.aio()` is deprecated; use `Sandbox.from_id()` directly, including in async code.
 - **Breaking:** the `sub` claim of a Sandbox's OIDC identity token (`MODAL_IDENTITY_TOKEN`, and the token a `CloudBucketMount` uses to assume a role) now names the Sandbox and container instead of their ids, so a trust policy can be written before the Sandbox exists. `sandbox_id` leaves the `sub` and `container_id` moves to the end:
 

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from grpclib.exceptions import StreamTerminatedError
 
-from modal._utils.grpc_utils import Retry
+from modal._utils.grpc_utils import Retry, is_closed_connection_error
 from modal._utils.shell_utils import get_winsz, stream_from_stdin
 from modal.config import logger
 from modal.exception import InternalError, ServiceError
@@ -232,14 +232,9 @@ async def get_app_logs_loop(
             elif isinstance(exc, socket.gaierror):
                 logger.debug("Lost connection. Retrying ...")
                 continue
-            elif isinstance(exc, AttributeError):
-                if "_write_appdata" in str(exc):
-                    # Happens after losing connection
-                    # StreamTerminatedError are not properly raised in grpclib<=0.4.7
-                    # fixed in https://github.com/vmagamedov/grpclib/issues/185
-                    # TODO: update to newer version (>=0.4.8) once stable
-                    logger.debug("Lost connection. Retrying ...")
-                    continue
+            elif is_closed_connection_error(exc):
+                logger.debug("Lost connection. Retrying ...")
+                continue
             raise
 
         if app_done or not follow:

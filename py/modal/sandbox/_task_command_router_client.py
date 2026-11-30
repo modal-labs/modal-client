@@ -39,6 +39,7 @@ from .._utils.grpc_utils import (
     ModalChannel,
     create_channel_config,
     custom_detail_codec,
+    is_closed_connection_error,
     listen_for_server_warnings,
 )
 from .._utils.idle_countdown import IdleCountdown
@@ -256,10 +257,8 @@ async def call_with_retries_on_transient_errors(
                 # Long-poll deadlines can expire while the process is still running on a healthy connection.
                 await sleep_and_advance(e, count_failure=e.status != Status.DEADLINE_EXCEEDED)
             except AttributeError as e:
-                # StreamTerminatedError are not properly raised in grpclib<=0.4.7
-                # fixed in https://github.com/vmagamedov/grpclib/issues/185
-                # TODO: update to newer version (>=0.4.8) once stable
-                if "_write_appdata" not in str(e) or not can_retry():
+                # grpclib's error for a call on a connection that already closed; see `is_closed_connection_error`.
+                if not is_closed_connection_error(e) or not can_retry():
                     raise
                 await sleep_and_advance(e)
             except StreamTerminatedError as e:
@@ -741,9 +740,8 @@ class TaskCommandRouterClient:
                 await self._exec_stdin_write_stream(task_id, exec_id, offset, _chunks())
                 return source.tell()
             except (*_STREAMING_STDIN_RESUMABLE_EXCEPTIONS, AttributeError) as e:
-                # StreamTerminatedError surfaces as AttributeError in grpclib<=0.4.7;
-                # see call_with_retries_on_transient_errors.
-                if isinstance(e, AttributeError) and "_write_appdata" not in str(e):
+                # grpclib's error for a call on a connection that already closed; see `is_closed_connection_error`.
+                if isinstance(e, AttributeError) and not is_closed_connection_error(e):
                     raise
                 attempt += 1
                 if attempt > max_resume_attempts:
@@ -1064,10 +1062,8 @@ class TaskCommandRouterClient:
                 else:
                     raise e
             except AttributeError as e:
-                # StreamTerminatedError are not properly raised in grpclib<=0.4.7
-                # fixed in https://github.com/vmagamedov/grpclib/issues/185
-                # TODO: update to newer version (>=0.4.8) once stable
-                if "_write_appdata" not in str(e):
+                # grpclib's error for a call on a connection that already closed; see `is_closed_connection_error`.
+                if not is_closed_connection_error(e):
                     raise e
                 if num_retries_remaining > 0:
                     await sleep_and_update_delay_and_num_retries_remaining(e)

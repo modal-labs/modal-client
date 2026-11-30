@@ -6,7 +6,11 @@ import time
 import urllib.parse
 from unittest import mock
 
+import grpclib.client
+import grpclib.config
 import grpclib.protocol
+import h2.config
+import h2.connection
 from google.protobuf.any_pb2 import Any
 from grpclib import GRPCError, Status
 
@@ -174,6 +178,53 @@ async def test_retry_transient_errors(servicer, client):
     assert servicer.blob_create_metadata.get("x-idempotency-key")
     assert servicer.blob_create_metadata.get("x-retry-attempt") == "3"
     assert servicer.blob_create_metadata.get("x-modal-input-plane-region") == "us-east"
+
+
+def _closed_connection_transport_error() -> AttributeError:
+    """The error grpclib raises when it opens a stream on a connection that already closed."""
+    connection = grpclib.protocol.Connection(
+        h2.connection.H2Connection(h2.config.H2Configuration(client_side=True)),
+        mock.Mock(),
+        config=grpclib.config.Configuration(),
+    )
+    connection.close()
+    try:
+        connection.get_peer()
+    except AttributeError as exc:
+        return exc
+    raise AssertionError("get_peer() didn't fail on a closed connection")
+
+
+def _closed_connection_write_error() -> AttributeError:
+    """The error asyncio's closed SSL transport raises when grpclib writes to it."""
+    try:
+        None._write_appdata  # type: ignore[attr-defined]
+    except AttributeError as exc:
+        return exc
+    raise AssertionError("unreachable")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("make_error", [_closed_connection_transport_error, _closed_connection_write_error])
+async def test_retry_transient_errors_retries_closed_connection(servicer, client, monkeypatch, make_error):
+    original_call = grpclib.client.UnaryUnaryMethod.__call__
+    failures = 2
+
+    async def call(self, *args, **kwargs):
+        nonlocal failures
+        if self.name.endswith("/BlobCreate") and failures:
+            failures -= 1
+            raise make_error()
+        return await original_call(self, *args, **kwargs)
+
+    monkeypatch.setattr(grpclib.client.UnaryUnaryMethod, "__call__", call)
+
+    @synchronize_api
+    async def blob_create():
+        return await client._stub.BlobCreate(api_pb2.BlobCreateRequest(), retry=Retry(base_delay=0))
+
+    await blob_create.aio()
+    assert servicer.blob_create_metadata.get("x-retry-attempt") == "2"
 
 
 @pytest.mark.asyncio

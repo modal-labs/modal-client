@@ -14,7 +14,10 @@ from grpclib.exceptions import StreamTerminatedError
 from modal._logs import LogsFilters, fetch_logs, tail_logs
 from modal._supports_logs import _LogQueryData, _SupportsImageLogs, _SupportsLogs
 from modal._utils.async_utils import synchronize_api
-from modal._utils.grpc_utils import RETRYABLE_GRPC_STATUS_CODES as _RETRYABLE_STREAM_STATUSES
+from modal._utils.grpc_utils import (
+    RETRYABLE_GRPC_STATUS_CODES as _RETRYABLE_STREAM_STATUSES,
+    is_closed_connection_error,
+)
 from modal._utils.time_utils import locale_tz
 from modal.config import logger
 from modal.exception import InternalError, NotFoundError, ResourceExhaustedError, ServiceError
@@ -209,7 +212,7 @@ class _LogsManager:
             return True
         elif isinstance(exc, (ServiceError, InternalError)):
             return getattr(exc, "_grpc_status", None) in _RETRYABLE_STREAM_STATUSES
-        return isinstance(exc, AttributeError) and "_write_appdata" in str(exc)
+        return is_closed_connection_error(exc)
 
     async def _drain_stream(
         self, params: _LogQueryData, last_entry_id: str, timeout: float
