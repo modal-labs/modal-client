@@ -246,6 +246,13 @@ def test_regular_sandbox_rejects_drain_timeout(app, client, servicer):
     assert not servicer.sandbox_create_v2_requests
 
 
+def test_persistent_sandbox_create_requests_v2_oidc_subject(app, client, servicer):
+    _create(app, client)
+
+    [req] = servicer.persistent_sandbox_create_requests
+    assert req.definition.oidc_subject_version == api_pb2.OIDC_SUBJECT_VERSION_V2
+
+
 def test_persistent_sandbox_rejects_name(app, client, servicer):
     with pytest.raises(InvalidError, match="Named persistent Sandboxes are not supported"):
         _create(app, client, name="my-persistent-sandbox")

@@ -438,6 +438,7 @@ class SandboxImplV2:
             cloud_bucket_mounts=cloud_bucket_mount_protos,
             network_access=network_access,
             include_oidc_identity_token=include_oidc_identity_token,
+            oidc_subject_version=api_pb2.OIDC_SUBJECT_VERSION_V2,
             proxy_id=proxy_id,
             pty_info=pty_info,
             resources=(

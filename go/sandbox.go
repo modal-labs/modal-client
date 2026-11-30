@@ -608,6 +608,7 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 			ExperimentalOptionsV2:      protoExperimentalOptions,
 			CustomDomain:               params.CustomDomain,
 			IncludeOidcIdentityToken:   params.IncludeOidcIdentityToken,
+			OidcSubjectVersion:         pb.OidcSubjectVersion_OIDC_SUBJECT_VERSION_V2,
 			InboundCidrAllowlist:       params.InboundCIDRAllowlist,
 			I6PnEnabled:                params.I6PN,
 			EnableSnapshot:             params.ExperimentalEnableSnapshot,

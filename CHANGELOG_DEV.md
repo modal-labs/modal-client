@@ -7,6 +7,16 @@ Draft releases notes should be added as part of the PR introducing the change. D
 ## Python
 
 - Minor **breaking** change: `Sandbox.from_id()` now constructs a Sandbox handle without any server side validation or status inspection. The `returncode` attribute is now `None` until the first `poll()` or `wait()` operation, even if the sandbox has terminated. Errors for unknown IDs surface on the first operation. `Sandbox.from_id.aio()` is deprecated; use `Sandbox.from_id()` directly, including in async code.
+- **Breaking:** the `sub` claim of a Sandbox's OIDC identity token (`MODAL_IDENTITY_TOKEN`, and the token a `CloudBucketMount` uses to assume a role) now names the Sandbox and container instead of their ids, so a trust policy can be written before the Sandbox exists. `sandbox_id` leaves the `sub` and `container_id` moves to the end:
+
+  ```
+  # Before
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_id:<sb>:container_id:<ta>
+  # After
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_name:<sandbox_name>:container_name:<container_name>:container_id:<ta>
+  ```
+
+  `<sandbox_name>` is the `name` passed to `Sandbox.create()`, and the segment is omitted for an unnamed Sandbox; `<container_name>` is `main` or the sidecar's name. Prefix patterns such as `...:app_name:my-app:*` keep matching. `StringEquals` conditions and patterns containing `:sandbox_id:` stop matching; pin the workspace, environment and app and end the pattern in `:container_id:*` instead, for example `...:app_name:my-app:sandbox_name:prod-*:container_name:main:container_id:*`. Function and image build tokens are unchanged. Sandboxes created with an earlier SDK version keep the previous format. A Sandbox keeps its format when restored from a snapshot, and its sidecars use the same format, whichever SDK version restores it or adds them.
 - NetworkFileSystem has been retired. Removed `modal.NetworkFileSystem`, the `network_file_systems` parameter of `App.function()`, `App.cls()`, `Image.run_function()` and `Sandbox.create()`, and the `modal nfs` CLI.
 - The client requires Python >=3.11; Python 3.10 and Images using Python 3.10 are not supported. The minimum supported protobuf version is 4.21.3.
 - Added `modal.Image.objects.delete(image_id)` to delete an Image or a Sandbox filesystem or directory snapshot by ID. It replaces the deprecated `modal.experimental.image_delete()`.
@@ -28,6 +38,16 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- **Breaking:** the `sub` claim of a Sandbox's OIDC identity token (`MODAL_IDENTITY_TOKEN`, and the token a `CloudBucketMount` uses to assume a role) now names the Sandbox and container instead of their ids, so a trust policy can be written before the Sandbox exists. `sandbox_id` leaves the `sub` and `container_id` moves to the end:
+
+  ```
+  # Before
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_id:<sb>:container_id:<ta>
+  # After
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_name:<sandbox_name>:container_name:<container_name>:container_id:<ta>
+  ```
+
+  `<sandbox_name>` is the `name` passed to `client.sandboxes.create()`, and the segment is omitted for an unnamed Sandbox; `<container_name>` is `main` or the sidecar's name. Prefix patterns such as `...:app_name:my-app:*` keep matching. `StringEquals` conditions and patterns containing `:sandbox_id:` stop matching; pin the workspace, environment and app and end the pattern in `:container_id:*` instead, for example `...:app_name:my-app:sandbox_name:prod-*:container_name:main:container_id:*`. Function and image build tokens are unchanged. Sandboxes created with an earlier SDK version keep the previous format. A Sandbox keeps its format when restored from a snapshot, and its sidecars use the same format, whichever SDK version restores it or adds them.
 - `client.images.fromRegistry()` now selects the registry auth type (AWS ECR, GCP Artifact Registry, or username and password) from the keys of its Secret, as `Image.from_registry()` does in Python. A Secret with the keys for none or more than one of these makes the build fail with `InvalidError`.
 - Added a `platform` option (`"linux/amd64"` or `"linux/arm64"`) to `client.images.fromRegistry()`, which now also takes `{ secret, platform }` as its second argument; a `Secret` as the second argument still works.
 - Added `OutboundPolicy` and `OutboundRoute`, set with the `outboundPolicy` option of `client.sandboxes.create()` and replaced on a running Sandbox with `Sandbox.setOutboundPolicy()`. An outbound policy is an ordered list of routes that decides, by IP range or domain, which outbound traffic from a Sandbox is allowed or blocked. HTTPS routes can also set headers on matching requests from a Secret's values without the Secret entering the Sandbox; header replacements are in public beta.
@@ -37,6 +57,16 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Go
 
+- **Breaking:** the `sub` claim of a Sandbox's OIDC identity token (`MODAL_IDENTITY_TOKEN`, and the token a `CloudBucketMount` uses to assume a role) now names the Sandbox and container instead of their ids, so a trust policy can be written before the Sandbox exists. `sandbox_id` leaves the `sub` and `container_id` moves to the end:
+
+  ```
+  # Before
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_id:<sb>:container_id:<ta>
+  # After
+  modal:workspace_id:<ws>:environment_name:<env>:app_name:<app>:sandbox_name:<sandbox_name>:container_name:<container_name>:container_id:<ta>
+  ```
+
+  `<sandbox_name>` is the `Name` passed to `Sandboxes.Create()`, and the segment is omitted for an unnamed Sandbox; `<container_name>` is `main` or the sidecar's name. Prefix patterns such as `...:app_name:my-app:*` keep matching. `StringEquals` conditions and patterns containing `:sandbox_id:` stop matching; pin the workspace, environment and app and end the pattern in `:container_id:*` instead, for example `...:app_name:my-app:sandbox_name:prod-*:container_name:main:container_id:*`. Function and image build tokens are unchanged. Sandboxes created with an earlier SDK version keep the previous format. A Sandbox keeps its format when restored from a snapshot, and its sidecars use the same format, whichever SDK version restores it or adds them.
 - `Images.FromRegistry()` now selects the registry auth type (AWS ECR, GCP Artifact Registry, or username and password) from the keys of `ImageFromRegistryParams.Secret`, as `Image.from_registry()` does in Python. A Secret with the keys for none or more than one of these makes `Build` fail with `InvalidError`.
 - Added a `Platform` field (`"linux/amd64"` or `"linux/arm64"`) to `ImageFromRegistryParams`.
 - Added `OutboundPolicy` and its route types, set with the `OutboundPolicy` field of `SandboxCreateParams` and replaced on a running Sandbox with `Sandbox.SetOutboundPolicy()`. An outbound policy is an ordered list of routes that decides, by IP range or domain, which outbound traffic from a Sandbox is allowed or blocked. HTTPS routes can also set headers on matching requests from a Secret's values without the Secret entering the Sandbox; header replacements are in public beta.

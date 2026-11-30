@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import {
   FileDescriptor,
   type GenericResult,
+  OidcSubjectVersion,
   type SandboxGetFromNameResponse,
   Resources,
   Sandbox as SandboxDefinition,
@@ -646,6 +647,7 @@ export class SandboxImplV2 implements SandboxImpl {
           cloudBucketMounts: request.cloudBucketMounts,
           networkAccess: request.networkAccess,
           includeOidcIdentityToken: request.includeOidcIdentityToken,
+          oidcSubjectVersion: OidcSubjectVersion.OIDC_SUBJECT_VERSION_V2,
           proxyId: request.proxyId,
           ptyInfo: request.ptyInfo,
           resources:

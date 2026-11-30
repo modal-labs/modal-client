@@ -13,7 +13,10 @@ import {
   TimeoutError,
 } from "modal";
 import { ClientError, Status } from "nice-grpc";
-import { GenericResult_GenericStatus } from "../proto/modal_proto/api";
+import {
+  GenericResult_GenericStatus,
+  OidcSubjectVersion,
+} from "../proto/modal_proto/api";
 import {} from "../src/sandbox_impl_persistent";
 import {
   createMockModalClients,
@@ -194,6 +197,16 @@ test("create rejects a drain timeout for an ordinary Sandbox", async () => {
       experimentalOptions: { drain_timeout_secs: 60 },
     }),
   ).rejects.toThrow(InvalidError);
+});
+
+test("create requests the v2 OIDC subject", async () => {
+  // Leave includeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+  const { mock, createReq } = await createPersistent();
+
+  expect(createReq.definition.oidcSubjectVersion).toBe(
+    OidcSubjectVersion.OIDC_SUBJECT_VERSION_V2,
+  );
+  mock.assertExhausted();
 });
 
 test.each<[string, SandboxCreateParams]>([

@@ -3171,6 +3171,19 @@ def test_experimental_sandbox_create_include_oidc_identity_token(app, servicer):
         assert req.definition.include_oidc_identity_token is True
 
 
+@pytest.mark.parametrize(
+    "create, method",
+    [(_create_v1_sandbox, "SandboxCreate"), (_create_v2_sandbox, "SandboxCreateV2")],
+    ids=["v1", "v2"],
+)
+def test_sandbox_create_requests_v2_oidc_subject(app, servicer, create, method):
+    # Leave include_oidc_identity_token unset because a CloudBucketMount also gets an identity token.
+    with servicer.intercept() as ctx:
+        create("echo", "hi", app=app)
+        req = ctx.pop_request(method)
+    assert req.definition.oidc_subject_version == api_pb2.OIDC_SUBJECT_VERSION_V2
+
+
 def test_experimental_sandbox_create_no_i6pn_by_default(app, servicer):
     with servicer.intercept() as ctx:
         _create_v2_sandbox("echo", "hi", app=app)
@@ -4583,6 +4596,23 @@ def test_sandbox_container_create_forwards_include_oidc_identity_token(app, serv
     assert with_token_req.definition.include_oidc_identity_token is True
     assert without_token_req.container_name == "without-token"
     assert without_token_req.definition.include_oidc_identity_token is False
+
+
+@skip_non_subprocess
+def test_sandbox_container_create_requests_v2_oidc_subject(app, servicer, monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
+    image = mock.Mock()
+    image.object_id = "im-test-1"
+    image._mount_layers = []
+
+    sb = Sandbox.create("bash", "-c", "sleep 100", app=app)
+
+    with servicer.intercept() as ctx:
+        # Leave include_oidc_identity_token unset because a CloudBucketMount also gets an identity token.
+        sb._experimental_sidecars.create("bash", "-c", "sleep 100", name="worker", image=image)
+
+    (req,) = ctx.get_requests("SandboxContainerCreateV2")
+    assert req.definition.oidc_subject_version == api_pb2.OIDC_SUBJECT_VERSION_V2
 
 
 @skip_non_subprocess

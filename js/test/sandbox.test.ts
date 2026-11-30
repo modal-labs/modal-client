@@ -22,6 +22,7 @@ import {
   GPUConfig,
   PTYInfo_PTYType,
   NetworkAccess_NetworkAccessType,
+  OidcSubjectVersion,
   GenericResult_GenericStatus,
   ImageGetOrCreateResponse,
   AppGetOrCreateResponse,
@@ -659,6 +660,56 @@ test("buildSandboxCreateRequestProto rejects removed cidrAllowlist", async () =>
   ).rejects.toThrow(
     "Parameter 'cidrAllowlist' has been renamed to 'outboundCidrAllowlist'.",
   );
+});
+
+test("create on Sandboxes V1 requests the v2 OIDC subject", async () => {
+  vi.stubEnv("MODAL_SANDBOX_V2", "0");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+  let request: any;
+  mock.handleUnary("/SandboxCreate", (req: any) => {
+    request = req;
+    return SandboxCreateResponse.create({ sandboxId: V1_SANDBOX_ID });
+  });
+  mock.handleUnary("/SandboxGetTaskId", () =>
+    SandboxGetTaskIdResponse.create({ taskId: "ta-scheduled" }),
+  );
+
+  // Leave includeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+  await mc.sandboxes.create(new App("ap-1234"), new Image(mc, "im-123", ""));
+
+  expect(request.definition.oidcSubjectVersion).toBe(
+    OidcSubjectVersion.OIDC_SUBJECT_VERSION_V2,
+  );
+  mock.assertExhausted();
+});
+
+test("create on Sandboxes V2 requests the v2 OIDC subject", async () => {
+  vi.stubEnv("MODAL_SANDBOX_V2", "1");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+  let request: any;
+  mock.handleUnary("/SandboxCreateV2", (req: any) => {
+    request = req;
+    return SandboxCreateV2Response.create({
+      sandboxId: V2_SANDBOX_ID,
+      taskId: "ta-123",
+    });
+  });
+
+  // Leave includeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+  await mc.sandboxes.create(new App("ap-1234"), new Image(mc, "im-123", ""));
+
+  expect(request.definition.oidcSubjectVersion).toBe(
+    OidcSubjectVersion.OIDC_SUBJECT_VERSION_V2,
+  );
+  mock.assertExhausted();
 });
 
 test("buildSandboxCreateRequestProto sets i6pn", async () => {

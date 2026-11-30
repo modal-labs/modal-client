@@ -6,25 +6,26 @@ import { createMockModalClients } from "../test-support/grpc_mock";
 import {
   AlreadyExistsError,
   ClientClosedError,
+  type CloudBucketMount,
+  Image,
   InvalidError,
   NotFoundError,
+  Proxy,
+  Sandbox,
   SandboxFilesystemNotFoundError,
-} from "../src/errors";
-import { Image } from "../src/image";
-import { Proxy } from "../src/proxy";
-import { Sandbox } from "../src/sandbox";
+  Secret,
+  Volume,
+} from "modal";
 import { newSandboxImpl } from "../src/sandbox_common";
-import type { CloudBucketMount } from "../src/cloud_bucket_mount";
-import { Secret } from "../src/secret";
 import {
   NetworkAccess_NetworkAccessType,
+  OidcSubjectVersion,
   SandboxContainerCreateV2Request,
   SandboxContainerCreateV2Response,
   type SecretSource,
 } from "../proto/modal_proto/api";
 import { TaskContainerCreateRequest } from "../proto/modal_proto/task_command_router";
 import { TaskCommandRouterClientImpl } from "../src/task_command_router_client";
-import { Volume } from "../src/volume";
 
 const V2_SANDBOX_ID = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const V1_SANDBOX_ID = "sb-nGEijt9WbBMlGrsPH9FOaC";
@@ -311,6 +312,29 @@ test("sidecar create sends SandboxContainerCreateV2 to the control plane", async
   ]);
   expect(request?.definition?.environmentVariables).toBeUndefined();
 
+  mock.assertExhausted();
+});
+
+test("sidecar create requests the v2 OIDC subject", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+  const sb = new Sandbox(
+    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
+  );
+
+  let request: SandboxContainerCreateV2Request | undefined;
+  mock.handleUnary("/SandboxContainerCreateV2", (req) => {
+    request = req as SandboxContainerCreateV2Request;
+    return SandboxContainerCreateV2Response.create({
+      containerId: "sb-test-ctr-SIDECAR123",
+    });
+  });
+
+  // Leave includeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+  await sb.experimentalSidecars.create("worker", new Image(mc, "im-built", ""));
+
+  expect(request?.definition?.oidcSubjectVersion).toBe(
+    OidcSubjectVersion.OIDC_SUBJECT_VERSION_V2,
+  );
   mock.assertExhausted();
 });
 

@@ -539,6 +539,7 @@ func (s *sandboxImplV2) createSidecar(ctx context.Context, in sidecarCreateInput
 			CloudBucketMounts:        in.cloudBucketMounts,
 			NetworkAccess:            in.networkAccess,
 			IncludeOidcIdentityToken: in.params.IncludeOidcIdentityToken,
+			OidcSubjectVersion:       pb.OidcSubjectVersion_OIDC_SUBJECT_VERSION_V2,
 			ProxyId:                  in.proxyID,
 			PtyInfo:                  in.ptyInfo,
 			Resources:                resources,

@@ -2976,6 +2976,20 @@ func TestSidecarCreateLeavesIncludeOidcIdentityTokenUnsetByDefault(t *testing.T)
 	g.Expect(mock.gotReq.GetDefinition().GetIncludeOidcIdentityToken()).To(gomega.BeFalse())
 }
 
+func TestSidecarCreateRequestsV2OidcSubject(t *testing.T) {
+	g := gomega.NewWithT(t)
+
+	mock := &mockSandboxContainerCreateV2Client{
+		resp: pb.SandboxContainerCreateV2Response_builder{ContainerId: "sb-test-ctr-SIDECAR123"}.Build(),
+	}
+	sb := newSidecarCreateSandbox(mock)
+
+	// Leave IncludeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+	_, err := sb.ExperimentalSidecars.Create(t.Context(), "worker", &Image{ImageID: "im-123"}, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(mock.gotReq.GetDefinition().GetOidcSubjectVersion()).To(gomega.Equal(pb.OidcSubjectVersion_OIDC_SUBJECT_VERSION_V2))
+}
+
 func TestSidecarCreateRejectsIncludeOidcIdentityTokenOnV1Sandbox(t *testing.T) {
 	g := gomega.NewWithT(t)
 

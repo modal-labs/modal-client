@@ -596,6 +596,7 @@ class SandboxCreateCommon:
             ),
             custom_domain=a.custom_domain,  # pyright: ignore[reportArgumentType]
             include_oidc_identity_token=a.include_oidc_identity_token,
+            oidc_subject_version=api_pb2.OIDC_SUBJECT_VERSION_V2,
             inbound_cidr_allowlist=(list(a.inbound_cidr_allowlist) if a.inbound_cidr_allowlist is not None else []),
             # Relies on dicts being ordered (true as of Python 3.6).
             volume_mounts=[_volume_to_mount_proto(path, volume) for path, volume in self.volumes],

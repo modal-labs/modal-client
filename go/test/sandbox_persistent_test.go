@@ -196,6 +196,19 @@ func TestPersistentSandboxCreateMock(t *testing.T) {
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
+func TestPersistentSandboxCreateRequestsV2OidcSubjectMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	// Leave IncludeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
+	var createReq *pb.SxSandboxCreateRequest
+	mockPersistentSandboxCreate(t, g, mock, nil, &createReq)
+
+	g.Expect(createReq.GetDefinition().GetOidcSubjectVersion()).To(gomega.Equal(pb.OidcSubjectVersion_OIDC_SUBJECT_VERSION_V2))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
 func TestPersistentSandboxCreateRejectsUnsupportedOptionsMock(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
