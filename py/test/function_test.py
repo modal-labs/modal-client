@@ -2263,8 +2263,10 @@ def test_function_supported_input_formats(client, servicer):
     @modal.fastapi_endpoint()
     def web_f(): ...
 
-    @app.function(serialized=True, _experimental_restrict_output=True)
-    def cbor_f(a): ...
+    with pytest.warns(DeprecationError, match="_experimental_restrict_output.*allow_pickle=False"):
+
+        @app.function(serialized=True, _experimental_restrict_output=True)
+        def cbor_f(a): ...
 
     @app.cls(serialized=True)
     class A:

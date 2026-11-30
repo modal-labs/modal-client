@@ -985,7 +985,7 @@ class _App:
                 Whether the file or directory containing the Function's source should automatically be included in the
                 container. When unset, falls back to the App-level configuration, or is otherwise True by default.
             experimental_options: Experimental options for the function.
-            _experimental_restrict_output: Experimental; do not use pickle for return values.
+            _experimental_restrict_output: Deprecated; replaced with `allow_pickle=False`.
             max_inputs: Deprecated; replaced with `single_use_containers`.
 
         Returns:
@@ -994,6 +994,13 @@ class _App:
 
         if image is None:
             image = self._get_default_image()
+
+        if _experimental_restrict_output:
+            deprecation_warning(
+                (2026, 11, 24),
+                "The `_experimental_restrict_output` parameter is deprecated. Please set `allow_pickle=False` instead,"
+                " which also rejects pickled inputs.",
+            )
 
         if max_inputs is not None:
             if not isinstance(max_inputs, int):
@@ -1232,7 +1239,7 @@ class _App:
             i6pn: Whether to enable IPv6 container networking within the region.
             include_source: When ``False``, don't automatically add the App source to the container.
             experimental_options: Experimental options for the class service.
-            _experimental_restrict_output: Experimental; do not use pickle for return values.
+            _experimental_restrict_output: Deprecated; replaced with `allow_pickle=False`.
             allow_pickle:
                 When False, no method accepts or returns pickled payloads, and constructor parameters are never
                 pickled. Inputs sent as pickle are rejected, return values are never pickled, and exceptions are
@@ -1246,6 +1253,13 @@ class _App:
         Returns:
             A decorator that registers the wrapped class or partial as a Modal `Cls`.
         """
+
+        if _experimental_restrict_output:
+            deprecation_warning(
+                (2026, 11, 24),
+                "The `_experimental_restrict_output` parameter is deprecated. Please set `allow_pickle=False` instead,"
+                " which also rejects pickled inputs.",
+            )
 
         if max_inputs is not None:
             if not isinstance(max_inputs, int):

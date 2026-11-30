@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Sequence
 
 import modal
@@ -25,6 +26,7 @@ from modal import (
     wsgi_app,
 )
 from modal._utils.deprecation import deprecation_warning
+from modal.exception import DeprecationError
 from modal.experimental import get_local_input_concurrency, set_local_input_concurrency
 from modal.queue import Queue
 
@@ -38,15 +40,18 @@ def square(x: int):
     return x * x
 
 
-@app.function(_experimental_restrict_output=True)
-def square_restrict_output(x: int):
-    return x * x
+with warnings.catch_warnings():
+    # `_experimental_restrict_output` is deprecated, but it still forces CBOR outputs for pickled inputs
+    warnings.simplefilter("ignore", DeprecationError)
 
+    @app.function(_experimental_restrict_output=True)
+    def square_restrict_output(x: int):
+        return x * x
 
-@app.function(_experimental_restrict_output=True)
-def cbor_incompatible_output(x: int):
-    with Queue.ephemeral() as q:
-        return q
+    @app.function(_experimental_restrict_output=True)
+    def cbor_incompatible_output(x: int):
+        with Queue.ephemeral() as q:
+            return q
 
 
 @app.function(allow_pickle=False)
@@ -111,11 +116,14 @@ class SimpleCls:
         return x**2
 
 
-@app.cls(_experimental_restrict_output=True)
-class SimpleCbor:
-    @method()
-    def square(self, x: int) -> int:
-        return x**2
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationError)
+
+    @app.cls(_experimental_restrict_output=True)
+    class SimpleCbor:
+        @method()
+        def square(self, x: int) -> int:
+            return x**2
 
 
 @app.function()

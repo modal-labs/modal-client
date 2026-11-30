@@ -7,6 +7,7 @@ import sys
 import textwrap
 import threading
 import typing
+import warnings
 from typing import TYPE_CHECKING, Any
 
 from typing_extensions import assert_type
@@ -50,19 +51,23 @@ class NoParamsCls:
         return x**2
 
 
-@app.cls(cpu=42, _experimental_restrict_output=True)
-class Foo:
-    @method()
-    def bar(self, x: int) -> float:
-        return x**3
+with warnings.catch_warnings():
+    # `_experimental_restrict_output` is deprecated, but its method formats are still covered below
+    warnings.simplefilter("ignore", DeprecationError)
 
-    @method()
-    def baz(self, y: int) -> float:
-        return y**4
+    @app.cls(cpu=42, _experimental_restrict_output=True)
+    class Foo:
+        @method()
+        def bar(self, x: int) -> float:
+            return x**3
 
-    @web_server(8080)
-    def web(self):
-        pass
+        @method()
+        def baz(self, y: int) -> float:
+            return y**4
+
+        @web_server(8080)
+        def web(self):
+            pass
 
 
 def test_run_class(client, servicer):

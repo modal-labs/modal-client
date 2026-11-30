@@ -99,6 +99,22 @@ def test_payload_format_is_deprecated(client, servicer, monkeypatch):
     assert _submitted_input_formats(ctx) == [api_pb2.DATA_FORMAT_CBOR]
 
 
+def test_restrict_output_is_deprecated():
+    app = App("restrict-output", include_source=False)
+
+    with pytest.warns(DeprecationError, match="_experimental_restrict_output.*allow_pickle=False"):
+
+        @app.function(serialized=True, _experimental_restrict_output=True)
+        def f(x): ...
+
+    with pytest.warns(DeprecationError, match="_experimental_restrict_output.*allow_pickle=False"):
+
+        @app.cls(serialized=True, _experimental_restrict_output=True)
+        class C:
+            @modal.method()
+            def f(self, x): ...
+
+
 def test_allow_pickle_default_sends_pickle(client, servicer):
     square = _deploy_square_function(client)
 
