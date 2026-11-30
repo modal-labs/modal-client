@@ -73,7 +73,11 @@ with warnings.catch_warnings():
 def test_run_class(client, servicer):
     assert len(servicer.precreated_functions) == 0
     assert servicer.n_functions == 0
+    obj = Foo()
+    assert obj.bar.name == "Foo.*"
     with app.run(client=client):
+        obj.bar.hydrate()
+        assert obj.bar.name == "Foo.*"
         method_handle_object_id = Foo._get_class_service_function().object_id  # type: ignore
         assert isinstance(Foo, Cls)
         assert isinstance(NoParamsCls, Cls)
@@ -575,7 +579,10 @@ def test_from_name_lazy_method_hydration(client, servicer):
 
     # Check that function properties are preserved
     with servicer.intercept() as ctx:
+        assert obj.bar.name == "Foo.*"
+        assert len(ctx.get_requests("FunctionBindParams")) == 0
         assert obj.bar._is_generator_ is False
+        assert obj.bar.name == "Foo.*"
         assert len(ctx.get_requests("FunctionBindParams")) == 1  # to determine this attribute, hydration is needed
 
     # Make sure we can methods

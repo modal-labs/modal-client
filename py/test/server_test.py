@@ -49,8 +49,12 @@ class BasicServer:
 
 def test_basic_server_registration(client, servicer):
     """Test that @app.server() registers a server with the correct config."""
+    assert isinstance(BasicServer, Server)
+    assert BasicServer.name == "BasicServer"
+    with pytest.raises(AttributeError):
+        setattr(BasicServer, "name", "other")
     with server_app.run(client=client):
-        assert isinstance(BasicServer, Server)
+        assert BasicServer.name == "BasicServer"
         service_function = BasicServer._get_service_function()
         function_id = service_function.object_id
 
@@ -802,8 +806,10 @@ def test_server_with_proxy(client, servicer):
 def test_server_from_name(client, servicer):
     server_app.deploy(client=client)
     my_server = Server.from_name("server-test-app", "BasicServer", client=client)
+    assert my_server.name == "BasicServer"
     assert not my_server._get_service_function()._is_hydrated
     url = my_server.get_url()
+    assert my_server.name == "BasicServer"
     assert url == "https://modal-labs--basicserver.modal-us-east.modal.direct"
 
 
@@ -881,12 +887,14 @@ def test_server_from_id(client, servicer):
 
     with servicer.intercept() as ctx:
         server = Server.from_id(server_id, client=client)
+        assert server.name is None
         service_function = server._get_service_function()
         service_function_impl = synchronizer._translate_in(service_function)
         assert not service_function_impl._is_hydrated
         assert not ctx.get_requests("FunctionGetById")
 
         server.hydrate()
+        assert server.name == "BasicServer"
 
         (request,) = ctx.get_requests("FunctionGetById")
         assert request.function_id == server_id
@@ -1093,8 +1101,10 @@ def test_server_lift_and_shift_config(client, servicer):
 
     server = app.server(name="LiftAndShiftServer", port=8000, routing_region="us-east")(_DirectServerCls)
     assert isinstance(server, Server)
+    assert server.name == "LiftAndShiftServer"
 
     with app.run(client=client):
+        assert server.name == "LiftAndShiftServer"
         service_function = server._get_service_function()  # type: ignore[attr-defined]
         function_def = servicer.app_functions[service_function.object_id]
 

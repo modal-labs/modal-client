@@ -146,6 +146,7 @@ def _bind_instance_method(cls: "_Cls", service_function: _Function, method_name:
         rep,
         deps=_deps,
         hydrate_lazily=True,
+        name=f"{cls._name}.*",
         load_context_overrides=cls._load_context_overrides,
     )
     if service_function._is_hydrated:
@@ -493,6 +494,7 @@ class _Obj:
             rep=f"Method({self._cls._name}.{k})",
             deps=lambda: [self._cls],
             hydrate_lazily=True,
+            name=f"{self._cls._name}.*",
             load_context_overrides=self._cls._load_context_overrides,
         )
 

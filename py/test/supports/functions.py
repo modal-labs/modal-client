@@ -40,6 +40,11 @@ def square(x: int):
     return x * x
 
 
+@app.function()
+def function_names():
+    return function_names.name, square.name
+
+
 with warnings.catch_warnings():
     # `_experimental_restrict_output` is deprecated, but it still forces CBOR outputs for pickled inputs
     warnings.simplefilter("ignore", DeprecationError)

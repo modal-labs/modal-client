@@ -172,6 +172,14 @@ def test_success_auto(servicer, deployed_support_function_definitions):
 
 
 @skip_github_non_linux
+def test_function_name(servicer, deployed_support_function_definitions):
+    ret = _run_container_auto(
+        servicer, "function_names", deployed_support_function_definitions, inputs=_get_inputs(((), {}))
+    )
+    assert _unwrap_scalar(ret) == ("function_names", "square")
+
+
+@skip_github_non_linux
 @pytest.mark.timeout(5)
 @pytest.mark.parametrize("data_format", [api_pb2.DATA_FORMAT_PICKLE, api_pb2.DATA_FORMAT_CBOR])
 def test_generator_success(servicer, data_format, deployed_support_function_definitions):

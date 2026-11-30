@@ -1426,12 +1426,39 @@ def test_closure_valued_serialized_function(client, servicer):
 
 def test_custom_function_name(client, servicer):
     app = App(include_source=False)
-    app.function(name="smarty")(dummy)
+    f = app.function(name="smarty")(dummy)
+    assert f.name == "smarty"
+    assert f.with_options(cpu=2).name == "smarty"
 
     with servicer.intercept() as ctx, app.run(client=client):
+        assert f.name == "smarty"
         request = ctx.pop_request("FunctionCreate")
         assert request.function.function_name == "smarty"
         assert request.function.implementation_name == "dummy"
+    assert f.name == "smarty"
+
+
+def test_function_name(client, servicer):
+    app = App(include_source=False)
+    f = app.function()(dummy)
+    assert f.name == "dummy"
+    assert f.with_options(cpu=2).name == "dummy"
+    with pytest.raises(AttributeError):
+        setattr(f, "name", "other")
+
+    deploy_app(app, "function-name-test", client=client)
+    remote_f = Function.from_name("function-name-test", "dummy", client=client)
+    assert remote_f.name == "dummy"
+    assert remote_f.with_options(cpu=2).name == "dummy"
+    remote_f.hydrate()
+    assert remote_f.name == "dummy"
+
+    by_id = Function.from_id(f.object_id, client=client)
+    assert by_id.name is None
+    assert by_id.with_options(cpu=2).name is None
+    by_id.hydrate()
+    assert by_id.name == "dummy"
+    assert by_id.with_options(cpu=2).name == "dummy"
 
 
 def test_new_hydrated_internal(client, servicer):
@@ -2731,6 +2758,7 @@ _CLASS_FUNCTION_BLOCKED_OPERATIONS = [
 
 
 _CLASS_FUNCTION_ALLOWED_APIS = {
+    "name",
     "logs",
     "metrics",
     "info",
@@ -2809,7 +2837,7 @@ def test_function_from_id_class_blocks_invocation(
             operation(function)
     assert str(exc_info.value) == (
         f"`{class_function_id}` belongs to the Cls `MyCls`. A Function loaded with "
-        "`Function.from_id` only supports `.logs`, `.metrics`, `.info()`, `.stats()`, "
+        "`Function.from_id` only supports `.name`, `.logs`, `.metrics`, `.info()`, `.stats()`, "
         "`.get_current_stats()`, `.get_web_url()`, `.autoscaler` and `.update_autoscaler()`. "
         "Use `modal.Cls.from_name(...)` to invoke all other methods."
     )

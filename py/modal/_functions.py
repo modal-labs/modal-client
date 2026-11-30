@@ -118,6 +118,7 @@ if TYPE_CHECKING:
     import modal.functions
 
 _OBSERVABILITY_ONLY_APIS = (
+    ".name",
     ".logs",
     ".metrics",
     ".info()",
@@ -1191,6 +1192,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         obj._raw_f = info.raw_f
         obj._source_info = info
         obj._tag = tag
+        obj._name = tag
         obj._app = app  # needed for CLI right now
         obj._obj = None
         obj._is_generator = is_generator
@@ -1442,7 +1444,12 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         )
         rep = f"modal.Function.from_name('{app_name}', '{name}'{environment_rep})"
         return cls._from_loader(
-            _load_remote, rep, skip_reload=True, hydrate_lazily=True, load_context_overrides=load_context_overrides
+            _load_remote,
+            rep,
+            skip_reload=True,
+            hydrate_lazily=True,
+            name=name,
+            load_context_overrides=load_context_overrides,
         )
 
     @classmethod
@@ -1494,7 +1501,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         time it is actually used.
 
         If the ID belongs to a Cls, the Function only supports the following APIs:
-        `.logs`, `.metrics`, `.info()`, `.stats()`, `.get_current_stats()`,
+        `.name`, `.logs`, `.metrics`, `.info()`, `.stats()`, `.get_current_stats()`,
         `.get_web_url()`, `.autoscaler` and `.update_autoscaler()`. Use `modal.Cls.from_name(...)`
         to invoke all other methods.
 
@@ -1658,12 +1665,28 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         # Synchronicity doesn't understand OrderedDict as a type hint.
         self._bind_params_cache = OrderedDict()
 
+    @property
+    def name(self) -> str | None:
+        """Name of the Function object.
+
+        For Functions referenced with `Function.from_id()`, this is None until the Function is hydrated.
+
+        Examples:
+            ```python
+            f = modal.Function.from_name("my-app", "my-function")
+            print(f.name)
+            ```
+        """
+        return self._name
+
     def _hydrate_metadata(self, metadata: Message | None):
         # Overridden concrete implementation of base class method
         assert metadata and isinstance(metadata, api_pb2.FunctionHandleMetadata), (
             f"{type(metadata)} is not FunctionHandleMetadata"
         )
         self._metadata = metadata
+        if self._name is None:
+            self._name = metadata.function_name
         self._flash_token_manager = None
         # TODO: replace usage of all below with direct ._metadata access
         self._is_generator = metadata.function_type == api_pb2.Function.FUNCTION_TYPE_GENERATOR
@@ -1798,6 +1821,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
 
         new_function._app = self._app
         new_function._obj = self._obj
+        new_function._name = self._name
 
         new_function._is_generator = self._is_generator
         new_function._webhook_config = self._webhook_config

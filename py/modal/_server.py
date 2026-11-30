@@ -99,6 +99,20 @@ class _Server:
         return self._service_function
 
     @property
+    def name(self) -> str | None:
+        """Name of the Server object.
+
+        For Servers referenced with `Server.from_id()`, this is None until the Server is hydrated.
+
+        Examples:
+            ```python notest
+            server = modal.Server.from_name("my-app", "MyServer")
+            print(server.name)
+            ```
+        """
+        return self._service_function.name
+
+    @property
     def object_id(self) -> str:
         """Modal's internal ID for this Server instance."""
         return self._service_function.object_id
