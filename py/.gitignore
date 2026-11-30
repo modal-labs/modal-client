@@ -12,7 +12,7 @@ venv/
 build/
 *.pyi
 **/*.txt
-!requirements.protos.txt
+!build.protos.txt
 !modal/builder/*.txt
 !test/supports/**/*.txt
 

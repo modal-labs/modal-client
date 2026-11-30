@@ -30,12 +30,12 @@ copyright_header_full = f"{copyright_header_start} {year}"
 # an older runtime. Older generated code carries no version.
 GENCODE_STAMP_RE = re.compile(r"ValidateProtobufRuntimeVersion\(\s*\S+,\s*(\d+),\s*(\d+),\s*(\d+)")
 
-# `inv update-proto-pins` writes requirements.protos.txt from PROTOS_REQUIREMENTS and MINIMUM_PROTOBUF, plus the
+# `inv update-proto-pins` writes build.protos.txt from PROTOS_REQUIREMENTS and MINIMUM_PROTOBUF, plus the
 # grpcio-tools pins it computes. The file is used for:
 # 1. Container entrypoint testing: For each Python version, runs
-#    `uv run --with-requirements requirements.protos.txt scripts/compile_protos.py` to generate the protos,
+#    `uv run --with-requirements build.protos.txt scripts/compile_protos.py` to generate the protos,
 #    then imports the container entrypoint with an image builder version's dependencies.
-# 2. Single-Python CI jobs: Installs the client with `--overrides requirements.protos.txt`, for type checks,
+# 2. Single-Python CI jobs: Installs the client with `--overrides build.protos.txt`, for type checks,
 #    docstring tests, JS and Go SDK tests, and mount and image publishing.
 # 3. Publishing to PyPI: Generates the protos with the minimum supported Python and its pins.
 # 4. `inv protoc --isolated`: Generates the protos locally with the current Python's pins.
@@ -84,12 +84,12 @@ def protoc(ctx, skip_mypy: bool = False, isolated: bool = False):
     Generates Python stubs for api.proto."""
 
     if isolated:
-        print("Generating protos in isolated environment from requirements.protos.txt")
+        print("Generating protos in isolated environment from build.protos.txt")
         major = sys.version_info.major
         minor = sys.version_info.minor
         skip_mypy_flag = " --skip-mypy" if skip_mypy else ""
         ctx.run(
-            f"uv run --python {major}.{minor} --with-requirements requirements.protos.txt "
+            f"uv run --python {major}.{minor} --with-requirements build.protos.txt "
             f"scripts/compile_protos.py{skip_mypy_flag}",
             echo=True,
         )
@@ -103,7 +103,7 @@ def protoc(ctx, skip_mypy: bool = False, isolated: bool = False):
 
 @task
 def update_proto_pins(ctx):
-    """Write requirements.protos.txt from PROTOS_REQUIREMENTS and MINIMUM_PROTOBUF in tasks.py.
+    """Write build.protos.txt from PROTOS_REQUIREMENTS and MINIMUM_PROTOBUF in tasks.py.
 
     For each supported Python, pins protobuf to its MINIMUM_PROTOBUF entry and grpcio-tools to the newest release
     whose generated code imports under it. For a supported Python missing from MINIMUM_PROTOBUF, suggests the oldest
@@ -129,7 +129,7 @@ def update_proto_pins(ctx):
     pyproject = Path("pyproject.toml").read_text()
     pythons = _supported_pythons()
 
-    requirements_path = Path("requirements.protos.txt")
+    requirements_path = Path("build.protos.txt")
     # Requirement strings without their comments, for resolution.
     other_requirements = [line.split("#", 1)[0].strip() for line in PROTOS_REQUIREMENTS]
     other_names = {canonicalize_name(Requirement(requirement).name) for requirement in other_requirements}
