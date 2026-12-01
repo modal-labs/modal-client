@@ -1185,11 +1185,11 @@ message BaseImage {
 }
 
 message BlobCreateRequest {
-  // TODO(erikbern): how are these garbage collected?
-  // Shouldn't they belong to an app?
+  // Blobs have no owning object; a bucket lifecycle rule expires them.
   string content_md5 = 1;
   string content_sha256_base64 = 2;
   int64 content_length = 3;
+  string function_id = 4; // Only for FunctionBlobCreate, which stores the blob under the caller's workspace and this function.
 }
 
 message BlobCreateResponse {
@@ -2852,6 +2852,7 @@ message FunctionGetInputsItem {
   optional int32 function_map_idx = 8; // intercepted and only used by the worker.
   string attempt_token = 9;
   bool from_input_plane = 10;
+  bool uses_regional_blobs = 11;
 }
 
 message FunctionGetInputsRequest {
@@ -3032,6 +3033,7 @@ message FunctionHandleMetadata {
   string app_id = 52;
   // The base Function ID for a variant, or the Function's own ID otherwise.
   string base_function_id = 54;
+  bool regional_blobs_enabled = 55;
 }
 
 message FunctionInput {
@@ -6336,6 +6338,7 @@ service ModalClient {
   // Functions
   rpc FunctionAsyncInvoke(FunctionAsyncInvokeRequest) returns (FunctionAsyncInvokeResponse);
   rpc FunctionBindParams(FunctionBindParamsRequest) returns (FunctionBindParamsResponse);
+  rpc FunctionBlobCreate(BlobCreateRequest) returns (BlobCreateResponse);
   rpc FunctionBlobGet(BlobGetRequest) returns (BlobGetResponse);
   rpc FunctionCallCancel(FunctionCallCancelRequest) returns (google.protobuf.Empty);
   rpc FunctionCallCount(FunctionCallCountRequest) returns (FunctionCallCountResponse);

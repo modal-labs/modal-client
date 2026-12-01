@@ -122,6 +122,7 @@ const (
 	ModalClient_FlashSetTargetSlotsMetrics_FullMethodName             = "/modal.client.ModalClient/FlashSetTargetSlotsMetrics"
 	ModalClient_FunctionAsyncInvoke_FullMethodName                    = "/modal.client.ModalClient/FunctionAsyncInvoke"
 	ModalClient_FunctionBindParams_FullMethodName                     = "/modal.client.ModalClient/FunctionBindParams"
+	ModalClient_FunctionBlobCreate_FullMethodName                     = "/modal.client.ModalClient/FunctionBlobCreate"
 	ModalClient_FunctionBlobGet_FullMethodName                        = "/modal.client.ModalClient/FunctionBlobGet"
 	ModalClient_FunctionCallCancel_FullMethodName                     = "/modal.client.ModalClient/FunctionCallCancel"
 	ModalClient_FunctionCallCount_FullMethodName                      = "/modal.client.ModalClient/FunctionCallCount"
@@ -440,6 +441,7 @@ type ModalClientClient interface {
 	// Functions
 	FunctionAsyncInvoke(ctx context.Context, in *FunctionAsyncInvokeRequest, opts ...grpc.CallOption) (*FunctionAsyncInvokeResponse, error)
 	FunctionBindParams(ctx context.Context, in *FunctionBindParamsRequest, opts ...grpc.CallOption) (*FunctionBindParamsResponse, error)
+	FunctionBlobCreate(ctx context.Context, in *BlobCreateRequest, opts ...grpc.CallOption) (*BlobCreateResponse, error)
 	FunctionBlobGet(ctx context.Context, in *BlobGetRequest, opts ...grpc.CallOption) (*BlobGetResponse, error)
 	FunctionCallCancel(ctx context.Context, in *FunctionCallCancelRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	FunctionCallCount(ctx context.Context, in *FunctionCallCountRequest, opts ...grpc.CallOption) (*FunctionCallCountResponse, error)
@@ -1653,6 +1655,16 @@ func (c *modalClientClient) FunctionBindParams(ctx context.Context, in *Function
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(FunctionBindParamsResponse)
 	err := c.cc.Invoke(ctx, ModalClient_FunctionBindParams_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) FunctionBlobCreate(ctx context.Context, in *BlobCreateRequest, opts ...grpc.CallOption) (*BlobCreateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BlobCreateResponse)
+	err := c.cc.Invoke(ctx, ModalClient_FunctionBlobCreate_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3838,6 +3850,7 @@ type ModalClientServer interface {
 	// Functions
 	FunctionAsyncInvoke(context.Context, *FunctionAsyncInvokeRequest) (*FunctionAsyncInvokeResponse, error)
 	FunctionBindParams(context.Context, *FunctionBindParamsRequest) (*FunctionBindParamsResponse, error)
+	FunctionBlobCreate(context.Context, *BlobCreateRequest) (*BlobCreateResponse, error)
 	FunctionBlobGet(context.Context, *BlobGetRequest) (*BlobGetResponse, error)
 	FunctionCallCancel(context.Context, *FunctionCallCancelRequest) (*emptypb.Empty, error)
 	FunctionCallCount(context.Context, *FunctionCallCountRequest) (*FunctionCallCountResponse, error)
@@ -4357,6 +4370,9 @@ func (UnimplementedModalClientServer) FunctionAsyncInvoke(context.Context, *Func
 }
 func (UnimplementedModalClientServer) FunctionBindParams(context.Context, *FunctionBindParamsRequest) (*FunctionBindParamsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method FunctionBindParams not implemented")
+}
+func (UnimplementedModalClientServer) FunctionBlobCreate(context.Context, *BlobCreateRequest) (*BlobCreateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FunctionBlobCreate not implemented")
 }
 func (UnimplementedModalClientServer) FunctionBlobGet(context.Context, *BlobGetRequest) (*BlobGetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method FunctionBlobGet not implemented")
@@ -6679,6 +6695,24 @@ func _ModalClient_FunctionBindParams_Handler(srv interface{}, ctx context.Contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).FunctionBindParams(ctx, req.(*FunctionBindParamsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_FunctionBlobCreate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BlobCreateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).FunctionBlobCreate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_FunctionBlobCreate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).FunctionBlobCreate(ctx, req.(*BlobCreateRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10587,6 +10621,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "FunctionBindParams",
 			Handler:    _ModalClient_FunctionBindParams_Handler,
+		},
+		{
+			MethodName: "FunctionBlobCreate",
+			Handler:    _ModalClient_FunctionBlobCreate_Handler,
 		},
 		{
 			MethodName: "FunctionBlobGet",
