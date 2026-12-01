@@ -513,6 +513,36 @@ def test_client_from_env_oauth_jwt_key(servicer, credentials):
     assert servicer.last_metadata["x-modal-oauth-client-assertion"]
 
 
+def test_client_from_env_access_token(servicer):
+    override_config = {
+        "server_url": servicer.client_addr,
+        "token_id": None,
+        "token_secret": None,
+        "access_token": "federated-token",
+    }
+
+    client = Client.from_env(_override_config=override_config)
+    client.hello()
+
+    assert servicer.last_metadata["x-modal-access-token"] == "federated-token"
+    assert "x-modal-token-id" not in servicer.last_metadata
+    assert "x-modal-token-secret" not in servicer.last_metadata
+    assert "x-modal-refresh-token" not in servicer.last_metadata
+
+
+def test_client_from_env_rejects_access_token_with_other_credentials(servicer, credentials):
+    token_id, token_secret = credentials
+    override_config = {
+        "server_url": servicer.client_addr,
+        "token_id": token_id,
+        "token_secret": token_secret,
+        "access_token": "federated-token",
+    }
+
+    with pytest.raises(InvalidError, match=r"Multiple credential types can't be combined: Modal token, access token\."):
+        Client.from_env(_override_config=override_config)
+
+
 @pytest.mark.parametrize(
     "override_config",
     [
@@ -555,7 +585,7 @@ def test_client_from_env_rejects_mixed_token_and_oauth_credentials(servicer, cre
         "oauth_jwt_key": "private-key",
     }
 
-    with pytest.raises(InvalidError, match="cannot both be configured"):
+    with pytest.raises(InvalidError, match=r"Multiple credential types can't be combined: Modal token, OAuth\."):
         Client.from_env(_override_config=override_config)
 
 
@@ -652,7 +682,12 @@ def test_from_env_container_with_tokens(servicer, container_env, token_env):
 
 @pytest.mark.parametrize(
     "env_var",
-    ["MODAL_OAUTH_REFRESH_TOKEN", "MODAL_OAUTH_CLIENT_ID", "MODAL_OAUTH_JWT_KEY"],
+    [
+        "MODAL_ACCESS_TOKEN",
+        "MODAL_OAUTH_REFRESH_TOKEN",
+        "MODAL_OAUTH_CLIENT_ID",
+        "MODAL_OAUTH_JWT_KEY",
+    ],
 )
 def test_from_env_container_with_partial_oauth_credentials(servicer, container_env, monkeypatch, env_var):
     monkeypatch.setenv(env_var, "oauth-value")
@@ -661,6 +696,18 @@ def test_from_env_container_with_partial_oauth_credentials(servicer, container_e
         client = Client.from_env()
     client.hello()
     assert servicer.last_metadata["x-modal-client-type"] == str(api_pb2.CLIENT_TYPE_CONTAINER)
+
+
+def test_from_access_token(servicer, server_url_env):
+    client = Client.from_access_token("federated-token")
+    client.hello()
+    assert servicer.last_metadata["x-modal-access-token"] == "federated-token"
+    assert "x-modal-token-id" not in servicer.last_metadata
+
+
+def test_from_access_token_requires_a_token(server_url_env):
+    with pytest.raises(AuthError, match="Access token must be provided"):
+        Client.from_access_token("")
 
 
 def test_from_credentials_client(servicer, set_env_client, server_url_env, token_env):

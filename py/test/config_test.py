@@ -76,6 +76,11 @@ def test_config_oauth_jwt_key_env_override():
     assert config["oauth_jwt_key"] == "private-key"
 
 
+def test_config_access_token_env_override():
+    config = _get_config(env={"MODAL_ACCESS_TOKEN": "federated-token"})
+    assert config["access_token"] == "federated-token"
+
+
 def test_config_store_user(servicer, modal_config):
     with modal_config(show_on_error=True) as config_file_path:
         env = {"MODAL_SERVER_URL": servicer.client_addr}
@@ -202,6 +207,14 @@ async def test_workspace_lookup_oauth(servicer, credentials):
     assert "x-modal-token-secret" not in servicer.last_metadata
     assert servicer.last_metadata["x-modal-oauth-client-id"] == "oc-client-id"
     assert servicer.last_metadata["x-modal-oauth-client-assertion"]
+
+
+@pytest.mark.asyncio
+async def test_workspace_lookup_access_token(servicer):
+    resp = await synchronize_api(_lookup_workspace).aio(servicer.client_addr, access_token="federated-token")
+    assert resp.username == "test-username"
+    assert servicer.last_metadata["x-modal-access-token"] == "federated-token"
+    assert "x-modal-token-id" not in servicer.last_metadata
 
 
 @pytest.mark.asyncio

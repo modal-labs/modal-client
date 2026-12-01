@@ -24,7 +24,7 @@ from ._utils import async_utils
 from ._utils.async_utils import TaskContext, synchronize_api
 from ._utils.auth_token_manager import _AuthTokenManager
 from ._utils.grpc_utils import ConnectionManager
-from .config import _agent_environment, _check_config, _is_remote, config, logger
+from .config import _agent_environment, _check_config, _check_single_credential_type, _is_remote, config, logger
 from .exception import AuthError, ClientClosed, InternalAPIWarning, InvalidError
 
 HEARTBEAT_INTERVAL: float = config.get("heartbeat_interval")
@@ -43,6 +43,7 @@ def _get_metadata(
     credentials: tuple[str, str] | None,
     version: str,
     oauth_credentials: _OAuthCredentials | None = None,
+    access_token: str | None = None,
 ) -> dict[str, str]:
     # This implements a simplified version of platform.platform() that's still machine-readable
     uname: platform.uname_result = platform.uname()
@@ -77,6 +78,8 @@ def _get_metadata(
                 "x-modal-oauth-client-id": oauth_credentials.client_id,
             }
         )
+    if access_token and client_type == api_pb2.CLIENT_TYPE_CLIENT:
+        metadata["x-modal-access-token"] = access_token
     if agent_env := _agent_environment():
         metadata["x-modal-agent-harness"] = urllib.parse.quote(agent_env)
 
@@ -125,6 +128,7 @@ class _Client:
         version: str = __version__,
         *,
         oauth_credentials: _OAuthCredentials | None = None,
+        access_token: str | None = None,
     ):
         """mdmd:hidden
         The Modal client object is not intended to be instantiated directly by users.
@@ -133,6 +137,7 @@ class _Client:
         self.client_type = client_type
         self._credentials = credentials
         self._oauth_credentials = oauth_credentials
+        self._access_token = access_token
         self.version = version
         # Closed: terminal state after `close()`; resources are released and any use raises ClientClosed.
         self._closed = False
@@ -215,6 +220,7 @@ class _Client:
             self._credentials,
             self.version,
             self._oauth_credentials,
+            self._access_token,
         )
         self._cancellation_context = TaskContext(grace=0.5)  # allow running rpcs to finish in 0.5s when closing client
         self._cancellation_context_event_loop = asyncio.get_running_loop()
@@ -343,12 +349,14 @@ class _Client:
             oauth_refresh_token = c.get("oauth_refresh_token")
             oauth_client_id = c.get("oauth_client_id")
             oauth_jwt_key = c.get("oauth_jwt_key")
+            access_token = c.get("access_token")
             if _is_remote():
                 ignored_credential_settings = [
                     name
                     for name, value in (
                         ("MODAL_TOKEN_ID", token_id),
                         ("MODAL_TOKEN_SECRET", token_secret),
+                        ("MODAL_ACCESS_TOKEN", access_token),
                         ("MODAL_OAUTH_REFRESH_TOKEN", oauth_refresh_token),
                         ("MODAL_OAUTH_CLIENT_ID", oauth_client_id),
                         ("MODAL_OAUTH_JWT_KEY", oauth_jwt_key),
@@ -363,12 +371,21 @@ class _Client:
                 client_type = api_pb2.CLIENT_TYPE_CONTAINER
                 credentials = None
                 oauth_credentials = None
+                access_token = None
             else:
                 has_token_config = bool(token_id or token_secret)
                 has_oauth_config = bool(oauth_refresh_token or oauth_client_id or oauth_jwt_key)
-                if has_token_config and has_oauth_config:
-                    raise InvalidError("Modal token credentials and OAuth credentials cannot both be configured.")
-                if has_oauth_config:
+                has_access_token = bool(access_token)
+                _check_single_credential_type(
+                    has_access_token=has_access_token,
+                    has_token_config=has_token_config,
+                    has_oauth_config=has_oauth_config,
+                )
+                if has_access_token:
+                    client_type = api_pb2.CLIENT_TYPE_CLIENT
+                    credentials = None
+                    oauth_credentials = None
+                elif has_oauth_config:
                     if not oauth_refresh_token or not oauth_client_id or not oauth_jwt_key:
                         raise InvalidError("OAuth refresh token, client ID, and JWT key must be configured.")
                     client_type = api_pb2.CLIENT_TYPE_CLIENT
@@ -403,6 +420,7 @@ class _Client:
                 client_type,
                 credentials,
                 oauth_credentials=oauth_credentials,
+                access_token=access_token,
             )
             await client._open()
             cls._client_from_env = client
@@ -436,6 +454,42 @@ class _Client:
         client_type = api_pb2.CLIENT_TYPE_CLIENT
         credentials = (token_id, token_secret)
         client = _Client(server_url, client_type, credentials)
+        await client._open()
+        return client
+
+    @classmethod
+    async def from_access_token(cls, access_token: str) -> "_Client":
+        """
+        Constructor based on a short-lived access token, obtained by exchanging an
+        OIDC identity token with Modal.
+
+        The client never renews the token. Once it expires, exchange a new identity
+        token and construct a new client.
+
+        Args:
+            access_token: Access token returned by Modal's token endpoint.
+
+        Returns:
+            An authenticated `Client` with its connection opened.
+
+        Examples:
+            ```python notest
+            client = modal.Client.from_access_token(access_token)
+
+            modal.Sandbox.create("echo", "hi", client=client, app=app)
+            ```
+        """
+        _check_config()
+        if not access_token:
+            raise AuthError("Access token must be provided.")
+
+        server_url = config["server_url"]
+        client = _Client(
+            server_url,
+            api_pb2.CLIENT_TYPE_CLIENT,
+            None,
+            access_token=access_token,
+        )
         await client._open()
         return client
 

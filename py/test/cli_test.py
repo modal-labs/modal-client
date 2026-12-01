@@ -4123,6 +4123,7 @@ def test_profile_list_does_not_send_profile_tokens_to_env_server_url(
     for env_var in (
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
+        "MODAL_ACCESS_TOKEN",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
     ):
@@ -4188,6 +4189,7 @@ def test_profile_list_uses_oauth_profile(servicer, server_url_env, modal_config,
     for env_var in (
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
+        "MODAL_ACCESS_TOKEN",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
         "MODAL_OAUTH_JWT_KEY",
@@ -4225,6 +4227,7 @@ def test_profile_list_handles_invalid_oauth_env(servicer, server_url_env, modal_
     for env_var in (
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
+        "MODAL_ACCESS_TOKEN",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
         "MODAL_OAUTH_JWT_KEY",
@@ -4337,6 +4340,17 @@ def test_config_show_redacts_oauth_secrets(servicer, server_url_env, modal_confi
         assert '"oauth_refresh_token": "***"' in res.stdout
         assert '"oauth_client_id": "oc-client"' in res.stdout
         assert '"oauth_jwt_key": "***"' in res.stdout
+
+
+def test_config_show_redacts_access_token(servicer, server_url_env, modal_config):
+    config = """
+    [test-profile]
+    access_token = "federated-token"
+    active = true
+    """
+    with modal_config(config):
+        res = run_cli_command(["config", "show"])
+        assert '"access_token": "***"' in res.stdout
 
 
 def test_app_list(servicer, mock_dir, set_env_client):

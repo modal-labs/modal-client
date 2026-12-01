@@ -29,6 +29,8 @@ def show(redact: bool, include_internal: bool, json: bool):
     config_dict = config.to_dict(include_internal=include_internal)
     if redact and config_dict.get("token_secret"):
         config_dict["token_secret"] = "***"
+    if redact and config_dict.get("access_token"):
+        config_dict["access_token"] = "***"
     if redact and config_dict.get("oauth_refresh_token"):
         config_dict["oauth_refresh_token"] = "***"
     if redact and config_dict.get("oauth_jwt_key"):

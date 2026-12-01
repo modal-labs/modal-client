@@ -206,6 +206,7 @@ async def _set_token(
     credential_env_vars = [
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
+        "MODAL_ACCESS_TOKEN",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
         "MODAL_OAUTH_JWT_KEY",

@@ -4,15 +4,17 @@ r"""Modal client configuration.
 Configuration values are read from the active profile in `.modal.toml`. Each
 setting can be overridden by an environment variable named `MODAL_<SETTING>`.
 
-Client processes can authenticate in two ways:
+Client processes can authenticate in three ways:
 
 1. Modal API tokens use `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. The
    `modal token set` command stores these values in `.modal.toml`.
-2. Third-party OAuth integrations typically inject `MODAL_OAUTH_REFRESH_TOKEN`,
+2. An access token uses `MODAL_ACCESS_TOKEN`. The client sends it
+   as-is and does not renew it.
+3. Third-party OAuth integrations typically inject `MODAL_OAUTH_REFRESH_TOKEN`,
    `MODAL_OAUTH_CLIENT_ID`, and `MODAL_OAUTH_JWT_KEY` (an unencrypted RSA private
    key in PEM) into the process.
 
-The two authentication methods cannot be combined, and all values for the
+These authentication methods cannot be combined, and all values for the
 selected method must be provided.
 
 .modal.toml
@@ -220,6 +222,20 @@ def _read_user_config():
 _user_config = _read_user_config()
 
 
+def _check_single_credential_type(*, has_access_token: bool, has_token_config: bool, has_oauth_config: bool) -> None:
+    configured = [
+        name
+        for name, present in (
+            ("Modal token", has_token_config),
+            ("access token", has_access_token),
+            ("OAuth", has_oauth_config),
+        )
+        if present
+    ]
+    if len(configured) > 1:
+        raise InvalidError(f"Multiple credential types can't be combined: {', '.join(configured)}.")
+
+
 async def _lookup_workspace(
     server_url: str,
     token_id: str | None = None,
@@ -228,14 +244,20 @@ async def _lookup_workspace(
     oauth_refresh_token: str | None = None,
     oauth_client_id: str | None = None,
     oauth_jwt_key: str | None = None,
+    access_token: str | None = None,
 ) -> api_pb2.WorkspaceNameLookupResponse:
     from .client import _Client, _OAuthCredentials
 
     has_token_config = bool(token_id or token_secret)
     has_oauth_config = bool(oauth_refresh_token or oauth_client_id or oauth_jwt_key)
-    if has_token_config and has_oauth_config:
-        raise InvalidError("Modal token credentials and OAuth credentials cannot both be configured.")
-    if has_oauth_config:
+    has_access_token = bool(access_token)
+    _check_single_credential_type(
+        has_access_token=has_access_token, has_token_config=has_token_config, has_oauth_config=has_oauth_config
+    )
+    if has_access_token:
+        credentials = None
+        oauth_credentials = None
+    elif has_oauth_config:
         missing_oauth_credentials = [
             name
             for name, value in (
@@ -264,6 +286,7 @@ async def _lookup_workspace(
         api_pb2.CLIENT_TYPE_CLIENT,
         credentials,
         oauth_credentials=oauth_credentials,
+        access_token=access_token,
     ) as client:
         return await client._stub.WorkspaceNameLookup(Empty(), retry=None, timeout=3)
 
@@ -401,6 +424,7 @@ _SETTINGS = {
     "server_url": _Setting(DEFAULT_SERVER_URL),
     "token_id": _Setting(),
     "token_secret": _Setting(),
+    "access_token": _Setting(),
     "oauth_refresh_token": _Setting(),
     "oauth_client_id": _Setting(),
     "oauth_jwt_key": _Setting(),
