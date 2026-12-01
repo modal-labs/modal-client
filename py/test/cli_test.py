@@ -2661,7 +2661,7 @@ def test_skills_install_downloads_docs(tmp_path, monkeypatch):
                     "\n"
                     "- [Introduction](https://modal.com/docs/guide)\n"
                     "- Custom container images\n"
-                    "  - [Defining Images](https://modal.com/docs/guide/images.md)\n"
+                    "  - [Defining Images → containers](https://modal.com/docs/guide/images.md)\n"
                     "- Functions\n"
                     "  - [Dynamic config](https://modal.com/docs/guide/functions/dynamic-config.md)\n"
                     "- [Cron](https://modal.com/docs/guide/cron)\n"
@@ -2675,7 +2675,7 @@ def test_skills_install_downloads_docs(tmp_path, monkeypatch):
                     "- [`App`](https://modal.com/docs/sdk/py/latest/App.md): The main unit of deployment\n"
                 ),
                 "https://modal.com/docs/examples/hello_world.md": "# Hello world\n",
-                "https://modal.com/docs/guide/images.md": "# Images\n",
+                "https://modal.com/docs/guide/images.md": "# Images → containers\n",
                 "https://modal.com/docs/guide/functions/dynamic-config.md": "# Dynamic config\n",
             }
 
@@ -2691,12 +2691,14 @@ def test_skills_install_downloads_docs(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("modal.cli.skills._http_session", MockSession)
 
-    run_cli_command(["skills", "install"])
+    res = run_cli_command(["skills", "install"])
+    assert "Warning" not in res.stderr
 
     docs_dir = tmp_path / ".agents" / "skills" / "modal" / "references"
     # Prose docs (guide/examples) are downloaded from llms.txt; non-`.md` links are not.
     assert (docs_dir / "examples" / "hello_world.md").read_text() == "# Hello world\n"
-    assert (docs_dir / "guide" / "images.md").read_text() == "# Images\n"
+    # Non-ASCII content is stored as UTF-8 regardless of the platform's default encoding.
+    assert (docs_dir / "guide" / "images.md").read_text(encoding="utf-8") == "# Images → containers\n"
     assert not (docs_dir / "guide" / "cron.md").exists()
     # Nested doc paths are preserved on disk rather than flattened.
     assert (docs_dir / "guide" / "functions" / "dynamic-config.md").read_text() == "# Dynamic config\n"
@@ -2704,10 +2706,10 @@ def test_skills_install_downloads_docs(tmp_path, monkeypatch):
     # Each prose section gets an index.md mirroring llms.txt: category groupings and
     # titles preserved, mirrored pages relinked locally. Links to pages we don't
     # download (section roots, non-`.md` pages) are dropped.
-    guide_index = (docs_dir / "guide" / "index.md").read_text()
+    guide_index = (docs_dir / "guide" / "index.md").read_text(encoding="utf-8")
     assert guide_index.startswith("# Guide\n")
     assert "- Custom container images" in guide_index  # category grouping preserved
-    assert "[Defining Images](./images.md)" in guide_index  # mirrored page relinked locally
+    assert "[Defining Images → containers](./images.md)" in guide_index  # mirrored page relinked locally
     # Nested page links keep their subpath rather than flattening to the bare filename.
     assert "[Dynamic config](./functions/dynamic-config.md)" in guide_index
     assert "Introduction" not in guide_index  # section root not downloaded -> dropped
@@ -2717,7 +2719,7 @@ def test_skills_install_downloads_docs(tmp_path, monkeypatch):
 
     # The API reference is generated locally by introspecting the installed client; the
     # API Reference section of llms.txt is not mirrored into an index.
-    app_doc = (docs_dir / "api" / "App.md").read_text()
+    app_doc = (docs_dir / "api" / "App.md").read_text(encoding="utf-8")
     assert app_doc.startswith("# App")
     assert "<script>" not in app_doc  # mdsvex website boilerplate stripped
     assert not (docs_dir / "api" / "sidebar.json").exists()

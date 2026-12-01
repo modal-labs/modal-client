@@ -40,7 +40,7 @@ def _skill_resource():
 
 
 def _skill_content_for_install() -> str:
-    content = _skill_resource().read_text()
+    content = _skill_resource().read_text(encoding="utf-8")
     lines = content.splitlines(keepends=True)
 
     closing_idx = next(idx for idx, line in enumerate(lines[1:], start=1) if line.strip() == "---")
@@ -66,8 +66,8 @@ def _skill_content_for_install() -> str:
 
 def _target_has_modal_skill(target_dir: Path) -> bool:
     try:
-        lines = (target_dir / "SKILL.md").read_text().splitlines()
-    except OSError:
+        lines = (target_dir / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
         return False
     if not lines or lines[0].strip() != "---":
         return False
@@ -141,7 +141,8 @@ def _write_section_index(target_dir: Path, subdir: str, llms_txt: str) -> None:
     kept = [line for line in localized.splitlines() if "](http" not in line]
     index_dir = target_dir / "references" / subdir
     index_dir.mkdir(parents=True, exist_ok=True)
-    (index_dir / "index.md").write_text(f"# {heading}\n\n" + "\n".join(kept).strip("\n") + "\n")
+    index_content = f"# {heading}\n\n" + "\n".join(kept).strip("\n") + "\n"
+    (index_dir / "index.md").write_text(index_content, encoding="utf-8")
 
 
 def _replace_existing_target(target_dir: Path) -> None:
@@ -168,7 +169,7 @@ async def _download_doc(session, target_dir: Path, url: str) -> Exception | None
         content = await _fetch_text(session, url)
         output_path = _doc_resource_path(target_dir, url)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(content)
+        output_path.write_text(content, encoding="utf-8")
     except Exception as exc:
         return exc
     return None
@@ -235,11 +236,11 @@ def _generate_api_reference_docs(target_dir: Path) -> None:
 
         api_dir.mkdir(parents=True, exist_ok=True)
         for raw_file in Path(raw_dir).glob("*.md"):
-            content = raw_file.read_text()
+            content = raw_file.read_text(encoding="utf-8")
             # Strip the leading mdsvex `<script>` block; it is website-only boilerplate.
             if content.startswith("<script>"):
                 content = content.partition("</script>\n")[2].lstrip("\n")
-            (api_dir / raw_file.name).write_text(content)
+            (api_dir / raw_file.name).write_text(content, encoding="utf-8")
 
 
 def _install_or_update(*, claude: bool, global_install: bool, no_docs: bool, yes: bool, update: bool) -> None:
@@ -263,7 +264,7 @@ def _install_or_update(*, claude: bool, global_install: bool, no_docs: bool, yes
     staging_dir = Path(tempfile.mkdtemp(dir=target_dir.parent, prefix=".modal-skill-"))
     try:
         with output_manager.status(f"{action} Modal skill..."):
-            (staging_dir / "SKILL.md").write_text(_skill_content_for_install())
+            (staging_dir / "SKILL.md").write_text(_skill_content_for_install(), encoding="utf-8")
         if not no_docs:
             with output_manager.status("Downloading Modal documentation..."):
                 asyncio.run(_download_docs(staging_dir))

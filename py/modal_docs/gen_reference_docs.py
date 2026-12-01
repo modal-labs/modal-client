@@ -150,7 +150,7 @@ def make_markdown_docs(items: list[DocItem], output_dir: str | None = None):
 
         filename = os.path.join(output_dir, rel_path)
         os.makedirs(os.path.dirname(filename), exist_ok=True)
-        with open(filename, "w") as fp:
+        with open(filename, "w", encoding="utf-8") as fp:
             fp.write(data)
 
     sidebar_items = []
@@ -167,7 +167,7 @@ def make_markdown_docs(items: list[DocItem], output_dir: str | None = None):
     sidebar_data = {"items": sidebar_items}
     _write_file("sidebar.json", json.dumps(sidebar_data))
 
-    with open(os.path.join(os.path.dirname(__file__), "reference_intro.md")) as fp:
+    with open(os.path.join(os.path.dirname(__file__), "reference_intro.md"), encoding="utf-8") as fp:
         _write_file("intro.md", fp.read())
 
 
