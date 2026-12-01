@@ -1720,6 +1720,10 @@ def test_sandbox_block_network_with_ports(app, servicer):
     with pytest.raises(InvalidError, match="Cannot specify open ports when `block_network` is enabled"):
         Sandbox.create("echo", "test", block_network=True, h2_ports=[8080], app=app)
 
+    # Test with _experimental_h3_ports
+    with pytest.raises(InvalidError, match="Cannot specify open ports when `block_network` is enabled"):
+        Sandbox.create("echo", "test", block_network=True, _experimental_h3_ports=[8080], app=app)
+
     # Test with unencrypted_ports
     with pytest.raises(InvalidError, match="Cannot specify open ports when `block_network` is enabled"):
         Sandbox.create("echo", "test", block_network=True, unencrypted_ports=[8080], app=app)
@@ -1740,6 +1744,23 @@ def test_sandbox_block_network_with_ports(app, servicer):
     sb = Sandbox.create(
         "echo", "test", block_network=False, encrypted_ports=[8080], h2_ports=[9090], unencrypted_ports=[3000], app=app
     )
+    sb.terminate()
+
+
+@pytest.mark.parametrize(
+    "port_kind, expected_spec",
+    [
+        ("encrypted_ports", api_pb2.PortSpec(port=8080, unencrypted=False)),
+        ("unencrypted_ports", api_pb2.PortSpec(port=8080, unencrypted=True)),
+        ("h2_ports", api_pb2.PortSpec(port=8080, unencrypted=False, tunnel_type=api_pb2.TUNNEL_TYPE_H2)),
+        ("_experimental_h3_ports", api_pb2.PortSpec(port=8080, unencrypted=False, tunnel_type=api_pb2.TUNNEL_TYPE_H3)),
+    ],
+)
+@skip_non_subprocess
+def test_sandbox_open_port_kinds_become_port_specs(app, servicer, port_kind, expected_spec):
+    port_kwargs: dict[str, typing.Any] = {port_kind: [8080]}
+    sb = Sandbox.create("echo", "test", app=app, **port_kwargs)
+    assert list(servicer.sandbox_defs[0].open_ports.ports) == [expected_spec]
     sb.terminate()
 
 

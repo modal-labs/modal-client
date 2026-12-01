@@ -391,12 +391,18 @@ def scheduler_placement(region: str | Sequence[str] | None) -> api_pb2.Scheduler
 
 
 def open_port_specs(
-    encrypted_ports: Sequence[int], unencrypted_ports: Sequence[int], h2_ports: Sequence[int]
+    encrypted_ports: Sequence[int],
+    unencrypted_ports: Sequence[int],
+    h2_ports: Sequence[int],
+    h3_ports: Sequence[int],
 ) -> list[api_pb2.PortSpec]:
     open_ports = [api_pb2.PortSpec(port=port, unencrypted=False) for port in encrypted_ports]
     open_ports.extend([api_pb2.PortSpec(port=port, unencrypted=True) for port in unencrypted_ports])
     open_ports.extend(
         [api_pb2.PortSpec(port=port, unencrypted=False, tunnel_type=api_pb2.TUNNEL_TYPE_H2) for port in h2_ports]
+    )
+    open_ports.extend(
+        [api_pb2.PortSpec(port=port, unencrypted=False, tunnel_type=api_pb2.TUNNEL_TYPE_H3) for port in h3_ports]
     )
     return open_ports
 
@@ -446,6 +452,7 @@ class SandboxCreateArgs:
     pty_info: api_pb2.PTYInfo | None = None
     encrypted_ports: Sequence[int] = ()
     h2_ports: Sequence[int] = ()
+    h3_ports: Sequence[int] = ()
     unencrypted_ports: Sequence[int] = ()
     proxy: _Proxy | None = None
     readiness_probe: "Probe | None" = None
@@ -487,7 +494,7 @@ class SandboxCreateCommon:
         if a.gpu == []:
             raise InvalidError("`gpu` must name at least one GPU type when it is a list.")
 
-        if a.block_network and (a.encrypted_ports or a.h2_ports or a.unencrypted_ports):
+        if a.block_network and (a.encrypted_ports or a.h2_ports or a.h3_ports or a.unencrypted_ports):
             raise InvalidError("Cannot specify open ports when `block_network` is enabled")
         if a.experimental_outbound_policy is not None:
             check_experimental_outbound_policy_type(
@@ -524,7 +531,7 @@ class SandboxCreateCommon:
         self.image = a.image or _default_image
         self.volumes, self.cloud_bucket_mounts = split_volumes(a.volumes)
         self.network_access = network_access
-        self.open_ports = open_port_specs(a.encrypted_ports, a.unencrypted_ports, a.h2_ports)
+        self.open_ports = open_port_specs(a.encrypted_ports, a.unencrypted_ports, a.h2_ports, a.h3_ports)
         self.pty_info = default_pty_info() if a.pty else a.pty_info
         self.scheduler_placement = scheduler_placement(a.region)
 
