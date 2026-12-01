@@ -165,6 +165,20 @@ service_user_option = click.option(
 )
 
 
+def _non_empty_role_callback(ctx: click.Context, param: click.Parameter, value: str) -> str:
+    if not value:
+        raise click.BadParameter("must not be empty")
+    return value
+
+
+role_option = click.option(
+    "--role",
+    required=True,
+    callback=_non_empty_role_callback,
+    help="Role to assign: 'contributor', 'viewer', 'no-access', or the name of a custom role",
+)
+
+
 def _render_roles_list(environment: str, json: bool, exclude_default: bool = False) -> None:
     roles = Environment.from_name(environment).roles.list(exclude_default=exclude_default)
     if json:
@@ -206,8 +220,8 @@ def _apply_role_remove(environment: str, principal: str, service_user: bool) -> 
 
 ROLES_HELP_TEXT = """Manage the Environment Roles of users and service users.
 
-An Environment Role is one of 'contributor' (read-write), 'viewer' (read-only), or
-'no-access', and dictates access to Environments. See
+An Environment Role is 'contributor' (read-write), 'viewer' (read-only), 'no-access',
+or a custom role defined in the Workspace, and dictates access to Environments. See
 https://modal.com/docs/guide/rbac for details on which principals can be assigned
 which roles.
 """
@@ -232,7 +246,7 @@ def roles_list(environment: str, json: bool = False, exclude_default: bool = Fal
 @roles_cli.command("update", help="Update a user's or service user's role in an Environment.", no_args_is_help=True)
 @click.argument("environment")
 @click.argument("principal")
-@click.option("--role", type=click.Choice(["contributor", "viewer", "no-access"]), required=True, help="Role to assign")
+@role_option
 @service_user_option
 def roles_update(environment: str, principal: str, role: str, service_user: bool = False):
     _apply_role_update(environment, principal, role, service_user)
@@ -259,12 +273,7 @@ def members_list(environment: str, json: bool = False):
 @members_cli.command("update", help="[Deprecated] Use `modal environment roles update`", no_args_is_help=True)
 @click.argument("environment")
 @click.argument("principal")
-@click.option(
-    "--role",
-    type=click.Choice(["contributor", "viewer", "no-access"]),
-    required=True,
-    help="Role to assign to the principal",
-)
+@role_option
 @service_user_option
 def members_update(environment: str, principal: str, role: str, service_user: bool = False):
     deprecation_warning(

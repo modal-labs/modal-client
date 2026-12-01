@@ -990,6 +990,9 @@ class MockClientServicer(api_grpc.ModalClientBase):
         }
         # env_id -> {principal_id: role_proto}
         self.environment_members: dict[str, dict[str, api_pb2.EnvironmentRole.ValueType]] = {}
+        # env_id -> {principal_id: custom role name}
+        self.environment_member_custom_roles: dict[str, dict[str, str]] = {}
+        self.environment_role_definitions: set[str] = set()
         # Proxy auth (webhook) tokens, including the metadata returned by list operations
         self.webhook_tokens: dict[str, dict] = {}
         # token_id -> set of environment_ids the token is associated with
@@ -2393,9 +2396,12 @@ class MockClientServicer(api_grpc.ModalClientBase):
         request: api_pb2.EnvironmentGetRolesRequest = await stream.recv_message()
         env_id = request.environment_id
         members = self.environment_members.get(env_id, {})
+        custom_roles = self.environment_member_custom_roles.get(env_id, {})
         Principal = api_pb2.EnvironmentGetRolesResponse.Principal
 
-        def role_str(role):
+        def role_str(principal_id, role):
+            if role == api_pb2.ENVIRONMENT_ROLE_CUSTOM:
+                return custom_roles[principal_id]
             return {
                 api_pb2.ENVIRONMENT_ROLE_NO_ACCESS: "no-access",
                 api_pb2.ENVIRONMENT_ROLE_VIEWER: "viewer",
@@ -2410,14 +2416,16 @@ class MockClientServicer(api_grpc.ModalClientBase):
         principal_roles = []
         for user_id, user_name in self.workspace_users.items():
             role = members.get(user_id, default_role)
-            principal_roles.append(Principal(user_id=user_id, user_name=user_name, role=role, role_str=role_str(role)))
+            principal_roles.append(
+                Principal(user_id=user_id, user_name=user_name, role=role, role_str=role_str(user_id, role))
+            )
         for sv_id, sv in self.workspace_service_users.items():
             if sv is None:
                 continue
 
             role = members.get(sv_id, default_role)
             principal_roles.append(
-                Principal(service_user_id=sv_id, service_user_name=sv.name, role=role, role_str=role_str(role))
+                Principal(service_user_id=sv_id, service_user_name=sv.name, role=role, role_str=role_str(sv_id, role))
             )
         await stream.send_message(api_pb2.EnvironmentGetRolesResponse(name="", principal_roles=principal_roles))
 
@@ -2434,6 +2442,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
         assert env_name
 
         members = self.environment_members.setdefault(env_id, {})
+        custom_roles = self.environment_member_custom_roles.setdefault(env_id, {})
         principal_id: str | None = None
 
         service_user: api_pb2.ServiceUser | None = None
@@ -2464,8 +2473,14 @@ class MockClientServicer(api_grpc.ModalClientBase):
                 "contributor": api_pb2.ENVIRONMENT_ROLE_CONTRIBUTOR,
             }.get(request.role_str)
 
+            if role is None and request.role_str in self.environment_role_definitions:
+                role = api_pb2.ENVIRONMENT_ROLE_CUSTOM
+
             if role is None:
                 raise GRPCError(Status.INVALID_ARGUMENT, f"Unknown role: {request.role_str!r}")
+
+        if role == api_pb2.ENVIRONMENT_ROLE_CUSTOM:
+            custom_roles[principal_id] = request.role_str
 
         if role == api_pb2.ENVIRONMENT_ROLE_UNSPECIFIED:
             members.pop(principal_id, None)

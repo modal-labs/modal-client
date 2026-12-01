@@ -170,9 +170,9 @@ class _EnvironmentRolesManager:
     ) -> None:
         """Update the Environment Role of users and service users.
 
-        Each role is one of 'contributor', 'viewer', or 'no-access'. Service users can be
-        assigned a role on any Environment, while workspace members can only be assigned a
-        role on restricted Environments.
+        Each role is 'contributor', 'viewer', 'no-access', or the name of a custom role defined
+        in the Workspace. Service users can be assigned a role on any Environment, while workspace
+        members can only be assigned a role on restricted Environments.
 
         **Examples:**
 
@@ -180,7 +180,7 @@ class _EnvironmentRolesManager:
         env = modal.Environment.from_name("my-restricted-env")
         env.roles.update(
             users={"alice": "contributor", "bob": "viewer"},
-            service_users={"alice-bot": "contributor"},
+            service_users={"alice-bot": "contributor", "ops-bot": "function-caller"},
         )
         ```
         """

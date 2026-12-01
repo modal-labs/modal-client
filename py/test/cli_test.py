@@ -5384,6 +5384,28 @@ def test_environment_roles_update_cli(servicer, set_env_client):
     assert roles["service_users"]["ops-bot"] == "viewer"
 
 
+def test_environment_roles_update_cli_custom_role(servicer, set_env_client):
+    servicer.environment_role_definitions.add("function-caller")
+    run_cli_command(
+        ["environment", "roles", "update", "main", "ops-bot", "--role", "function-caller", "--service-user"]
+    )
+    roles = json.loads(run_cli_command(["environment", "roles", "list", "main", "--json"]).stdout)
+    assert roles["service_users"]["ops-bot"] == "function-caller"
+
+    run_cli_command(
+        ["environment", "roles", "update", "main", "ops-bot", "--role", "unknown-role", "--service-user"],
+        expected_exit_code=1,
+        expected_error="Unknown role: 'unknown-role'",
+    )
+    run_cli_command(
+        ["environment", "roles", "update", "main", "ops-bot", "--role", "", "--service-user"],
+        expected_exit_code=2,
+        expected_stderr="Invalid value for '--role': must not be empty",
+    )
+    roles = json.loads(run_cli_command(["environment", "roles", "list", "main", "--json"]).stdout)
+    assert roles["service_users"]["ops-bot"] == "function-caller"
+
+
 def test_environment_members_cli_deprecated(servicer, set_env_client):
     # `members` is a deprecated alias for `roles`: it warns but still behaves identically.
     with pytest.warns(DeprecationError, match="deprecated"):
