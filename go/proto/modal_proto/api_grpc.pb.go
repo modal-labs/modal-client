@@ -172,6 +172,7 @@ const (
 	ModalClient_MountBatchedCheckExistence_FullMethodName             = "/modal.client.ModalClient/MountBatchedCheckExistence"
 	ModalClient_MountGetOrCreate_FullMethodName                       = "/modal.client.ModalClient/MountGetOrCreate"
 	ModalClient_MountPutFile_FullMethodName                           = "/modal.client.ModalClient/MountPutFile"
+	ModalClient_OIDCTokenExchange_FullMethodName                      = "/modal.client.ModalClient/OIDCTokenExchange"
 	ModalClient_ObjectSuggest_FullMethodName                          = "/modal.client.ModalClient/ObjectSuggest"
 	ModalClient_PersistentSandboxCreate_FullMethodName                = "/modal.client.ModalClient/PersistentSandboxCreate"
 	ModalClient_PersistentSandboxCreateConnectToken_FullMethodName    = "/modal.client.ModalClient/PersistentSandboxCreateConnectToken"
@@ -495,6 +496,8 @@ type ModalClientClient interface {
 	MountBatchedCheckExistence(ctx context.Context, in *MountBatchedCheckExistenceRequest, opts ...grpc.CallOption) (*MountBatchedCheckExistenceResponse, error)
 	MountGetOrCreate(ctx context.Context, in *MountGetOrCreateRequest, opts ...grpc.CallOption) (*MountGetOrCreateResponse, error)
 	MountPutFile(ctx context.Context, in *MountPutFileRequest, opts ...grpc.CallOption) (*MountPutFileResponse, error)
+	// OIDC workload identity
+	OIDCTokenExchange(ctx context.Context, in *OIDCTokenExchangeRequest, opts ...grpc.CallOption) (*OIDCTokenExchangeResponse, error)
 	// Object name suggestions
 	ObjectSuggest(ctx context.Context, in *ObjectSuggestRequest, opts ...grpc.CallOption) (*ObjectSuggestResponse, error)
 	// Persistent sandboxes
@@ -2182,6 +2185,16 @@ func (c *modalClientClient) MountPutFile(ctx context.Context, in *MountPutFileRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MountPutFileResponse)
 	err := c.cc.Invoke(ctx, ModalClient_MountPutFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) OIDCTokenExchange(ctx context.Context, in *OIDCTokenExchangeRequest, opts ...grpc.CallOption) (*OIDCTokenExchangeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OIDCTokenExchangeResponse)
+	err := c.cc.Invoke(ctx, ModalClient_OIDCTokenExchange_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3904,6 +3917,8 @@ type ModalClientServer interface {
 	MountBatchedCheckExistence(context.Context, *MountBatchedCheckExistenceRequest) (*MountBatchedCheckExistenceResponse, error)
 	MountGetOrCreate(context.Context, *MountGetOrCreateRequest) (*MountGetOrCreateResponse, error)
 	MountPutFile(context.Context, *MountPutFileRequest) (*MountPutFileResponse, error)
+	// OIDC workload identity
+	OIDCTokenExchange(context.Context, *OIDCTokenExchangeRequest) (*OIDCTokenExchangeResponse, error)
 	// Object name suggestions
 	ObjectSuggest(context.Context, *ObjectSuggestRequest) (*ObjectSuggestResponse, error)
 	// Persistent sandboxes
@@ -4520,6 +4535,9 @@ func (UnimplementedModalClientServer) MountGetOrCreate(context.Context, *MountGe
 }
 func (UnimplementedModalClientServer) MountPutFile(context.Context, *MountPutFileRequest) (*MountPutFileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method MountPutFile not implemented")
+}
+func (UnimplementedModalClientServer) OIDCTokenExchange(context.Context, *OIDCTokenExchangeRequest) (*OIDCTokenExchangeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OIDCTokenExchange not implemented")
 }
 func (UnimplementedModalClientServer) ObjectSuggest(context.Context, *ObjectSuggestRequest) (*ObjectSuggestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ObjectSuggest not implemented")
@@ -7574,6 +7592,24 @@ func _ModalClient_MountPutFile_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).MountPutFile(ctx, req.(*MountPutFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_OIDCTokenExchange_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OIDCTokenExchangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).OIDCTokenExchange(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_OIDCTokenExchange_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).OIDCTokenExchange(ctx, req.(*OIDCTokenExchangeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10809,6 +10845,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "MountPutFile",
 			Handler:    _ModalClient_MountPutFile_Handler,
+		},
+		{
+			MethodName: "OIDCTokenExchange",
+			Handler:    _ModalClient_OIDCTokenExchange_Handler,
 		},
 		{
 			MethodName: "ObjectSuggest",

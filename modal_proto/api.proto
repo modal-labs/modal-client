@@ -3812,6 +3812,19 @@ message NotebookOutput {
   }
 }
 
+message OIDCTokenExchangeRequest {
+  // OIDC trust the workload identity token is verified against.
+  string oidc_trust_id = 1;
+  // JWT issued to the workload by the trust's OIDC issuer.
+  string identity_token = 2;
+}
+
+message OIDCTokenExchangeResponse {
+  // Modal access token that acts as the trust's service user.
+  string access_token = 1;
+  uint32 expires_in_seconds = 2;
+}
+
 message Object {
   string object_id = 1;
   oneof handle_metadata_oneof {
@@ -6397,6 +6410,9 @@ service ModalClient {
   rpc MountBatchedCheckExistence(MountBatchedCheckExistenceRequest) returns (MountBatchedCheckExistenceResponse);
   rpc MountGetOrCreate(MountGetOrCreateRequest) returns (MountGetOrCreateResponse);
   rpc MountPutFile(MountPutFileRequest) returns (MountPutFileResponse);
+
+  // OIDC workload identity
+  rpc OIDCTokenExchange(OIDCTokenExchangeRequest) returns (OIDCTokenExchangeResponse);
 
   // Object name suggestions
   rpc ObjectSuggest(ObjectSuggestRequest) returns (ObjectSuggestResponse);
