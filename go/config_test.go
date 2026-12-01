@@ -66,6 +66,29 @@ func TestGetProfile_MaxThrottleWaitInvalidValue(t *testing.T) {
 	g.Expect(profile.MaxThrottleWait).To(gomega.BeNil())
 }
 
+func TestGetProfile_AccessToken(t *testing.T) {
+	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_TOKEN_ID", "")
+	t.Setenv("MODAL_TOKEN_SECRET", "")
+	t.Setenv("MODAL_ACCESS_TOKEN", "federated-token")
+
+	profile := getProfile("", config{})
+	g.Expect(profile.AccessToken).To(gomega.Equal("federated-token"))
+	g.Expect(validateProfileCredentials(profile, false)).To(gomega.Succeed())
+}
+
+func TestGetProfile_AccessTokenFromConfigFile(t *testing.T) {
+	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_ACCESS_TOKEN", "")
+	t.Setenv("MODAL_TOKEN_ID", "")
+	t.Setenv("MODAL_TOKEN_SECRET", "")
+
+	profile := getProfile("oidc", config{
+		"oidc": {AccessToken: "federated-token"},
+	})
+	g.Expect(profile.AccessToken).To(gomega.Equal("federated-token"))
+}
+
 func TestGetProfile_OAuthCredentials(t *testing.T) {
 	g := gomega.NewWithT(t)
 	t.Setenv("MODAL_TOKEN_ID", "")

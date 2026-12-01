@@ -94,6 +94,7 @@ type OAuthCredentialsParams struct {
 type ClientParams struct {
 	TokenID     string
 	TokenSecret string
+	AccessToken string
 	// OAuthCredentials overrides profile credentials when non-nil. It must contain
 	// a refresh token, client ID, and JWT key.
 	OAuthCredentials *OAuthCredentialsParams
@@ -141,6 +142,10 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 
 	hasTokenParams := params.TokenID != "" || params.TokenSecret != ""
 	hasOAuthParams := params.OAuthCredentials != nil
+	hasAccessTokenParams := params.AccessToken != ""
+	if err := checkSingleCredentialType(hasTokenParams, hasAccessTokenParams, hasOAuthParams); err != nil {
+		return nil, err
+	}
 	if hasTokenParams {
 		if params.TokenID != "" {
 			profile.TokenID = params.TokenID
@@ -148,15 +153,24 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 		if params.TokenSecret != "" {
 			profile.TokenSecret = params.TokenSecret
 		}
+		profile.AccessToken = ""
 		profile.OAuthRefreshToken = ""
 		profile.OAuthClientID = ""
 		profile.OAuthJWTKey = ""
 	} else if hasOAuthParams {
 		profile.TokenID = ""
 		profile.TokenSecret = ""
+		profile.AccessToken = ""
 		profile.OAuthRefreshToken = params.OAuthCredentials.RefreshToken
 		profile.OAuthClientID = params.OAuthCredentials.ClientID
 		profile.OAuthJWTKey = params.OAuthCredentials.JWTKey
+	} else if hasAccessTokenParams {
+		profile.TokenID = ""
+		profile.TokenSecret = ""
+		profile.OAuthRefreshToken = ""
+		profile.OAuthClientID = ""
+		profile.OAuthJWTKey = ""
+		profile.AccessToken = params.AccessToken
 	}
 	if err := validateProfileCredentials(profile, hasOAuthParams); err != nil {
 		return nil, err
@@ -237,11 +251,31 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 	return c, nil
 }
 
+// checkSingleCredentialType returns an error naming the credential types that are configured
+// when more than one is.
+func checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOAuthCredentials bool) error {
+	var configured []string
+	if hasTokenCredentials {
+		configured = append(configured, "Modal token")
+	}
+	if hasAccessToken {
+		configured = append(configured, "access token")
+	}
+	if hasOAuthCredentials {
+		configured = append(configured, "OAuth")
+	}
+	if len(configured) > 1 {
+		return InvalidError{Exception: "Multiple credential types can't be combined: " + strings.Join(configured, ", ")}
+	}
+	return nil
+}
+
 func validateProfileCredentials(profile Profile, hasExplicitOAuthCredentials bool) error {
 	hasTokenCredentials := profile.TokenID != "" || profile.TokenSecret != ""
 	hasOAuthCredentials := hasExplicitOAuthCredentials || profile.OAuthRefreshToken != "" || profile.OAuthClientID != "" || profile.OAuthJWTKey != ""
-	if hasTokenCredentials && hasOAuthCredentials {
-		return InvalidError{Exception: "Modal token credentials and OAuth credentials cannot both be configured"}
+	hasAccessToken := profile.AccessToken != ""
+	if err := checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOAuthCredentials); err != nil {
+		return err
 	}
 	if hasOAuthCredentials && (profile.OAuthRefreshToken == "" || profile.OAuthClientID == "" || profile.OAuthJWTKey == "") {
 		return InvalidError{Exception: "OAuth refresh token, client ID, and JWT key must be configured"}
@@ -500,7 +534,9 @@ func injectRequiredHeaders(ctx context.Context, c *Client, host string) (context
 		"x-modal-libmodal-version", "modal-go/" + c.sdkVersion,
 		"x-modal-host", host,
 	}
-	if c.profile.OAuthRefreshToken != "" {
+	if c.profile.AccessToken != "" {
+		headerPairs = append(headerPairs, "x-modal-access-token", c.profile.AccessToken)
+	} else if c.profile.OAuthRefreshToken != "" {
 		headerPairs = append(headerPairs,
 			"x-modal-refresh-token", c.profile.OAuthRefreshToken,
 			"x-modal-oauth-client-id", c.profile.OAuthClientID,

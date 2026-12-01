@@ -22,6 +22,7 @@ type Profile struct {
 	ServerURL           string
 	TokenID             string
 	TokenSecret         string
+	AccessToken         string
 	OAuthRefreshToken   string
 	OAuthClientID       string
 	OAuthJWTKey         string
@@ -84,6 +85,7 @@ type rawProfile struct {
 	ServerURL           string `toml:"server_url"`
 	TokenID             string `toml:"token_id"`
 	TokenSecret         string `toml:"token_secret"`
+	AccessToken         string `toml:"access_token"`
 	OAuthRefreshToken   string `toml:"oauth_refresh_token"`
 	OAuthClientID       string `toml:"oauth_client_id"`
 	OAuthJWTKey         string `toml:"oauth_jwt_key"`
@@ -153,6 +155,7 @@ func getProfile(name string, cfg config) Profile {
 	serverURL := firstNonEmpty(os.Getenv("MODAL_SERVER_URL"), raw.ServerURL, "https://api.modal.com:443,https://api.modal2.com:443")
 	tokenID := firstNonEmpty(os.Getenv("MODAL_TOKEN_ID"), raw.TokenID)
 	tokenSecret := firstNonEmpty(os.Getenv("MODAL_TOKEN_SECRET"), raw.TokenSecret)
+	accessToken := firstNonEmpty(os.Getenv("MODAL_ACCESS_TOKEN"), raw.AccessToken)
 	oauthRefreshToken := firstNonEmpty(os.Getenv("MODAL_OAUTH_REFRESH_TOKEN"), raw.OAuthRefreshToken)
 	oauthClientID := firstNonEmpty(os.Getenv("MODAL_OAUTH_CLIENT_ID"), raw.OAuthClientID)
 	oauthJWTKey := firstNonEmpty(os.Getenv("MODAL_OAUTH_JWT_KEY"), raw.OAuthJWTKey)
@@ -187,6 +190,7 @@ func getProfile(name string, cfg config) Profile {
 		ServerURL:           serverURL,
 		TokenID:             tokenID,
 		TokenSecret:         tokenSecret,
+		AccessToken:         accessToken,
 		OAuthRefreshToken:   oauthRefreshToken,
 		OAuthClientID:       oauthClientID,
 		OAuthJWTKey:         oauthJWTKey,

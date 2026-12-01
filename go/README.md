@@ -40,6 +40,11 @@ export MODAL_TOKEN_ID=ak-NOTAREALTOKENSTRINGXYZ
 export MODAL_TOKEN_SECRET=as-FAKESECRETSTRINGABCDEF
 ```
 
+A short-lived access token, obtained by exchanging an OIDC identity token with
+Modal, can instead set `MODAL_ACCESS_TOKEN`. The client never renews the token.
+Once it expires, exchange a new identity token and construct a new client. Pass
+`AccessToken` to `NewClientWithOptions` to provide one in code.
+
 OAuth integrations can instead set `MODAL_OAUTH_REFRESH_TOKEN`,
 `MODAL_OAUTH_CLIENT_ID`, and `MODAL_OAUTH_JWT_KEY` (an unencrypted RSA private
 key in PEM). See the

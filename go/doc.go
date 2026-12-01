@@ -21,7 +21,9 @@
 // At runtime the SDK resolves credentials in this order:
 //
 //  1. Environment variables
-//     MODAL_TOKEN_ID, MODAL_TOKEN_SECRET, MODAL_ENVIRONMENT (optional)
+//     MODAL_TOKEN_ID and MODAL_TOKEN_SECRET, MODAL_ACCESS_TOKEN, or the
+//     MODAL_OAUTH_* credentials. These cannot be combined. MODAL_ENVIRONMENT
+//     is optional.
 //  2. A profile explicitly requested via `MODAL_PROFILE`
 //  3. A profile marked `active = true` in `~/.modal.toml`
 //

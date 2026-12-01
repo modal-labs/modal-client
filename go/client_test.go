@@ -102,7 +102,22 @@ func TestValidateProfileCredentials(t *testing.T) {
 				OAuthClientID:     "oc-client-id",
 				OAuthJWTKey:       "private-key",
 			},
-			message: "cannot both be configured",
+			message: "can't be combined: Modal token, OAuth",
+		},
+		{
+			name: "access token",
+			profile: Profile{
+				AccessToken: "federated-token",
+			},
+		},
+		{
+			name: "access token mixed with token credentials",
+			profile: Profile{
+				TokenID:     "ak-token-id",
+				TokenSecret: "as-token-secret",
+				AccessToken: "federated-token",
+			},
+			message: "can't be combined: Modal token, access token",
 		},
 		{
 			name: "explicit empty OAuth credentials with token profile",
@@ -111,7 +126,7 @@ func TestValidateProfileCredentials(t *testing.T) {
 				TokenSecret: "as-token-secret",
 			},
 			hasExplicitOAuthCredentials: true,
-			message:                     "cannot both be configured",
+			message:                     "can't be combined: Modal token, OAuth",
 		},
 		{
 			name:                        "explicit empty OAuth credentials",
@@ -132,6 +147,40 @@ func TestValidateProfileCredentials(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestExplicitAccessTokenReplacesProfileCredentials(t *testing.T) {
+	t.Setenv("MODAL_TOKEN_ID", "ak-from-env")
+	t.Setenv("MODAL_TOKEN_SECRET", "as-from-env")
+	t.Setenv("MODAL_OAUTH_REFRESH_TOKEN", "refresh-from-env")
+
+	g := gomega.NewWithT(t)
+	client, err := NewClientWithOptions(&ClientParams{
+		AccessToken:        "federated-token",
+		ControlPlaneClient: stubModalClient{},
+	})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	defer client.Close()
+
+	g.Expect(client.profile.AccessToken).To(gomega.Equal("federated-token"))
+	g.Expect(client.profile.TokenID).To(gomega.BeEmpty())
+	g.Expect(client.profile.TokenSecret).To(gomega.BeEmpty())
+	g.Expect(client.profile.OAuthRefreshToken).To(gomega.BeEmpty())
+}
+
+func TestExplicitCredentialsCannotBeCombined(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	_, err := NewClientWithOptions(&ClientParams{
+		TokenID:     "ak-token-id",
+		AccessToken: "federated-token",
+	})
+	g.Expect(err).Should(gomega.MatchError(gomega.ContainSubstring("can't be combined: Modal token, access token")))
+}
+
+type stubModalClient struct {
+	pb.ModalClientClient
 }
 
 func TestExplicitOAuthCredentialsDoNotBackfillFromProfile(t *testing.T) {
@@ -231,6 +280,31 @@ func TestHeaderInjectorUnaryInterceptor(t *testing.T) {
 	g.Expect(md.Get("x-modal-host")).To(gomega.Equal([]string{"api.modal.com"}))
 	g.Expect(md.Get("x-modal-token-id")).To(gomega.Equal([]string{"test-token-id"}))
 	g.Expect(md.Get("x-modal-libmodal-version")).To(gomega.Equal([]string{"modal-go/1.2.3"}))
+}
+
+func TestHeaderInjectorSendsAccessToken(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	c := &Client{
+		profile:    Profile{AccessToken: "federated-token"},
+		sdkVersion: "1.2.3",
+	}
+	interceptor := headerInjectorUnaryInterceptor(c, "api.modal.com")
+
+	var md metadata.MD
+	invoker := func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, opts ...grpc.CallOption) error {
+		md, _ = metadata.FromOutgoingContext(ctx)
+		return nil
+	}
+
+	err := interceptor(t.Context(), "/modal.client.ModalClient/AppGetOrCreate", nil, nil, nil, invoker)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	g.Expect(md.Get("x-modal-access-token")).To(gomega.Equal([]string{"federated-token"}))
+	g.Expect(md.Get("x-modal-token-id")).To(gomega.BeEmpty())
+	g.Expect(md.Get("x-modal-token-secret")).To(gomega.BeEmpty())
+	g.Expect(md.Get("x-modal-refresh-token")).To(gomega.BeEmpty())
 }
 
 // makeThrottleError builds a gRPC RESOURCE_EXHAUSTED error carrying an RPCRetryPolicy detail
