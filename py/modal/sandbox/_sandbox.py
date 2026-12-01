@@ -272,7 +272,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             inbound_cidr_allowlist:
                 List of CIDRs allowed to connect inbound to the sandbox (encrypted tunnels and connection tokens).
                 If None, all CIDRs are allowed.
-            _experimental_outbound_policy: Deprecated, and removed in modal 1.7.0: use `outbound_policy` with
+            _experimental_outbound_policy: Deprecated, and removed in modal 1.8.0: use `outbound_policy` with
                 `modal.OutboundRoute.https(..., header_replacements=...)` routes. Configuration for replacing
                 headers in outbound HTTPS requests from the Sandbox. See `modal.experimental.OutboundPolicy`.
             volumes: Mount points for Modal Volumes and CloudBucketMounts.
@@ -749,7 +749,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         """Replace the outbound policy of a running Sandbox.
 
         Deprecated: use `Sandbox.set_outbound_policy` instead. This method will be
-        removed in modal 1.7.0.
+        removed in modal 1.8.0.
 
         The new policy replaces all existing policy configuration on the
         Sandbox; build a policy including any existing rules you want to keep.
@@ -766,7 +766,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         self._ensure_attached()
         deprecation_warning(
             (2026, 11, 16),
-            "`Sandbox._experimental_update_outbound_policy` is deprecated and will be removed in modal 1.7.0. "
+            "`Sandbox._experimental_update_outbound_policy` is deprecated and will be removed in modal 1.8.0. "
             "Use `Sandbox.set_outbound_policy` instead.",
         )
         check_experimental_outbound_policy_type(

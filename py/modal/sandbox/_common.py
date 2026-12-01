@@ -150,7 +150,7 @@ def _warn_deprecated_network_params(a: "SandboxCreateArgs") -> None:
     if a.experimental_outbound_policy is not None:
         deprecation_warning(
             (2026, 11, 16),
-            "`_experimental_outbound_policy` is deprecated and will be removed in modal 1.7.0. "
+            "`_experimental_outbound_policy` is deprecated and will be removed in modal 1.8.0. "
             "Use `outbound_policy` instead, with `modal.OutboundRoute.https(..., header_replacements=...)` routes.",
         )
 

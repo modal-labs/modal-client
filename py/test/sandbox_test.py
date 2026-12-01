@@ -1552,7 +1552,7 @@ def test_experimental_sandbox_get_set_tags(client, servicer):
         ({"outbound_domain_allowlist": ["example.com"]}, "`outbound_domain_allowlist` is deprecated .* future release"),
         (
             {"_experimental_outbound_policy": modal.experimental.OutboundPolicy()},
-            "`_experimental_outbound_policy` is deprecated .* modal 1.7.0",
+            "`_experimental_outbound_policy` is deprecated .* modal 1.8.0",
         ),
     ],
 )
@@ -5342,7 +5342,7 @@ def test_sandbox_update_outbound_policy(app, servicer, client):
 
     with (
         servicer.task_command_router.intercept() as tcr_ctx,
-        pytest.warns(DeprecationError, match="`Sandbox._experimental_update_outbound_policy` .* modal 1.7.0"),
+        pytest.warns(DeprecationError, match="`Sandbox._experimental_update_outbound_policy` .* modal 1.8.0"),
     ):
         sb._experimental_update_outbound_policy(policy)
 

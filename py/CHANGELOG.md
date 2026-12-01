@@ -2,6 +2,38 @@
 
 ## Latest
 
+### 1.7.0 (2026-12-01)
+
+Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/py/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/py/latest/OutboundRoute) objects:
+- Pass an Outbound Policy to [`Sandbox.create()`](/docs/sdk/py/latest/Sandbox#create) (or update it on a running Sandbox with [`Sandbox.set_outbound_policy()`](/docs/sdk/py/latest/Sandbox#set_outbound_policy)) to precisely specify an allowlist of CIDRs or domains that requests from inside the Sandbox can reach.
+- The Outbound Policy also supports [Secret Injection](/docs/guide/sandbox-secret-injection) via header replacement in outbound HTTPS requests. This allows you to withhold sensitive API credentials from untrusted processes in the Sandbox.
+- These new APIs replace the existing `outbound_cidr_allowlist=` and `outbound_domain_allowlist=` parameters in `Sandbox.create()`, along with the `_experimental_outbound_policy=` parameter and the `modal.experimental.OutboundPolicy` object, all of which are now deprecated.
+
+We're adding more control over the use of [pickle](https://docs.python.org/3/library/pickle.html) for serialization of Function, [Dict](/docs/sdk/py/latest/Dict), and [Queue](/docs/sdk/py/latest/Queue) payloads:
+- In a Function decorator ([`@app.function()`](/docs/sdk/py/latest/App#function) or [`@app.cls()`](/docs/sdk/py/latest/App#cls)), set `allow_pickle=False` to restrict the serialization format for the Function's inputs and outputs. With this configuration setting, payloads will be serialized with [CBOR](https://cbor.io/) and must conform to a more limited set of basic types.
+- In your local config, set `allow_pickle: false` (or `MODAL_ALLOW_PICKLE=0`) to disable pickle deserialization. With this config set, Function payloads will be serialized with CBOR (independent of the Function's configuration). Exceptions raised by remote Function calls will be represented by a [`modal.exception.FunctionCallError`](/docs/sdk/py/latest/exception#functioncallerror) describing the remote exception as static data. Reads of Dict or Queue data will be rejected (writes are still allowed).
+- These new controls replace the existing `payload_format` local config field and `_experimental_restrict_output` Function configuration, which are now deprecated.
+
+This release includes several other new features and enhancements:
+- Audit logs can now be programmatically fetched using methods in the [`Workspace.audit_logs`](/docs/sdk/py/latest/Workspace#audit_logs) namespace or the [`modal workspace audit-logs`](/docs/cli/latest/workspace#modal-workspace-audit-logs) CLI command. See the [audit logs guide](/docs/guide/audit-logs) for details.
+- The new [`Workspace.service_users.rotate()`](/docs/sdk/py/latest/Workspace#service_usersrotate) method and [`modal workspace service-users rotate`](/docs/cli/latest/workspace#modal-workspace-service-users-rotate) CLI can be used to update the authentication token without replacing the entire [Service User](/docs/guide/service-users) identity. When rotating a Service User token, an optional grace period can be set before the previous token is revoked to avoid downtime.
+- The [`Workspace.member_tokens.delete()`](/docs/sdk/py/latest/Workspace#member_tokensdelete) method and [`modal workspace member-tokens delete`](/docs/cli/latest/workspace#modal-workspace-member-tokens-delete) CLI now accept multiple token IDs for easy batch deletion.
+- Modal compute can now target ARM processors by specifying the desired [platform](/docs/guide/images#choose-the-image-platform) when building an Image. Pass `platform="linux/arm64"` in [`modal.Image`](/docs/sdk/py/latest/Image) constructors like [`Image.debian_slim()`](/docs/sdk/py/latest/Image#debian_slim) or [`Image.from_registry()`](/docs/sdk/py/latest/Image#from_registry), or `--platform=linux/arm64` in CLI commands like [`modal image build`](/docs/cli/latest/image#modal-image-build). Images still default to the `linux/amd64` platform when not specified.
+- The new [`Image.objects.delete()`](/docs/sdk/py/latest/Image#objectsdelete) method deletes an Image object, which may represent a recipe layer or a Sandbox [filesystem](/docs/guide/sandbox-snapshots) or directory snapshot.
+- The `gpu=` parameter of [`Sandbox.create()`](/docs/sdk/py/latest/Sandbox#create) now accepts a list of GPU types in order of preference, e.g. `gpu=["h100", "a100-80gb"]`, allowing Sandbox creation to [fall back](/docs/guide/gpu#gpu-fallbacks) instead of queueing when preferred capacity is unavailable.
+- The [`Sandbox.wait_until_ready()`](/docs/sdk/py/latest/Sandbox#wait_until_ready) method now works without a readiness probe, returning when the Sandbox has started.
+- [`Function`](/docs/sdk/py/latest/Function#name) and [`Server`](/docs/sdk/py/latest/Server#name) objects now have a read-only `name` property.
+- Image builds now use less memory when adding large local files.
+
+Finally, this release includes a small number of breaking changes:
+- The Modal SDK now requires Python 3.11 or later, and Function Images using Python 3.10 are no longer supported. Incompatible versions of Python can still be used in Sandboxes or Servers deployed directly from the command line ([`modal server deploy`](/docs/cli/latest/server#modal-server-deploy)). Additionally, the minimum supported protobuf runtime version is now 4.21.3.
+- Legacy [Image Builder Versions](/docs/guide/images#image-builder-updates) (2024.10 or earlier) are no longer supported, so you must set a compatible Image Builder Version at the [Workspace](/settings/image-builder-version) or [Environment](/settings/workspace-management/environments/all) level to build Images. Images that were already built with a legacy version can still be used via [`Image.from_id()`](/docs/sdk/py/latest/Image#from_id) or [`Image.from_name()`](/docs/sdk/py/latest/Image#from_name). See the [migration guides](/docs/guide/migrate-image-builder) for details on updating.
+- The [`Sandbox.from_id()`](/docs/sdk/py/latest/Sandbox#from_id) method now returns a handle without validating the ID or inspecting the Sandbox's status. Errors for unknown IDs surface on the first operation, and the `returncode` attribute is `None` until the first [`poll()`](/docs/sdk/py/latest/Sandbox#poll) or [`wait()`](/docs/sdk/py/latest/Sandbox#wait), even if the Sandbox has terminated. Async invocation via `Sandbox.from_id.aio()` is deprecated; call `Sandbox.from_id()` directly, including in async code.
+- The `sub` claim of a Sandbox's [OIDC identity token](/docs/guide/oidc-integration) (`MODAL_IDENTITY_TOKEN`, and the token a [`CloudBucketMount`](/docs/sdk/py/latest/CloudBucketMount) uses to assume a role) now identifies the Sandbox by name instead of by ID, so a trust policy can be written before the Sandbox exists.
+- Network File Systems have been retired. We've removed `modal.NetworkFileSystem`, the `network_file_systems=` parameter of `App.function()`, `App.cls()`, `Image.run_function()`, and `Sandbox.create()`, and the `modal nfs` CLI. See the [migration guide](/docs/guide/migrate-network-file-systems) for information on moving to [Volumes](/docs/guide/volumes).
+
+## 1.6
+
 ### 1.6.4 (2026-11-11)
 
 This release introduces new CLI commands for working with external images, including support for no-code deployment:

@@ -766,7 +766,7 @@ class _App:
     @property
     @with_deprecation_warning(
         (2026, 8, 26),
-        "`App.registered_functions` is deprecated and will be removed in `modal` version 1.7.0",
+        "`App.registered_functions` is deprecated and will be removed in `modal` version 1.8.0",
     )
     def registered_functions(self) -> dict[str, _Function]:
         """mdmd:hidden
@@ -782,7 +782,7 @@ class _App:
     @property
     @with_deprecation_warning(
         (2026, 8, 26),
-        "`App.registered_classes` is deprecated and will be removed in `modal` version 1.7.0",
+        "`App.registered_classes` is deprecated and will be removed in `modal` version 1.8.0",
     )
     def registered_classes(self) -> dict[str, _Cls]:
         """mdmd:hidden
@@ -798,7 +798,7 @@ class _App:
     @property
     @with_deprecation_warning(
         (2026, 8, 26),
-        "`App.registered_entrypoints` is deprecated and will be removed in `modal` version 1.7.0",
+        "`App.registered_entrypoints` is deprecated and will be removed in `modal` version 1.8.0",
     )
     def registered_entrypoints(self) -> dict[str, _LocalEntrypoint]:
         """mdmd:hidden
@@ -813,7 +813,7 @@ class _App:
     @property
     @with_deprecation_warning(
         (2026, 8, 26),
-        "`App.registered_web_endpoints` is deprecated and will be removed in `modal` version 1.7.0",
+        "`App.registered_web_endpoints` is deprecated and will be removed in `modal` version 1.8.0",
     )
     def registered_web_endpoints(self) -> list[str]:
         """mdmd:hidden

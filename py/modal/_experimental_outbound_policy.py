@@ -32,7 +32,7 @@ class _OutboundPolicy:
     """Immutable configuration for replacing headers in outbound HTTPS requests
     from a Sandbox.
 
-    Deprecated, and removed in modal 1.7.0: use `modal.OutboundPolicy` with
+    Deprecated, and removed in modal 1.8.0: use `modal.OutboundPolicy` with
     `modal.OutboundRoute.https(..., header_replacements=...)` routes instead.
 
     Header values support templating with keys in a replacement's secret: a

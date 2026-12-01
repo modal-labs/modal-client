@@ -2,6 +2,23 @@
 
 ## Latest
 
+### 0.12.0 (2026-12-01)
+
+- Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/js/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/js/latest/OutboundRoute) objects:
+  - Pass an Outbound Policy to [`client.sandboxes.create()`](/docs/sdk/js/latest/Sandbox#create) with the `outboundPolicy` option (or update it on a running Sandbox with [`Sandbox.setOutboundPolicy()`](/docs/sdk/js/latest/Sandbox#setoutboundpolicy)) to precisely specify an allowlist of CIDRs or domains that requests from inside the Sandbox can reach.
+  - The Outbound Policy also supports [Secret Injection](/docs/guide/sandbox-secret-injection) via header replacement in outbound HTTPS requests. This allows you to withhold sensitive API credentials from untrusted processes in the Sandbox.
+  - These new APIs replace the existing `outboundCidrAllowlist` and `outboundDomainAllowlist` options of `client.sandboxes.create()` and the [`Sandbox.updateNetworkPolicy()`](/docs/sdk/js/latest/Sandbox#updatenetworkpolicy) method, along with the `experimentalOutboundPolicy` option, the [`ExperimentalOutboundPolicy`](/docs/sdk/js/latest/ExperimentalOutboundPolicy) object, and the `Sandbox.experimentalUpdateOutboundPolicy()` method, all of which are now deprecated.
+- Modal compute can now target ARM processors by passing `platform: "linux/arm64"` to [`client.images.fromRegistry()`](/docs/sdk/js/latest/Image#fromregistry). Images still default to the `linux/amd64` [platform](/docs/guide/images#choose-the-image-platform) when not specified.
+- The [`client.images.fromRegistry()`](/docs/sdk/js/latest/Image#fromregistry) method can now pull from AWS ECR or GCP Artifact Registry, selecting the registry authentication type based on the keys of the provided [`Secret`](/docs/sdk/js/latest/Secret), matching the behavior of the Python SDK.
+- The `gpu` option of [`client.sandboxes.create()`](/docs/sdk/js/latest/Sandbox#create) now accepts a list of GPU types in order of preference, e.g. `gpu: ["H100", "A100-80GB"]`, allowing Sandbox creation to [fall back](/docs/guide/gpu#gpu-fallbacks) instead of queueing when preferred capacity is unavailable.
+
+This release also includes a small number of breaking changes:
+
+- Legacy [Image Builder Versions](/docs/guide/images#image-builder-updates) (2024.10 or earlier) are no longer supported, so you must set a compatible Image Builder Version at the [Workspace](/settings/image-builder-version) or [Environment](/settings/workspace-management/environments/all) level to build Images. Images that were already built with a legacy version can still be used via [`client.images.fromId()`](/docs/sdk/js/latest/Image#fromid) or [`client.images.fromName()`](/docs/sdk/js/latest/Image#fromname). See the [migration guides](/docs/guide/migrate-image-builder) for details on updating.
+- The `sub` claim of a Sandbox's [OIDC identity token](/docs/guide/oidc-integration) (`MODAL_IDENTITY_TOKEN`, and the token a [`CloudBucketMount`](/docs/sdk/js/latest/CloudBucketMount) uses to assume a role) now identifies the Sandbox by name instead of by ID, so a trust policy can be written before the Sandbox exists.
+
+## 0.11
+
 ### 0.11.2 (2026-11-16)
 
 - The new [`App.stats()`](/docs/sdk/js/latest/App#stats) method reports high-level Function, Server, and Sandbox stats for an App.

@@ -388,7 +388,7 @@ export type SandboxCreateParams = {
    * Secrets referenced by the policy are resolved outside the Sandbox and are never
    * visible to the workload. See {@link ExperimentalOutboundPolicy}.
    * @deprecated Use `outboundPolicy` with `OutboundRoute.https({ domains: [...], headerReplacements: [...] })`
-   * routes instead. Will be removed in version 0.12.0. */
+   * routes instead. Will be removed in version 0.13.0. */
   experimentalOutboundPolicy?: ExperimentalOutboundPolicy;
 
   /** Ordered routing rules for the Sandbox's outbound traffic. See {@link OutboundPolicy}.
@@ -595,7 +595,7 @@ export function warnDeprecatedNetworkParams(
     warnDeprecated(
       logger,
       "experimentalOutboundPolicy",
-      "experimentalOutboundPolicy is deprecated and will be removed in version 0.12.0; use outboundPolicy with OutboundRoute.https({ domains: [...], headerReplacements: [...] }) routes instead.",
+      "experimentalOutboundPolicy is deprecated and will be removed in version 0.13.0; use outboundPolicy with OutboundRoute.https({ domains: [...], headerReplacements: [...] }) routes instead.",
     );
   }
   /* eslint-enable @typescript-eslint/no-deprecated */
@@ -1947,7 +1947,7 @@ export class Sandbox {
    * Replace the outbound policy of a running Sandbox.
    *
    * @deprecated Use {@link Sandbox#setOutboundPolicy Sandbox.setOutboundPolicy()} instead. Will be removed in
-   * version 0.12.0.
+   * version 0.13.0.
    *
    * The new policy replaces all existing policy configuration on the
    * Sandbox; build a policy including any existing rules you want to keep.
@@ -1965,7 +1965,7 @@ export class Sandbox {
     warnDeprecated(
       this.#client.logger,
       "experimentalUpdateOutboundPolicy",
-      "Sandbox.experimentalUpdateOutboundPolicy() is deprecated and will be removed in version 0.12.0; use Sandbox.setOutboundPolicy() instead.",
+      "Sandbox.experimentalUpdateOutboundPolicy() is deprecated and will be removed in version 0.13.0; use Sandbox.setOutboundPolicy() instead.",
     );
     outboundPolicy._validate();
     await this.#impl.updateOutboundPolicy(outboundPolicy);

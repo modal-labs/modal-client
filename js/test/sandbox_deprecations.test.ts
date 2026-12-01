@@ -47,7 +47,7 @@ describe("Sandbox create parameters that outboundPolicy replaces", () => {
     ],
     [
       { experimentalOutboundPolicy: new ExperimentalOutboundPolicy() },
-      "experimentalOutboundPolicy is deprecated and will be removed in version 0.12.0",
+      "experimentalOutboundPolicy is deprecated and will be removed in version 0.13.0",
     ],
   ])("%o logs a deprecation warning once", async (params, warning) => {
     const { client, logger } = makeClient();

@@ -247,7 +247,7 @@ type SandboxCreateParams struct {
 	ExperimentalPersistent     bool
 	// Configuration for replacing headers in outbound HTTPS requests from the Sandbox. Secrets referenced by the policy are resolved outside the Sandbox and are never visible to the workload.
 	//
-	// Deprecated: Use OutboundPolicy with OutboundRouteHTTPS routes that set HeaderReplacements instead. ExperimentalOutboundPolicy will be removed in version 0.12.0.
+	// Deprecated: Use OutboundPolicy with OutboundRouteHTTPS routes that set HeaderReplacements instead. ExperimentalOutboundPolicy will be removed in version 0.13.0.
 	ExperimentalOutboundPolicy *ExperimentalOutboundPolicy
 	OutboundPolicy             *OutboundPolicy // Route-based outbound network policy. Nil keeps all outbound traffic allowed. Cannot be used with BlockNetwork, OutboundCIDRAllowlist, OutboundDomainAllowlist or ExperimentalOutboundPolicy. Can be replaced later with Sandbox.SetOutboundPolicy.
 
@@ -361,7 +361,7 @@ func warnDeprecatedNetworkParams(ctx context.Context, logger *slog.Logger, param
 	}
 	if params.ExperimentalOutboundPolicy != nil {
 		warnDeprecated(ctx, logger, "ExperimentalOutboundPolicy",
-			"ExperimentalOutboundPolicy is deprecated and will be removed in version 0.12.0; use OutboundPolicy with OutboundRouteHTTPS routes that set HeaderReplacements instead")
+			"ExperimentalOutboundPolicy is deprecated and will be removed in version 0.13.0; use OutboundPolicy with OutboundRouteHTTPS routes that set HeaderReplacements instead")
 	}
 }
 
@@ -1668,7 +1668,7 @@ func (sb *Sandbox) SetOutboundPolicy(ctx context.Context, policy *OutboundPolicy
 // It also fails once the Sandbox's outbound policy has been set with
 // Sandbox.SetOutboundPolicy.
 //
-// Deprecated: Use Sandbox.SetOutboundPolicy instead. ExperimentalUpdateOutboundPolicy will be removed in version 0.12.0.
+// Deprecated: Use Sandbox.SetOutboundPolicy instead. ExperimentalUpdateOutboundPolicy will be removed in version 0.13.0.
 func (sb *Sandbox) ExperimentalUpdateOutboundPolicy(ctx context.Context, policy *ExperimentalOutboundPolicy) error {
 	if err := sb.ensureAttached(); err != nil {
 		return err
@@ -1680,7 +1680,7 @@ func (sb *Sandbox) ExperimentalUpdateOutboundPolicy(ctx context.Context, policy 
 		return err
 	}
 	warnDeprecated(ctx, sb.client.logger, "ExperimentalUpdateOutboundPolicy",
-		"Sandbox.ExperimentalUpdateOutboundPolicy is deprecated and will be removed in version 0.12.0; use Sandbox.SetOutboundPolicy instead")
+		"Sandbox.ExperimentalUpdateOutboundPolicy is deprecated and will be removed in version 0.13.0; use Sandbox.SetOutboundPolicy instead")
 	return sb.impl.updateOutboundPolicy(ctx, policy)
 }
 

@@ -3146,7 +3146,7 @@ func TestWarnDeprecatedNetworkParamsWarnsOncePerParameter(t *testing.T) {
 
 	g.Expect(strings.Count(logs.String(), "OutboundCIDRAllowlist is deprecated and will be removed in a future release")).To(gomega.Equal(1))
 	g.Expect(strings.Count(logs.String(), "OutboundDomainAllowlist is deprecated and will be removed in a future release")).To(gomega.Equal(1))
-	g.Expect(strings.Count(logs.String(), "ExperimentalOutboundPolicy is deprecated and will be removed in version 0.12.0")).To(gomega.Equal(1))
+	g.Expect(strings.Count(logs.String(), "ExperimentalOutboundPolicy is deprecated and will be removed in version 0.13.0")).To(gomega.Equal(1))
 }
 
 func TestPersistentExecNeverRan(t *testing.T) {
