@@ -305,6 +305,9 @@ class _OutboundPolicy:
     everything no earlier route matched and either lets it through or, with
     `.block()`, blocks it.
 
+    A policy ending in `.block()` will filter DNS: Requests get NXDOMAIN unless
+    a `tls` or `https` route matches the name.
+
     Examples:
         ```python
         import modal

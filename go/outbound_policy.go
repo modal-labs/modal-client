@@ -49,7 +49,9 @@ func templateReferencesKey(template string) bool {
 // Routes are evaluated in order, and the first route that matches decides
 // what happens to the traffic: it goes to its original destination. The last
 // route must be the policy's only OutboundRouteAny, which matches all traffic
-// no other route matched and either lets it through or blocks it.
+// no other route matched and either lets it through or blocks it. A policy
+// ending with a block will filter DNS: Requests get NXDOMAIN unless
+// a TLS or HTTPS route matches the name.
 //
 //	policy := modal.OutboundPolicy{
 //		AllowTLSDecryption: true,

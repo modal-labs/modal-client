@@ -334,6 +334,9 @@ export class OutboundRoute {
  * {@link OutboundRoute.any}, which matches everything earlier routes didn't
  * and either lets it through or, with `block()`, blocks it.
  *
+ * A policy ending in `.block()` will filter DNS: Requests get NXDOMAIN unless
+ * a `tls` or `https` route matches the name.
+ *
  * ```ts
  * const secret = await modal.secrets.fromName("api-token");
  *

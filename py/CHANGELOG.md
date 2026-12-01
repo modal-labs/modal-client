@@ -6,7 +6,8 @@
 
 Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/py/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/py/latest/OutboundRoute) objects:
 - Pass an Outbound Policy to [`Sandbox.create()`](/docs/sdk/py/latest/Sandbox#create) (or update it on a running Sandbox with [`Sandbox.set_outbound_policy()`](/docs/sdk/py/latest/Sandbox#set_outbound_policy)) to precisely specify an allowlist of CIDRs or domains that requests from inside the Sandbox can reach.
-- The Outbound Policy also supports [Secret Injection](/docs/guide/sandbox-secret-injection) via header replacement in outbound HTTPS requests. This allows you to withhold sensitive API credentials from untrusted processes in the Sandbox.
+- The Outbound Policy also supports [Secret Injection](/docs/guide/outbound-policies#secret-injection) via header replacement in outbound HTTPS requests. This allows you to withhold sensitive API credentials from untrusted processes in the Sandbox.
+- DNS lookups from the Sandbox are [filtered](/docs/guide/outbound-policies#dns-lookups) to the domains in its routes when the policy ends by blocking unmatched traffic.
 - These new APIs replace the existing `outbound_cidr_allowlist=` and `outbound_domain_allowlist=` parameters in `Sandbox.create()`, along with the `_experimental_outbound_policy=` parameter and the `modal.experimental.OutboundPolicy` object, all of which are now deprecated.
 
 We're adding more control over the use of [pickle](https://docs.python.org/3/library/pickle.html) for serialization of Function, [Dict](/docs/sdk/py/latest/Dict), and [Queue](/docs/sdk/py/latest/Queue) payloads:
@@ -212,7 +213,7 @@ This release includes several major new features, including the debut of a new s
 
 ### 1.5.0 (2026-06-09)
 
-This is a major release that includes several new features ([named Images](/docs/guide/named-images), version-pinned Function lookups, [Sandbox domain allowlists](/docs/guide/sandbox-networking)), a new [`modal skills`](/docs/cli/latest/skills) CLI, and a small number of breaking changes.
+This is a major release that includes several new features ([named Images](/docs/guide/named-images), version-pinned Function lookups, [Sandbox domain allowlists](/docs/guide/sandbox-networking#outbound-access-control)), a new [`modal skills`](/docs/cli/latest/skills) CLI, and a small number of breaking changes.
 
 - We're introducing a "named Image" concept, akin to a Modal-native Image registry. This feature allows you to decouple Image builds from App deployment or Sandbox creation, and it simplifies the process of sharing a canonical Image across a large number of unrelated Apps.
   - The new SDK method [`modal.Image.publish()`](/docs/sdk/py/latest/Image#publish) assigns a name to an existing Image. Names can optionally include a "tag" suffix (`"{name}:{tag}"`) to specify variants of an Image, e.g. to apply a versioning system.
