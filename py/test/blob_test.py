@@ -1,8 +1,10 @@
 # Copyright Modal Labs 2022
 
 import asyncio
+import io
 import pytest
 import random
+import tracemalloc
 
 import modal
 from modal._utils.async_utils import synchronize_api
@@ -106,6 +108,41 @@ async def test_blob_multipart(servicer, blob_server, client, monkeypatch, tmp_pa
     with data_filepath.open("rb") as f:
         blob_id = await blob_upload_file.aio(f, client._stub)
     assert await blob_download.aio(blob_id, client._stub) == data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("as_bytes_io", [False, True])
+async def test_blob_multipart_does_not_copy_payload_per_part(servicer, blob_server, client, as_bytes_io):
+    """Memory used by a multipart upload of in-memory data must not grow with the number of parts."""
+    num_parts = 64
+    part_size = 64 * 1024
+    servicer.blob_multipart_threshold = part_size
+    data = random.randbytes(num_parts * part_size)  # 4 MiB
+    source = io.BytesIO(data) if as_bytes_io else data
+
+    # Tracing may already be on (e.g. PYTHONTRACEMALLOC), so measure relative to a baseline and leave it on.
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
+    tracemalloc.reset_peak()
+    try:
+        baseline, _ = tracemalloc.get_traced_memory()
+        if as_bytes_io:
+            blob_id = await blob_upload_file.aio(source, client._stub)
+        else:
+            blob_id = await blob_upload.aio(source, client._stub)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+
+    assert await blob_download.aio(blob_id, client._stub) == data
+    # ~3.3x when correct (mostly the in-process blob server), ~num_parts (64x) with a copy per part.
+    max_payload_copies = 8
+    used = peak - baseline
+    assert used < max_payload_copies * len(data), (
+        f"upload used {used} bytes of traced memory for a {len(data)} byte upload"
+    )
 
 
 @pytest.mark.asyncio

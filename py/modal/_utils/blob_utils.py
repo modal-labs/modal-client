@@ -185,8 +185,9 @@ async def perform_multipart_upload(
     # lock access to the reader's position pointer.
     data_file_readers: list[BinaryIO]
     if isinstance(data_file, BytesIO):
-        view = data_file.getbuffer()  # does not copy data
-        data_file_readers = [BytesIO(view) for _ in range(len(part_urls))]
+        # BytesIO(bytes) shares the bytes instead of copying them, unlike BytesIO(getbuffer()).
+        content = data_file.getvalue()
+        data_file_readers = [BytesIO(content) for _ in range(len(part_urls))]
     else:
         filename = data_file.name
         data_file_readers = [open(filename, "rb") for _ in range(len(part_urls))]

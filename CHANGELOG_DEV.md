@@ -7,6 +7,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 ## Python
 
 - `modal environment roles update --role` and `Environment.roles.update()` now accept the name of a custom role defined in the Workspace, in addition to `contributor`, `viewer` and `no-access`.
+- Fixed excessive client memory use when passing large arguments to a Function. Large arguments are uploaded in parts, and each part held its own full copy of the argument, so a 500 MiB argument used about 5 GB of extra memory and multi-GB arguments could exhaust memory. Parts now share one copy of the data.
 
 ## JS
 
