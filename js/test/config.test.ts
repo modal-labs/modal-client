@@ -135,6 +135,39 @@ sandbox_v2 = true
   }
 });
 
+test("GetProfile_AccessToken", () => {
+  vi.stubEnv("MODAL_ACCESS_TOKEN", "federated-token");
+
+  const profile = getProfile();
+  expect(profile.accessToken).toBe("federated-token");
+  vi.unstubAllEnvs();
+});
+
+test("GetProfile_AccessTokenFromConfig", async () => {
+  const configDir = mkdtempSync(path.join(tmpdir(), "modal-js-config-"));
+  const configPath = path.join(configDir, ".modal.toml");
+  writeFileSync(
+    configPath,
+    `
+[oidc-profile]
+access_token = "federated-token"
+`,
+  );
+  vi.stubEnv("MODAL_CONFIG_PATH", configPath);
+  vi.stubEnv("MODAL_ACCESS_TOKEN", undefined);
+  vi.resetModules();
+
+  try {
+    const { getProfile: getProfileFromConfig } = await import("../src/config");
+    const profile = getProfileFromConfig("oidc-profile");
+    expect(profile.accessToken).toBe("federated-token");
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+    rmSync(configDir, { recursive: true });
+  }
+});
+
 test("GetProfile_OAuthJwtKey", () => {
   vi.stubEnv("MODAL_OAUTH_REFRESH_TOKEN", "refresh-token");
   vi.stubEnv("MODAL_OAUTH_CLIENT_ID", "oc-client-id");

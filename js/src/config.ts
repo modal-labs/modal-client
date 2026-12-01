@@ -10,6 +10,7 @@ interface Config {
     server_url?: string;
     token_id?: string;
     token_secret?: string;
+    access_token?: string;
     oauth_refresh_token?: string;
     oauth_client_id?: string;
     oauth_jwt_key?: string;
@@ -26,6 +27,7 @@ export interface Profile {
   serverUrl: string;
   tokenId?: string;
   tokenSecret?: string;
+  accessToken?: string;
   oauthRefreshToken?: string;
   oauthClientId?: string;
   oauthJwtKey?: string;
@@ -126,6 +128,7 @@ export function getProfile(profileName?: string): Profile {
       "https://api.modal.com:443,https://api.modal2.com:443",
     tokenId: process.env["MODAL_TOKEN_ID"] || profileData.token_id,
     tokenSecret: process.env["MODAL_TOKEN_SECRET"] || profileData.token_secret,
+    accessToken: process.env["MODAL_ACCESS_TOKEN"] || profileData.access_token,
     oauthRefreshToken:
       process.env["MODAL_OAUTH_REFRESH_TOKEN"] ||
       profileData.oauth_refresh_token,

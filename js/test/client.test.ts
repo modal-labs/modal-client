@@ -147,7 +147,11 @@ test.each([
       oauthClientId: "oc-client-id",
       oauthJwtKey: testJwtKeyPem,
     },
-    "cannot both be configured",
+    "can't be combined: Modal token, OAuth.",
+  ],
+  [
+    { tokenId: "ak-token-id", accessToken: "federated-token" },
+    "can't be combined: Modal token, access token.",
   ],
 ])(
   "ModalClient rejects invalid credential configuration",
@@ -158,6 +162,65 @@ test.each([
     ).toThrow(message);
   },
 );
+
+test("authMiddleware sends an access token without other credentials", async () => {
+  const client = new ModalClient({
+    accessToken: "federated-token",
+    logger: noopLogger,
+    cpClient: {} as any,
+  });
+  const middleware = (client as any).authMiddleware({
+    ...client.profile,
+    serverUrl: "https://api.modal.com:443",
+  });
+  let metadata: Metadata | undefined;
+  const call = makeMockCall(async function* (
+    _request: unknown,
+    options: CallOptions,
+  ) {
+    metadata = options.metadata as Metadata;
+    yield {};
+  });
+  call.method.path = "/modal.client.ModalClient/AuthTokenGet";
+
+  for await (const _ of middleware(call, {})) {
+    // Drain the unary response.
+  }
+
+  expect(metadata?.get("x-modal-access-token")).toBe("federated-token");
+  expect(metadata?.get("x-modal-token-id")).toBeUndefined();
+  expect(metadata?.get("x-modal-token-secret")).toBeUndefined();
+  expect(metadata?.get("x-modal-refresh-token")).toBeUndefined();
+});
+
+test("explicit access token replaces profile credentials", () => {
+  vi.stubEnv("MODAL_TOKEN_ID", "ak-from-env");
+  vi.stubEnv("MODAL_TOKEN_SECRET", "as-from-env");
+
+  try {
+    const client = new ModalClient({
+      accessToken: "federated-token",
+      logger: noopLogger,
+      cpClient: {} as any,
+    });
+    expect(client.profile.accessToken).toBe("federated-token");
+    expect(client.profile.tokenId).toBeUndefined();
+    expect(client.profile.tokenSecret).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("ModalClient rejects an empty access token", () => {
+  expect(
+    () =>
+      new ModalClient({
+        accessToken: "",
+        logger: noopLogger,
+        cpClient: {} as any,
+      }),
+  ).toThrow("Access token must be provided");
+});
 
 test("explicit OAuth credentials do not backfill from the profile", () => {
   vi.stubEnv("MODAL_OAUTH_REFRESH_TOKEN", "profile-refresh-token");

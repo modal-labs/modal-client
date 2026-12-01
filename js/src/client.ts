@@ -43,6 +43,7 @@ import type { KeyObject } from "node:crypto";
 export interface ModalClientParams {
   tokenId?: string;
   tokenSecret?: string;
+  accessToken?: string;
   /** OAuth refresh token returned by Modal's token endpoint. */
   oauthRefreshToken?: string;
   /** Modal-issued OAuth client ID, with an `oc-` prefix. */
@@ -129,6 +130,12 @@ export class ModalClient {
       params?.oauthRefreshToken !== undefined ||
       params?.oauthClientId !== undefined ||
       params?.oauthJwtKey !== undefined;
+    const hasAccessTokenParams = params?.accessToken !== undefined;
+    checkSingleCredentialType(
+      hasTokenParams,
+      hasAccessTokenParams,
+      hasOAuthParams,
+    );
     this.profile = {
       ...baseProfile,
       ...(params?.environment && { environment: params.environment }),
@@ -143,15 +150,27 @@ export class ModalClient {
       if (params?.tokenSecret !== undefined) {
         this.profile.tokenSecret = params.tokenSecret;
       }
+      this.profile.accessToken = undefined;
       this.profile.oauthRefreshToken = undefined;
       this.profile.oauthClientId = undefined;
       this.profile.oauthJwtKey = undefined;
     } else if (hasOAuthParams) {
       this.profile.tokenId = undefined;
       this.profile.tokenSecret = undefined;
+      this.profile.accessToken = undefined;
       this.profile.oauthRefreshToken = params?.oauthRefreshToken;
       this.profile.oauthClientId = params?.oauthClientId;
       this.profile.oauthJwtKey = params?.oauthJwtKey;
+    } else if (hasAccessTokenParams) {
+      if (!params?.accessToken) {
+        throw new InvalidError("Access token must be provided.");
+      }
+      this.profile.tokenId = undefined;
+      this.profile.tokenSecret = undefined;
+      this.profile.oauthRefreshToken = undefined;
+      this.profile.oauthClientId = undefined;
+      this.profile.oauthJwtKey = undefined;
+      this.profile.accessToken = params.accessToken;
     }
     this.validateProfileCredentials(hasOAuthParams);
 
@@ -211,11 +230,12 @@ export class ModalClient {
           this.profile.oauthClientId ||
           this.profile.oauthJwtKey,
       );
-    if (hasTokenCredentials && hasOAuthCredentials) {
-      throw new InvalidError(
-        "Modal token credentials and OAuth credentials cannot both be configured.",
-      );
-    }
+    const hasAccessToken = Boolean(this.profile.accessToken);
+    checkSingleCredentialType(
+      hasTokenCredentials,
+      hasAccessToken,
+      hasOAuthCredentials,
+    );
     if (
       hasOAuthCredentials &&
       (!this.profile.oauthRefreshToken ||
@@ -561,7 +581,12 @@ export class ModalClient {
       const hasOAuthCredentials = Boolean(
         profile.oauthRefreshToken && profile.oauthClientId && oauthJwtKey,
       );
-      if (!hasOAuthCredentials && (!profile.tokenId || !profile.tokenSecret)) {
+      const hasAccessToken = Boolean(profile.accessToken);
+      if (
+        !hasAccessToken &&
+        !hasOAuthCredentials &&
+        (!profile.tokenId || !profile.tokenSecret)
+      ) {
         throw new Error(
           `Profile is missing credentials. Please set them in .modal.toml, as environment variables, or via the ModalClient constructor.`,
         );
@@ -577,7 +602,9 @@ export class ModalClient {
         "x-modal-libmodal-version",
         `modal-js/${getSDKVersion()}`,
       );
-      if (hasOAuthCredentials) {
+      if (hasAccessToken) {
+        options.metadata.set("x-modal-access-token", profile.accessToken!);
+      } else if (hasOAuthCredentials) {
         options.metadata.set(
           "x-modal-refresh-token",
           profile.oauthRefreshToken!,
@@ -610,6 +637,23 @@ export class ModalClient {
 }
 
 /** Creates a channel to `serverUrl`. Channels don't connect until something uses them. */
+function checkSingleCredentialType(
+  hasTokenCredentials: boolean,
+  hasAccessToken: boolean,
+  hasOAuthCredentials: boolean,
+): void {
+  const configured = [
+    hasTokenCredentials && "Modal token",
+    hasAccessToken && "access token",
+    hasOAuthCredentials && "OAuth",
+  ].filter(Boolean);
+  if (configured.length > 1) {
+    throw new InvalidError(
+      `Multiple credential types can't be combined: ${configured.join(", ")}.`,
+    );
+  }
+}
+
 function newChannel(serverUrl: string): Channel {
   return createChannel(serverUrl, undefined, {
     "grpc.max_receive_message_length": 100 * 1024 * 1024,
