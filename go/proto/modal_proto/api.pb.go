@@ -2383,6 +2383,7 @@ type TunnelType int32
 const (
 	TunnelType_TUNNEL_TYPE_UNSPECIFIED TunnelType = 0
 	TunnelType_TUNNEL_TYPE_H2          TunnelType = 1 // HTTP/2 tunnel
+	TunnelType_TUNNEL_TYPE_H3          TunnelType = 2 // Experimental.
 )
 
 // Enum value maps for TunnelType.
@@ -2390,10 +2391,12 @@ var (
 	TunnelType_name = map[int32]string{
 		0: "TUNNEL_TYPE_UNSPECIFIED",
 		1: "TUNNEL_TYPE_H2",
+		2: "TUNNEL_TYPE_H3",
 	}
 	TunnelType_value = map[string]int32{
 		"TUNNEL_TYPE_UNSPECIFIED": 0,
 		"TUNNEL_TYPE_H2":          1,
+		"TUNNEL_TYPE_H3":          2,
 	}
 )
 
@@ -86929,11 +86932,12 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"&TASK_TERMINATION_REASON_PROCESS_FAILED\x10\x1f\x12(\n" +
 	"$TASK_TERMINATION_REASON_INIT_FAILURE\x10 \"\x04\b\b\x10\b\"\x04\b\t\x10\t\"\x04\b\n" +
 	"\x10\n" +
-	"*=\n" +
+	"*Q\n" +
 	"\n" +
 	"TunnelType\x12\x1b\n" +
 	"\x17TUNNEL_TYPE_UNSPECIFIED\x10\x00\x12\x12\n" +
-	"\x0eTUNNEL_TYPE_H2\x10\x01*h\n" +
+	"\x0eTUNNEL_TYPE_H2\x10\x01\x12\x12\n" +
+	"\x0eTUNNEL_TYPE_H3\x10\x02*h\n" +
 	"\x0fVolumeFsVersion\x12!\n" +
 	"\x1dVOLUME_FS_VERSION_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14VOLUME_FS_VERSION_V1\x10\x01\x12\x18\n" +
