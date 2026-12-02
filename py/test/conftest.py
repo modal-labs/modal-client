@@ -1057,6 +1057,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.fail_blob_create = []
         self.blob_create_metadata = None
         self.blob_multipart_threshold = 10_000_000
+        # Responses the blob server gives to the first completion attempts of each multipart upload.
+        self.blob_multipart_completion_failures: list[str] = []
 
         self.precreated_functions = set()
 
@@ -1886,7 +1888,10 @@ class MockClientServicer(api_grpc.ModalClientBase):
             multipart = api_pb2.MultiPartUpload(
                 part_length=self.blob_multipart_threshold,
                 upload_urls=upload_urls,
-                completion_url=f"{self.blob_host}/complete_multipart?blob_id={blob_id}",
+                completion_url=(
+                    f"{self.blob_host}/complete_multipart?blob_id={blob_id}"
+                    f"&failures={','.join(self.blob_multipart_completion_failures)}"
+                ),
             )
             await stream.send_message(
                 api_pb2.BlobCreateResponse(
@@ -5352,6 +5357,7 @@ def blob_server_factory():
     """Utility context manager to create a blob server for testing. Yields (host, blobs, blocks, files_sha2data)."""
     blobs = {}
     blob_parts: dict[str, dict[int, bytes]] = defaultdict(dict)
+    completion_attempts: dict[str, int] = defaultdict(int)
     blocks = {}
     files_sha2data: dict[str, dict] = {}
     flaky_blocks_served: set[str] = set()
@@ -5372,6 +5378,19 @@ def blob_server_factory():
 
     async def complete_multipart(request):
         blob_id = request.query["blob_id"]
+        failures = [f for f in request.query.get("failures", "").split(",") if f]
+        attempt = completion_attempts[blob_id]
+        completion_attempts[blob_id] += 1
+        if attempt < len(failures):
+            if failures[attempt] == "200-error":
+                return aiohttp.web.Response(text="<Error><Code>InternalError</Code></Error>")
+            if failures[attempt] == "200-truncated":
+                response = aiohttp.web.StreamResponse(headers={"Content-Length": "1000"})
+                await response.prepare(request)
+                await response.write(b"<CompleteMultipartUploadResult>")
+                request.transport.close()
+                return response
+            return aiohttp.web.Response(status=int(failures[attempt]), text="<Error><Code>SlowDown</Code></Error>")
         blob_nums = range(min(blob_parts[blob_id].keys()), max(blob_parts[blob_id].keys()) + 1)
         content = b""
         part_hashes = b""

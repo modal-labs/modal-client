@@ -118,6 +118,75 @@ async def test_retry_max_delay():
 
 
 @pytest.mark.asyncio
+async def test_retry_on():
+    """Exceptions that are not instances of the retry_on types are raised without further attempts."""
+
+    class Transient(Exception):
+        pass
+
+    transient_then_ok = FailNTimes(2, exc=Transient("try again"))
+    assert await retry(n_attempts=3, retry_on=(Transient,))(transient_then_ok)(42) == 43
+    assert transient_then_ok.n_calls == 3
+
+    permanent = FailNTimes(2)
+    with pytest.raises(SampleException):
+        await retry(n_attempts=3, retry_on=(Transient,))(permanent)(42)
+    assert permanent.n_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_jitter():
+    """With jitter=0.5, each sleep falls in the upper half of the unjittered delay."""
+    delays = []
+
+    @retry(n_attempts=5, base_delay=1, delay_factor=2, max_delay=4, attempt_timeout=None, jitter=0.5)
+    async def always_fail():
+        raise SampleException("fail")
+
+    original_sleep = asyncio.sleep
+
+    async def mock_sleep(d):
+        delays.append(d)
+        await original_sleep(0)
+
+    with unittest.mock.patch("modal._utils.async_utils.asyncio.sleep", mock_sleep):
+        with pytest.raises(SampleException):
+            await always_fail()
+
+    assert len(delays) == 4
+    for delay, unjittered in zip(delays, [1, 2, 4, 4]):
+        assert unjittered / 2 <= delay <= unjittered
+    # Four sleeps landing exactly on the unjittered delays means no randomization happened.
+    assert delays != [1, 2, 4, 4]
+
+    with pytest.raises(ValueError, match="jitter"):
+        retry(jitter=1.5)
+
+
+@pytest.mark.asyncio
+async def test_retry_jitter_fits_total_timeout():
+    """A retry goes ahead when its jittered sleep fits within total_timeout, even if the unjittered delay would not."""
+    delays = []
+    fail_once = FailNTimes(1)
+    original_sleep = asyncio.sleep
+
+    async def mock_sleep(d):
+        delays.append(d)
+        await original_sleep(0)
+
+    # The unjittered 10s delay would exhaust the 10s budget; the jittered 5s sleep leaves room for another attempt.
+    wrapped = retry(n_attempts=2, base_delay=10, attempt_timeout=None, total_timeout=10, jitter=0.5)(fail_once)
+    with (
+        unittest.mock.patch("modal._utils.async_utils.asyncio.sleep", mock_sleep),
+        unittest.mock.patch("modal._utils.async_utils.random.uniform", lambda low, high: low),
+    ):
+        assert await wrapped(42) == 43
+
+    assert fail_once.n_calls == 2
+    assert delays == [5]
+
+
+@pytest.mark.asyncio
 async def test_retry_total_timeout():
     """total_timeout reduces the per-attempt timeout as elapsed time grows."""
 

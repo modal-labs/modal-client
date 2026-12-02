@@ -6,6 +6,7 @@ import functools
 import inspect
 import itertools
 import os
+import random
 import sys
 import time
 import types
@@ -356,6 +357,8 @@ def retry(
     max_delay: float | None = None,
     attempt_timeout: float | None = 90,
     total_timeout: float | None = None,
+    retry_on: tuple[type[Exception], ...] | None = None,
+    jitter: float = 0.0,
 ) -> Callable[[Callable[P, Awaitable[T]]], Callable[P, Awaitable[T]]]: ...
 
 
@@ -368,6 +371,8 @@ def retry(
     max_delay: float | None = None,
     attempt_timeout: float | None = 90,
     total_timeout: float | None = None,
+    retry_on: tuple[type[Exception], ...] | None = None,
+    jitter: float = 0.0,
 ) -> Any:
     """Decorator that calls an async function multiple times, with a given timeout.
 
@@ -375,6 +380,13 @@ def retry(
     increasing delay on each run, up until the maximum number of attempts.
 
     If `max_delay` is set, the delay between attempts is capped at this value.
+
+    If `retry_on` is set, only exceptions that are instances of one of the given
+    types are retried; any other exception is raised immediately.
+
+    `jitter` is the fraction (between 0 and 1) of each delay that is randomized:
+    the sleep before the next attempt is drawn uniformly from
+    `[delay * (1 - jitter), delay]`, so it is never longer than the unjittered delay.
 
     Usage:
 
@@ -393,6 +405,9 @@ def retry(
     ```
     """
     ATTEMPT_TIMEOUT_FLOOR = 2.0
+
+    if not 0 <= jitter <= 1:
+        raise ValueError(f"jitter must be between 0 and 1, got {jitter}")
 
     def decorator(fn):
         @functools.wraps(fn)
@@ -424,20 +439,25 @@ def retry(
                     logger.debug(f"Function {fn} was cancelled")
                     raise
                 except Exception as e:
-                    if i >= local_n_attempts - 1:
+                    if i >= local_n_attempts - 1 or (retry_on is not None and not isinstance(e, retry_on)):
                         raise
+
+                    sleep_time = delay * random.uniform(1 - jitter, 1) if jitter else delay
 
                     # We check if the timeout will be reached **after** the sleep, so we can raise an error early
                     # without needing to actually sleep.
-                    if total_deadline is not None and time.time() + delay + ATTEMPT_TIMEOUT_FLOOR >= total_deadline:
+                    if (
+                        total_deadline is not None
+                        and time.time() + sleep_time + ATTEMPT_TIMEOUT_FLOOR >= total_deadline
+                    ):
                         raise
 
                     logger.debug(
                         f"Failed invoking function {fn}: {e}"
-                        f" (took {time.time() - t0}s, sleeping {delay}s"
+                        f" (took {time.time() - t0}s, sleeping {sleep_time}s"
                         f" and trying {local_n_attempts - i - 1} more times)"
                     )
-                await asyncio.sleep(delay)
+                await asyncio.sleep(sleep_time)
                 delay *= delay_factor
                 if max_delay is not None:
                     delay = min(delay, max_delay)

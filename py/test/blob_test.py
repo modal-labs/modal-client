@@ -16,6 +16,7 @@ from modal._utils.blob_utils import (
     blob_download as _blob_download,
     blob_upload as _blob_upload,
     blob_upload_file as _blob_upload_file,
+    blob_upload_with_results as _blob_upload_with_results,
 )
 from modal.exception import ExecutionError
 from modal_proto import api_pb2
@@ -23,6 +24,7 @@ from modal_proto import api_pb2
 blob_upload = synchronize_api(_blob_upload)
 blob_download = synchronize_api(_blob_download)
 blob_upload_file = synchronize_api(_blob_upload_file)
+blob_upload_with_results = synchronize_api(_blob_upload_with_results)
 
 
 @pytest.mark.asyncio
@@ -107,6 +109,50 @@ async def test_blob_multipart(servicer, blob_server, client, monkeypatch, tmp_pa
     data_filepath.write_bytes(data)
     with data_filepath.open("rb") as f:
         blob_id = await blob_upload_file.aio(f, client._stub)
+    assert await blob_download.aio(blob_id, client._stub) == data
+
+
+@pytest.fixture
+def no_retry_delay(monkeypatch):
+    original_sleep = asyncio.sleep
+
+    async def sleep_without_waiting(delay, *args, **kwargs):
+        # Retry backoff sleeps for at most 30 seconds. Longer sleeps belong to background tasks that park themselves
+        # until shutdown, which must keep waiting.
+        await original_sleep(0 if delay <= 30 else delay)
+
+    monkeypatch.setattr("modal._utils.async_utils.asyncio.sleep", sleep_without_waiting)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [["503"], ["200-error"], ["200-truncated"], ["503", "500", "200-error"]])
+async def test_blob_multipart_completion_retries_transient_errors(
+    servicer, blob_server, client, no_retry_delay, failures
+):
+    servicer.blob_multipart_threshold = 1024
+    servicer.blob_multipart_completion_failures = failures
+    data = random.randbytes(4 * 1024 + 512)
+
+    blob_id, results = await blob_upload_with_results.aio(data, client._stub)
+
+    # A single successful result means the first provider completed without falling back to a re-upload.
+    assert [r.outcome for r in results] == [api_pb2.BlobUploadResult.OUTCOME_SUCCESS]
+    assert await blob_download.aio(blob_id, client._stub) == data
+
+
+@pytest.mark.asyncio
+async def test_blob_multipart_completion_does_not_retry_client_errors(servicer, blob_server, client, no_retry_delay):
+    servicer.blob_multipart_threshold = 1024
+    servicer.blob_multipart_completion_failures = ["403"]
+    data = random.randbytes(4 * 1024 + 512)
+
+    blob_id, results = await blob_upload_with_results.aio(data, client._stub)
+
+    # The 403 fails the first provider outright, so the upload falls back to the second one.
+    assert [r.outcome for r in results] == [
+        api_pb2.BlobUploadResult.OUTCOME_FAILURE,
+        api_pb2.BlobUploadResult.OUTCOME_SUCCESS,
+    ]
     assert await blob_download.aio(blob_id, client._stub) == data
 
 

@@ -164,6 +164,54 @@ async def _upload_to_s3_url(
             return remote_md5
 
 
+_MULTIPART_COMPLETION_RETRYABLE_STATUSES = frozenset({500, 502, 503, 504})
+
+
+class RetryableMultipartCompletionError(ExecutionError):
+    pass
+
+
+# The 7 sleeps between the 8 attempts are capped at 1 + 2 + 4 + 8 + 16 + 30 + 30 = 91 seconds in total; jitter only
+# shortens them. Individual requests have no timeout, since assembling a large upload can take minutes.
+@retry(
+    n_attempts=8,
+    base_delay=1.0,
+    max_delay=30.0,
+    attempt_timeout=None,
+    retry_on=(RetryableMultipartCompletionError,),
+    jitter=0.5,
+)
+async def _complete_multipart_upload(completion_url: str, completion_body: bytes, expected_etag: str) -> None:
+    from aiohttp import ClientError
+
+    try:
+        async with ClientSessionRegistry.get_session().post(
+            completion_url,
+            data=completion_body,
+            skip_auto_headers=["content-type"],
+        ) as resp:
+            status = resp.status
+            try:
+                body = await resp.text()
+            except Exception:
+                # A 200 response is only a success once its body confirms the assembled object.
+                if status == 200:
+                    raise
+                body = "<no body>"
+    except ClientError as exc:
+        raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {exc!r}") from exc
+
+    if status == 200 and expected_etag in body:
+        return
+    # S3 expects clients to retry CompleteMultipartUpload on 5xx responses, and on a 200 whose body carries an <Error>.
+    if status in _MULTIPART_COMPLETION_RETRYABLE_STATUSES or (status == 200 and "<Error>" in body):
+        raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {status}\n{body}")
+    if status == 200:
+        raise ExecutionError(f"Hash mismatch on multipart upload assembly: {expected_etag} not in {body}")
+    # Includes a 404 for an upload that an earlier attempt may have completed: the object cannot be verified from here.
+    raise ExecutionError(f"Error when completing multipart upload: {status}\n{body}")
+
+
 async def perform_multipart_upload(
     data_file: BinaryIO | BytesIO | FileIO,
     *,
@@ -226,23 +274,7 @@ async def perform_multipart_upload(
     bin_hash_parts = [bytes.fromhex(etag) for etag in part_etags]
 
     expected_multipart_etag = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
-    resp = await ClientSessionRegistry.get_session().post(
-        completion_url,
-        data=completion_body.encode("ascii"),
-        skip_auto_headers=["content-type"],
-    )
-    if resp.status != 200:
-        try:
-            msg = await resp.text()
-        except Exception:
-            msg = "<no body>"
-        raise ExecutionError(f"Error when completing multipart upload: {resp.status}\n{msg}")
-    else:
-        response_body = await resp.text()
-        if expected_multipart_etag not in response_body:
-            raise ExecutionError(
-                f"Hash mismatch on multipart upload assembly: {expected_multipart_etag} not in {response_body}"
-            )
+    await _complete_multipart_upload(completion_url, completion_body.encode("ascii"), expected_multipart_etag)
 
 
 def get_content_length(data: BinaryIO) -> int:
