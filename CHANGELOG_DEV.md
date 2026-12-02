@@ -12,6 +12,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - Fixed `.dockerignore` exceptions written with a leading slash, such as `!/keep.txt`, being ignored. Matching files are now included in the build context of `Image.from_dockerfile()` and `Image.dockerfile_commands()`, as with Docker. This also applies to `FilePatternMatcher`.
 - Fixed excessive client memory use when passing large arguments to a Function. Large arguments are uploaded in parts, and each part held its own full copy of the argument, so a 500 MiB argument used about 5 GB of extra memory and multi-GB arguments could exhaust memory. Parts now share one copy of the data.
 - `Sandbox.create()`, `Sandbox.exec()`, and `Sandbox.filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
+- Fixed `modal.Retries(max_delay=...)` not capping the delay between retries that the client schedules, such as retries of `.map()` inputs. Delays could previously grow past `max_delay` with each retry.
 
 ## JS
 

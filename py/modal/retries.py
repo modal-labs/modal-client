@@ -135,6 +135,9 @@ class RetryManager:
         if attempt_count < 1:
             raise ValueError(f"Cannot compute retry delay. attempt_count must be at least 1, but was {attempt_count}")
         delay_ms = retry_policy.initial_delay_ms * (retry_policy.backoff_coefficient ** (attempt_count - 1))
+        # A policy without a cap has a zero max_delay_ms.
+        if retry_policy.max_delay_ms and delay_ms > retry_policy.max_delay_ms:
+            delay_ms = retry_policy.max_delay_ms
         if delay_ms < MIN_INPUT_RETRY_DELAY_MS:
             return MIN_INPUT_RETRY_DELAY_MS
         if delay_ms > MAX_INPUT_RETRY_DELAY_MS:

@@ -7,6 +7,7 @@ from modal_proto import api_pb2
 from test.supports.map_item_test_utils import (
     InputJwtData,
     assert_context_is,
+    result_failure,
     result_success,
 )
 
@@ -142,3 +143,47 @@ async def test_get_outputs_completes_before_put_inputs():
 
     # pump_inputs - retry_count 0 - receive response
     await handle_put_inputs_response(_MapItemState.COMPLETE)
+
+
+class RecordingRetryQueue:
+    """Records when inputs are scheduled to be retried."""
+
+    def __init__(self):
+        self.scheduled: list[float] = []
+
+    async def put(self, timestamp: float, idx: int):
+        self.scheduled.append(timestamp)
+
+
+@pytest.mark.asyncio
+async def test_retries_are_scheduled_within_max_delay_of_server_policy():
+    # A map starts before the server has reported the function's retry policy, so the first inputs are sent
+    # under a placeholder policy and switch to the server's policy once it arrives.
+    placeholder_policy = api_pb2.FunctionRetryPolicy(
+        backoff_coefficient=1.0, initial_delay_ms=1000, max_delay_ms=1000, retries=0
+    )
+    server_policy = api_pb2.FunctionRetryPolicy(
+        backoff_coefficient=2.0, initial_delay_ms=1000, max_delay_ms=3000, retries=4
+    )
+    recording_queue = RecordingRetryQueue()
+    manager = _MapItemsManager(
+        retry_policy=placeholder_policy,
+        function_call_invocation_type=api_pb2.FunctionCallInvocationType.FUNCTION_CALL_INVOCATION_TYPE_SYNC,
+        retry_queue=recording_queue,  # type: ignore[arg-type]
+        max_inputs_outstanding=1000,
+        is_input_plane_instance=True,
+    )
+    item = api_pb2.MapStartOrContinueItem(
+        input=api_pb2.FunctionPutInputsItem(idx=0, input=api_pb2.FunctionInput(args=b"0"))
+    )
+    await manager.add_items_inputplane([item])
+    manager.set_retry_policy(server_policy)
+    manager.update_items_retry_policy(server_policy)
+
+    for retry_count in range(server_policy.retries):
+        await manager.handle_get_outputs_response(
+            api_pb2.FunctionGetOutputsItem(idx=0, result=result_failure, retry_count=retry_count), now_seconds
+        )
+
+    # Delays double from 1s and stop growing at the 3s cap.
+    assert recording_queue.scheduled == [now_seconds + delay for delay in (1, 2, 3, 3)]

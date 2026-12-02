@@ -136,6 +136,21 @@ def test_failure_not_retried(client, setup_app_and_function, servicer):
         assert exc_info.value.function_call_count == 1
 
 
+@pytest.mark.parametrize(
+    ("initial_delay", "expected"),
+    [
+        (1.0, [1000, 2000, 3000, 3000]),
+        # An initial delay above the cap is capped from the first retry.
+        (5.0, [3000, 3000, 3000, 3000]),
+    ],
+)
+def test_retry_manager_caps_delay_at_max_delay(initial_delay, expected):
+    policy = modal.Retries(max_retries=4, backoff_coefficient=2.0, initial_delay=initial_delay, max_delay=3.0)
+    manager = RetryManager(policy._to_proto())
+    assert [manager.get_delay_ms() for _ in range(4)] == expected
+    assert manager.get_delay_ms() is None
+
+
 def test_retry_delay_ms():
     with pytest.raises(ValueError):
         RetryManager._retry_delay_ms(0, api_pb2.FunctionRetryPolicy())
