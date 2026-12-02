@@ -59,7 +59,12 @@ class Tunnel:
 
 @asynccontextmanager
 async def _forward(
-    port: int, *, unencrypted: bool = False, h2_enabled: bool = False, client: _Client | None = None
+    port: int,
+    *,
+    unencrypted: bool = False,
+    h2_enabled: bool = False,
+    client: _Client | None = None,
+    _experimental_h3: bool = False,  # mdmd:line-hidden
 ) -> AsyncGenerator[Tunnel, None]:
     """Expose a port publicly from inside a running Modal container, with TLS.
 
@@ -179,6 +184,10 @@ async def _forward(
         raise InvalidError(f"Invalid port number {port}")
     if h2_enabled and unencrypted:
         raise InvalidError("H2 can only be used with encrypted ports")
+    if _experimental_h3 and unencrypted:
+        raise InvalidError("HTTP/3 can only be used with encrypted ports")
+    if _experimental_h3 and h2_enabled:
+        raise InvalidError("HTTP/3 cannot be combined with h2_enabled")
 
     if not client:
         client = await _Client.from_env()
@@ -186,7 +195,12 @@ async def _forward(
     if client.client_type != api_pb2.CLIENT_TYPE_CONTAINER:
         raise InvalidError("Forwarding ports only works inside a Modal container")
 
-    tunnel_type = api_pb2.TUNNEL_TYPE_H2 if h2_enabled else api_pb2.TUNNEL_TYPE_UNSPECIFIED
+    if _experimental_h3:
+        tunnel_type = api_pb2.TUNNEL_TYPE_H3
+    elif h2_enabled:
+        tunnel_type = api_pb2.TUNNEL_TYPE_H2
+    else:
+        tunnel_type = api_pb2.TUNNEL_TYPE_UNSPECIFIED
     try:
         response = await client._stub.TunnelStart(
             api_pb2.TunnelStartRequest(port=port, unencrypted=unencrypted, tunnel_type=tunnel_type)
