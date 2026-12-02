@@ -4474,6 +4474,11 @@ message Sandbox {
   // `resources.gpu_config` must be one of the entries and every entry must
   // request a GPU.
   repeated GPUConfig ranked_gpus = 47;
+
+  // If set, a paused Sandbox resumes when a client connects to one of its
+  // encrypted tunnels. Only persistent Sandboxes accept it, and only with an
+  // encrypted port, network access that isn't blocked, and no custom domain.
+  bool resume_on_connect = 48;
 }
 
 message SandboxContainerCreateV2Request {
