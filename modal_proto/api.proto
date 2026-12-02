@@ -4105,6 +4105,8 @@ message Proxy {
   repeated ProxyIp proxy_ips = 4;
   string proxy_id = 5;
   string region = 6;
+  optional string created_by = 7;  // User or service user name
+  optional string created_by_avatar_url = 8;
 }
 
 message ProxyAddIpRequest {

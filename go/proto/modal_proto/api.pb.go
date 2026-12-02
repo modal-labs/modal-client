@@ -48887,15 +48887,19 @@ func (*probe_TcpPort) isProbe_ProbeOneof() {}
 func (*probe_ExecCommand_) isProbe_ProbeOneof() {}
 
 type Proxy struct {
-	state                      protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Name            string                 `protobuf:"bytes,1,opt,name=name,proto3"`
-	xxx_hidden_CreatedAt       float64                `protobuf:"fixed64,2,opt,name=created_at,json=createdAt,proto3"`
-	xxx_hidden_EnvironmentName string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3"`
-	xxx_hidden_ProxyIps        *[]*ProxyIp            `protobuf:"bytes,4,rep,name=proxy_ips,json=proxyIps,proto3"`
-	xxx_hidden_ProxyId         string                 `protobuf:"bytes,5,opt,name=proxy_id,json=proxyId,proto3"`
-	xxx_hidden_Region          string                 `protobuf:"bytes,6,opt,name=region,proto3"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	state                         protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Name               string                 `protobuf:"bytes,1,opt,name=name,proto3"`
+	xxx_hidden_CreatedAt          float64                `protobuf:"fixed64,2,opt,name=created_at,json=createdAt,proto3"`
+	xxx_hidden_EnvironmentName    string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3"`
+	xxx_hidden_ProxyIps           *[]*ProxyIp            `protobuf:"bytes,4,rep,name=proxy_ips,json=proxyIps,proto3"`
+	xxx_hidden_ProxyId            string                 `protobuf:"bytes,5,opt,name=proxy_id,json=proxyId,proto3"`
+	xxx_hidden_Region             string                 `protobuf:"bytes,6,opt,name=region,proto3"`
+	xxx_hidden_CreatedBy          *string                `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3,oneof"`
+	xxx_hidden_CreatedByAvatarUrl *string                `protobuf:"bytes,8,opt,name=created_by_avatar_url,json=createdByAvatarUrl,proto3,oneof"`
+	XXX_raceDetectHookData        protoimpl.RaceDetectHookData
+	XXX_presence                  [1]uint32
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *Proxy) Reset() {
@@ -48967,6 +48971,26 @@ func (x *Proxy) GetRegion() string {
 	return ""
 }
 
+func (x *Proxy) GetCreatedBy() string {
+	if x != nil {
+		if x.xxx_hidden_CreatedBy != nil {
+			return *x.xxx_hidden_CreatedBy
+		}
+		return ""
+	}
+	return ""
+}
+
+func (x *Proxy) GetCreatedByAvatarUrl() string {
+	if x != nil {
+		if x.xxx_hidden_CreatedByAvatarUrl != nil {
+			return *x.xxx_hidden_CreatedByAvatarUrl
+		}
+		return ""
+	}
+	return ""
+}
+
 func (x *Proxy) SetName(v string) {
 	x.xxx_hidden_Name = v
 }
@@ -48991,15 +49015,51 @@ func (x *Proxy) SetRegion(v string) {
 	x.xxx_hidden_Region = v
 }
 
+func (x *Proxy) SetCreatedBy(v string) {
+	x.xxx_hidden_CreatedBy = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
+}
+
+func (x *Proxy) SetCreatedByAvatarUrl(v string) {
+	x.xxx_hidden_CreatedByAvatarUrl = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
+}
+
+func (x *Proxy) HasCreatedBy() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 6)
+}
+
+func (x *Proxy) HasCreatedByAvatarUrl() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
+}
+
+func (x *Proxy) ClearCreatedBy() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
+	x.xxx_hidden_CreatedBy = nil
+}
+
+func (x *Proxy) ClearCreatedByAvatarUrl() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 7)
+	x.xxx_hidden_CreatedByAvatarUrl = nil
+}
+
 type Proxy_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Name            string
-	CreatedAt       float64
-	EnvironmentName string
-	ProxyIps        []*ProxyIp
-	ProxyId         string
-	Region          string
+	Name               string
+	CreatedAt          float64
+	EnvironmentName    string
+	ProxyIps           []*ProxyIp
+	ProxyId            string
+	Region             string
+	CreatedBy          *string
+	CreatedByAvatarUrl *string
 }
 
 func (b0 Proxy_builder) Build() *Proxy {
@@ -49012,6 +49072,14 @@ func (b0 Proxy_builder) Build() *Proxy {
 	x.xxx_hidden_ProxyIps = &b.ProxyIps
 	x.xxx_hidden_ProxyId = b.ProxyId
 	x.xxx_hidden_Region = b.Region
+	if b.CreatedBy != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
+		x.xxx_hidden_CreatedBy = b.CreatedBy
+	}
+	if b.CreatedByAvatarUrl != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
+		x.xxx_hidden_CreatedByAvatarUrl = b.CreatedByAvatarUrl
+	}
 	return m0
 }
 
@@ -85727,7 +85795,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\vExecCommand\x12\x12\n" +
 	"\x04argv\x18\x01 \x03(\tR\x04argvB\r\n" +
 	"\vprobe_oneofB\x0e\n" +
-	"\f_interval_ms\"\xcc\x01\n" +
+	"\f_interval_ms\"\xd1\x02\n" +
 	"\x05Proxy\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -85735,7 +85803,12 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\x122\n" +
 	"\tproxy_ips\x18\x04 \x03(\v2\x15.modal.client.ProxyIpR\bproxyIps\x12\x19\n" +
 	"\bproxy_id\x18\x05 \x01(\tR\aproxyId\x12\x16\n" +
-	"\x06region\x18\x06 \x01(\tR\x06region\".\n" +
+	"\x06region\x18\x06 \x01(\tR\x06region\x12\"\n" +
+	"\n" +
+	"created_by\x18\a \x01(\tH\x00R\tcreatedBy\x88\x01\x01\x126\n" +
+	"\x15created_by_avatar_url\x18\b \x01(\tH\x01R\x12createdByAvatarUrl\x88\x01\x01B\r\n" +
+	"\v_created_byB\x18\n" +
+	"\x16_created_by_avatar_url\".\n" +
 	"\x11ProxyAddIpRequest\x12\x19\n" +
 	"\bproxy_id\x18\x01 \x01(\tR\aproxyId\"F\n" +
 	"\x12ProxyAddIpResponse\x120\n" +
@@ -90349,6 +90422,7 @@ func file_modal_proto_api_proto_init() {
 		(*probe_TcpPort)(nil),
 		(*probe_ExecCommand_)(nil),
 	}
+	file_modal_proto_api_proto_msgTypes[405].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[441].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[444].OneofWrappers = []any{
 		(*sandbox_OpenPorts)(nil),
