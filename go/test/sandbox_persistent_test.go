@@ -193,6 +193,24 @@ func TestPersistentSandboxCreateMock(t *testing.T) {
 	g.Expect(def.GetTimeoutSecs()).To(gomega.Equal(uint32(60 * 60)))
 	g.Expect(def.GetIdleTimeoutSecs()).To(gomega.Equal(uint32(5 * 60)))
 	g.Expect(def.GetName()).To(gomega.BeEmpty())
+	g.Expect(def.GetResumeOnConnect()).To(gomega.BeFalse())
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestPersistentSandboxCreateResumeOnConnectMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	var createReq *pb.SxSandboxCreateRequest
+	mockPersistentSandboxCreate(t, g, mock, &modal.SandboxCreateParams{
+		EncryptedPorts:      []int{8080},
+		ExperimentalOptions: map[string]any{"resume_on_connect": true},
+	}, &createReq)
+
+	def := createReq.GetDefinition()
+	g.Expect(def.GetResumeOnConnect()).To(gomega.BeTrue())
+	g.Expect(def.GetExperimentalOptionsV2()).NotTo(gomega.HaveKey("resume_on_connect"))
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 

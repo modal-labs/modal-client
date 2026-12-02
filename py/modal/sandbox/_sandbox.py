@@ -295,6 +295,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             experimental_options: Experimental options to pass to the sandbox. For persistent Sandboxes,
                 `drain_timeout_secs` sets how long, in seconds, running exec commands may finish when the Sandbox
                 pauses at its session or idle timeout. New exec commands are refused meanwhile. Defaults to 60.
+                `resume_on_connect`, if True, resumes the paused Sandbox when a client connects to one of its
+                `encrypted_ports`. It can't be combined with `block_network` or `custom_domain`.
             _experimental_enable_snapshot: Enable memory snapshots.
             client: Modal Client to use for the sandbox.
             environment_name: *DEPRECATED* Optionally override the default environment
@@ -345,6 +347,11 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             raise InvalidError(
                 f'`experimental_options["drain_timeout_secs"]` must be an int, got {type(drain_timeout).__name__}.'
             )
+        resume_on_connect = experimental_options.pop("resume_on_connect", None)
+        if resume_on_connect is not None and not isinstance(resume_on_connect, bool):
+            raise InvalidError(
+                f'`experimental_options["resume_on_connect"]` must be a bool, got {type(resume_on_connect).__name__}.'
+            )
 
         create_args = SandboxCreateArgs(
             args=args,
@@ -384,6 +391,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             runtime=runtime,
             persistent=_experimental_persistent,
             drain_timeout=drain_timeout,
+            resume_on_connect=resume_on_connect,
         )
         impl = await impl_class_for_create_args(create_args).create(create_args, app=app, client=client)
         return _Sandbox._from_impl(impl)

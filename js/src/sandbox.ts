@@ -432,7 +432,10 @@ export type SandboxCreateParams = {
    * as noted. For persistent Sandboxes, set `drain_timeout_secs` to a whole
    * number to choose how many seconds running exec commands may finish when
    * the Sandbox pauses at its session or idle timeout. New exec commands are
-   * refused meanwhile. It defaults to 60.
+   * refused meanwhile. It defaults to 60. For persistent Sandboxes, set
+   * `resume_on_connect` to `true` to resume the paused Sandbox when a client
+   * connects to one of its `encryptedPorts`; it can't be combined with
+   * `blockNetwork` or `customDomain`.
    */
   experimentalOptions?: Record<string, any>;
 
@@ -456,6 +459,14 @@ export type SandboxCreateParams = {
  * @hidden
  */
 export const DRAIN_TIMEOUT_SECS_OPTION = "drain_timeout_secs";
+
+/**
+ * The experimental option that resumes a paused persistent Sandbox when a
+ * client connects to one of its encrypted ports.
+ * @internal
+ * @hidden
+ */
+export const RESUME_ON_CONNECT_OPTION = "resume_on_connect";
 
 /**
  * {@link SandboxCreateParams}, plus what the SDK derives from them for the
@@ -649,6 +660,20 @@ export async function buildSandboxCreateRequestProto(
       'Experimental option "drain_timeout_secs" is only supported for experimental persistent Sandboxes.',
     );
   }
+  const resumeOnConnect: unknown =
+    params.experimentalOptions?.[RESUME_ON_CONNECT_OPTION];
+  if (resumeOnConnect !== undefined) {
+    if (!params.experimentalPersistent) {
+      throw new InvalidError(
+        'Experimental option "resume_on_connect" is only supported for experimental persistent Sandboxes.',
+      );
+    }
+    if (typeof resumeOnConnect !== "boolean") {
+      throw new InvalidError(
+        `Experimental option "resume_on_connect" must be a boolean, got ${typeof resumeOnConnect}.`,
+      );
+    }
+  }
 
   if (params.workdir && !isAbsoluteSandboxPath(params.workdir)) {
     throw new Error(`workdir must be an absolute path, got: ${params.workdir}`);
@@ -806,7 +831,10 @@ export async function buildSandboxCreateRequestProto(
     params.experimentalOptions
       ? Object.entries(params.experimentalOptions).reduce(
           (acc, [name, value]) => {
-            if (name === DRAIN_TIMEOUT_SECS_OPTION) {
+            if (
+              name === DRAIN_TIMEOUT_SECS_OPTION ||
+              name === RESUME_ON_CONNECT_OPTION
+            ) {
               return acc;
             }
             if (typeof value !== "boolean" && typeof value !== "string") {
@@ -841,6 +869,7 @@ export async function buildSandboxCreateRequestProto(
           ? params.idleTimeoutMs / 1000
           : undefined,
       drainTimeoutSecs: params.drainTimeoutSecs,
+      resumeOnConnect: resumeOnConnect === true,
       workdir: params.workdir ?? undefined,
       networkAccess,
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- implements the deprecated parameter

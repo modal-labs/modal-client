@@ -199,6 +199,27 @@ test("create rejects a drain timeout for an ordinary Sandbox", async () => {
   ).rejects.toThrow(InvalidError);
 });
 
+test("create sends resume_on_connect, off by default", async () => {
+  const { createReq: defaultReq } = await createPersistent();
+  expect(defaultReq.definition.resumeOnConnect).toBe(false);
+
+  const { createReq } = await createPersistent({
+    encryptedPorts: [8080],
+    experimentalOptions: { resume_on_connect: true },
+  });
+  expect(createReq.definition.resumeOnConnect).toBe(true);
+  expect(createReq.definition.experimentalOptionsV2).toEqual({});
+});
+
+test("create rejects resume_on_connect for an ordinary Sandbox", async () => {
+  const { mc, app, image } = setup();
+  await expect(
+    mc.sandboxes.create(app, image, {
+      experimentalOptions: { resume_on_connect: true },
+    }),
+  ).rejects.toThrow(InvalidError);
+});
+
 test("create requests the v2 OIDC subject", async () => {
   // Leave includeOidcIdentityToken unset because a CloudBucketMount also gets an identity token.
   const { mock, createReq } = await createPersistent();
@@ -231,6 +252,10 @@ test.each<[string, SandboxCreateParams]>([
   [
     "a drain timeout that isn't a number",
     { experimentalOptions: { drain_timeout_secs: "60" } },
+  ],
+  [
+    "a resume_on_connect that isn't a boolean",
+    { experimentalOptions: { resume_on_connect: "true" } },
   ],
 ])("create rejects %s for persistent Sandboxes", async (_name, params) => {
   const { mc, app, image } = setup();

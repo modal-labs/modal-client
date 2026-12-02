@@ -471,6 +471,7 @@ class SandboxCreateArgs:
     runtime: SandboxRuntime | None = None
     persistent: bool = False
     drain_timeout: int | None = None
+    resume_on_connect: bool | None = None
 
 
 class SandboxCreateCommon:
@@ -487,6 +488,10 @@ class SandboxCreateCommon:
         if a.drain_timeout is not None and not a.persistent:
             raise InvalidError(
                 '`experimental_options["drain_timeout_secs"]` is only supported for experimental persistent Sandboxes.'
+            )
+        if a.resume_on_connect is not None and not a.persistent:
+            raise InvalidError(
+                '`experimental_options["resume_on_connect"]` is only supported for experimental persistent Sandboxes.'
             )
         _validate_exec_args(a.args)
         if a.name is not None:
@@ -590,6 +595,7 @@ class SandboxCreateCommon:
             timeout_secs=self.timeout,
             idle_timeout_secs=a.idle_timeout,
             drain_timeout_secs=a.drain_timeout,
+            resume_on_connect=bool(a.resume_on_connect),
             workdir=a.workdir,
             cloud_provider_str=a.cloud if a.cloud else None,  # pyright: ignore[reportArgumentType]
             runtime=a.runtime or config.get("function_runtime"),

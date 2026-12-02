@@ -32,6 +32,10 @@ const (
 // whole seconds.
 const drainTimeoutSecsOption = "drain_timeout_secs"
 
+// The experimental option that resumes a paused persistent Sandbox when a
+// client connects to one of its encrypted ports.
+const resumeOnConnectOption = "resume_on_connect"
+
 // persistentDrainTimeout returns the drain timeout the "drain_timeout_secs"
 // experimental option sets, or the default when it is unset.
 func persistentDrainTimeout(options map[string]any) (time.Duration, error) {

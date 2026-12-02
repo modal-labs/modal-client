@@ -246,6 +246,29 @@ def test_regular_sandbox_rejects_drain_timeout(app, client, servicer):
     assert not servicer.sandbox_create_v2_requests
 
 
+def test_persistent_sandbox_resume_on_connect(app, client, servicer):
+    _create(app, client)
+    _create(app, client, encrypted_ports=[8080], experimental_options={"resume_on_connect": True})
+
+    default, opted_in = servicer.persistent_sandbox_create_requests
+    assert not default.definition.resume_on_connect
+    assert opted_in.definition.resume_on_connect
+    assert not opted_in.definition.experimental_options_v2
+
+
+def test_persistent_sandbox_rejects_resume_on_connect_of_wrong_type(app, client, servicer):
+    with pytest.raises(InvalidError, match="must be a bool"):
+        _create(app, client, experimental_options={"resume_on_connect": "true"})
+    assert not servicer.persistent_sandbox_create_requests
+
+
+def test_regular_sandbox_rejects_resume_on_connect(app, client, servicer):
+    for value in (True, False):
+        with pytest.raises(InvalidError, match="only supported for experimental persistent Sandboxes"):
+            Sandbox.create(app=app, experimental_options={"resume_on_connect": value}, client=client)
+    assert not servicer.sandbox_create_v2_requests
+
+
 def test_persistent_sandbox_create_requests_v2_oidc_subject(app, client, servicer):
     _create(app, client)
 

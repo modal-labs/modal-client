@@ -240,7 +240,7 @@ type SandboxCreateParams struct {
 	ReadinessProbe             *Probe            // Probe used to determine when the Sandbox is ready. If not configured, the Sandbox is ready when it starts.
 	Name                       string            // Optional name for the Sandbox. Unique within an App.
 	Tags                       map[string]string // Tags to attach to the Sandbox. Filterable via SandboxList.
-	ExperimentalOptions        map[string]any    // Experimental options. Values must be bool or string, except as noted. Set "enable_exit_snapshot" to true to capture a filesystem snapshot when the Sandbox exits, retrievable with Sandbox.ExperimentalGetExitSnapshot. For persistent Sandboxes, set "drain_timeout_secs" to an int to choose how many seconds running exec commands may finish when the Sandbox pauses at its session or idle timeout; new exec commands are refused meanwhile. It defaults to 60.
+	ExperimentalOptions        map[string]any    // Experimental options. Values must be bool or string, except as noted. Set "enable_exit_snapshot" to true to capture a filesystem snapshot when the Sandbox exits, retrievable with Sandbox.ExperimentalGetExitSnapshot. For persistent Sandboxes, set "drain_timeout_secs" to an int to choose how many seconds running exec commands may finish when the Sandbox pauses at its session or idle timeout; new exec commands are refused meanwhile. It defaults to 60. For persistent Sandboxes, set "resume_on_connect" to true to resume the paused Sandbox when a client connects to one of its EncryptedPorts; it can't be combined with BlockNetwork or CustomDomain.
 	CustomDomain               string            // If non-empty, connections to this Sandbox will be subdomains of this domain rather than the default. This requires prior manual setup by Modal and is only available for Enterprise customers.
 	IncludeOidcIdentityToken   bool              // If true, the sandbox will receive a MODAL_IDENTITY_TOKEN env var for OIDC-based auth (e.g. to AWS, GCP).
 	ExperimentalEnableSnapshot bool              // Enable memory snapshots.
@@ -513,6 +513,17 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 	if _, set := params.ExperimentalOptions[drainTimeoutSecsOption]; set && !params.ExperimentalPersistent {
 		return nil, InvalidError{Exception: `Experimental option "drain_timeout_secs" is only supported for experimental persistent Sandboxes.`}
 	}
+	var resumeOnConnect bool
+	if value, set := params.ExperimentalOptions[resumeOnConnectOption]; set {
+		if !params.ExperimentalPersistent {
+			return nil, InvalidError{Exception: `Experimental option "resume_on_connect" is only supported for experimental persistent Sandboxes.`}
+		}
+		v, ok := value.(bool)
+		if !ok {
+			return nil, InvalidError{Exception: fmt.Sprintf(`Experimental option "resume_on_connect" must be a bool, got %T.`, value)}
+		}
+		resumeOnConnect = v
+	}
 	var drainTimeoutSecs *uint32
 	if params.drainTimeout != 0 {
 		v := uint32(params.drainTimeout / time.Second)
@@ -576,7 +587,7 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 	// but for now we deliberately restrict values to booleans and strings.
 	protoExperimentalOptions := map[string]string{}
 	for name, value := range params.ExperimentalOptions {
-		if name == drainTimeoutSecsOption {
+		if name == drainTimeoutSecsOption || name == resumeOnConnectOption {
 			continue
 		}
 		switch v := value.(type) {
@@ -609,6 +620,7 @@ func buildSandboxCreateRequestProto(appID, imageID string, params SandboxCreateP
 			TimeoutSecs:                timeoutSecs,
 			IdleTimeoutSecs:            idleTimeoutSecs,
 			DrainTimeoutSecs:           drainTimeoutSecs,
+			ResumeOnConnect:            resumeOnConnect,
 			Workdir:                    workdir,
 			NetworkAccess:              networkAccess,
 			ExperimentalOutboundPolicy: params.ExperimentalOutboundPolicy.toProto(),

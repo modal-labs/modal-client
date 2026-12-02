@@ -3196,6 +3196,28 @@ func TestSandboxCreateDrainTimeout(t *testing.T) {
 	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue(), "ordinary Sandboxes don't drain")
 }
 
+func TestSandboxCreateResumeOnConnect(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	req, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+		ExperimentalPersistent: true,
+		ExperimentalOptions:    map[string]any{"resume_on_connect": true, "enable_exit_snapshot": true},
+	})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(req.GetDefinition().GetResumeOnConnect()).To(gomega.BeTrue())
+	g.Expect(req.GetDefinition().GetExperimentalOptionsV2()).To(gomega.Equal(map[string]string{"enable_exit_snapshot": "true"}))
+
+	for _, params := range []SandboxCreateParams{
+		{ExperimentalOptions: map[string]any{"resume_on_connect": true}},
+		{ExperimentalPersistent: true, ExperimentalOptions: map[string]any{"resume_on_connect": "true"}},
+	} {
+		_, err = buildSandboxCreateRequestProto("app-123", "img-456", params)
+		var invalidErr InvalidError
+		g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue(), "%+v: %v", params, err)
+	}
+}
+
 func TestPersistentDrainTimeout(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
