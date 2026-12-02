@@ -1125,9 +1125,7 @@ dependencies = [
     { name = "protobuf" },
     { name = "rich" },
     { name = "synchronicity" },
-    { name = "toml" },
     { name = "types-certifi" },
-    { name = "types-toml" },
     { name = "typing-extensions" },
     { name = "watchfiles" },
 ]
@@ -1179,7 +1177,6 @@ dev = [
     { name = "types-requests" },
     { name = "types-setuptools" },
     { name = "types-six" },
-    { name = "types-toml" },
     { name = "tzdata" },
     { name = "wheel" },
     { name = "zstandard" },
@@ -1202,9 +1199,7 @@ requires-dist = [
     { name = "python-socks", extras = ["asyncio"], marker = "extra == 'api-proxy-support'", specifier = ">=2.5" },
     { name = "rich", specifier = ">=12.0.0" },
     { name = "synchronicity", specifier = "~=0.12.7" },
-    { name = "toml" },
     { name = "types-certifi" },
-    { name = "types-toml" },
     { name = "typing-extensions", specifier = "~=4.6" },
     { name = "typing-extensions", marker = "python_full_version >= '3.15'", specifier = ">=4.14" },
     { name = "watchfiles" },
@@ -1249,7 +1244,6 @@ dev = [
     { name = "types-requests", specifier = "~=2.31.0" },
     { name = "types-setuptools", specifier = "~=57.4.11" },
     { name = "types-six", specifier = "~=1.16.21" },
-    { name = "types-toml", specifier = "~=0.10.4" },
     { name = "tzdata" },
     { name = "wheel", specifier = "~=0.38.1" },
     { name = "zstandard", specifier = "~=0.25.0" },
@@ -2331,15 +2325,6 @@ compile = [
 ]
 
 [[package]]
-name = "toml"
-version = "0.10.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/be/ba/1f744cdc819428fc6b5084ec34d9b30660f6f9daaf70eead706e3203ec3c/toml-0.10.2.tar.gz", hash = "sha256:b3bda1d108d5dd99f4a20d24d9c348e91c4db7ab1b749200bded2f839ccbe68f", size = 22253, upload-time = "2020-11-01T01:40:22.204Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/6f/7120676b6d73228c96e17f1f794d8ab046fc910d781c8d151120c3f1569e/toml-0.10.2-py2.py3-none-any.whl", hash = "sha256:806143ae5bfb6a3c6e736a764057db0e6a0e05e338b5630894a5f779cabb4f9b", size = 16588, upload-time = "2020-11-01T01:40:20.672Z" },
-]
-
-[[package]]
 name = "tuf"
 version = "7.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2416,15 +2401,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/09/d6/fbea3d9fc8388abd98081c33ae4ca9ed5b11e947409ccbf85467df49bfe4/types-six-1.16.21.20241105.tar.gz", hash = "sha256:ce3534c38079ec3242f4a20376283eb265a3837f80592b0ecacb14bd41acc29e", size = 10523, upload-time = "2024-11-05T02:41:21.869Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4e/1f/5d6b57b58591f7f70ee7cee6c804280d60ab9ffe5968f205519c0ff9bf3a/types_six-1.16.21.20241105-py3-none-any.whl", hash = "sha256:8b4b29e5c8fe7f1131be8f3cb7cedbcd8bb889707336f32c3fb332c9b1c71991", size = 15371, upload-time = "2024-11-05T02:41:20.387Z" },
-]
-
-[[package]]
-name = "types-toml"
-version = "0.10.8.20260518"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4b/11/6ece999e91f2ccb848ab4420f3f4816e78ac0541f739e6864affdaaa5737/types_toml-0.10.8.20260518.tar.gz", hash = "sha256:80e10facd24fdeda9d5c672187d72be3ac284843788d67f5aae59e3e016db6fe", size = 9419, upload-time = "2026-05-18T06:02:16.719Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/25/489751806bf5c95e4007f8e17409199c54d31e49ffbea07c5729b1286c8e/types_toml-0.10.8.20260518-py3-none-any.whl", hash = "sha256:0e564ab05f6fde62a315b3b5a9b6624fda569399795d30a37e64705a70459303", size = 9669, upload-time = "2026-05-18T06:02:15.86Z" },
 ]
 
 [[package]]

@@ -14,6 +14,7 @@ from ._utils.http_utils import run_temporary_http_server
 from .client import _Client
 from .config import (
     DEFAULT_SERVER_URL,
+    _check_user_config_serializable,
     _lookup_workspace,
     _read_user_config,
     _store_user_config,
@@ -90,6 +91,8 @@ async def _new_token(
     delete_existing: bool = False,
 ):
     server_url = config.get("server_url", profile=profile)
+    # The token flow creates a token that only this process can save, so fail before creating it.
+    _check_user_config_serializable()
 
     output = OutputManager.get()
     result: api_pb2.TokenFlowWaitResponse | None = None

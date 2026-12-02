@@ -16,6 +16,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import tomllib
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from importlib import resources
@@ -26,7 +27,6 @@ from unittest import mock
 
 import click
 import pytest_asyncio
-import toml
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpclib import GRPCError, Status
@@ -1293,7 +1293,7 @@ def test_app_token_new(servicer, set_env_client, server_url_env, modal_config, m
 
     with modal_config() as config_file_path:
         run_cli_command(["token", "new", "--profile", "_test"])
-        assert "_test" in toml.load(config_file_path)
+        assert "_test" in tomllib.loads(Path(config_file_path).read_text(encoding="utf-8"))
         assert servicer.token_flow_expires_in_seconds == 0
 
 
@@ -2865,7 +2865,7 @@ def test_app_setup(servicer, set_env_client, server_url_env, modal_config, mock_
 
     with modal_config() as config_file_path:
         run_cli_command(["setup", "--profile", "_test"])
-        assert "_test" in toml.load(config_file_path)
+        assert "_test" in tomllib.loads(Path(config_file_path).read_text(encoding="utf-8"))
 
 
 app_file = Path("app_run_tests") / "default_app.py"
@@ -10270,3 +10270,13 @@ def test_command_suggestion_skips_help_options_and_dynamic_run_refs(servicer, mo
         with mock_dir({"suggest_app.py": _SUGGEST_APP}):
             run_cli_command(["run", "suggest_app.py::trian"], expected_exit_code=1)
     assert not ctx.get_requests("CliCommandSuggest")
+
+
+def test_app_token_new_fails_before_creating_token_if_config_is_not_serializable(
+    servicer, set_env_client, server_url_env, modal_config, mock_webbrowser
+):
+    mock_webbrowser()
+    with modal_config("[default]\ncreated = 2024-01-01\n"):
+        res = run_cli_command(["token", "new", "--profile", "_test"], expected_exit_code=1)
+        assert "Can't write the modal configuration" in str(res.exception)
+        assert servicer.token_flow_localhost_port is None

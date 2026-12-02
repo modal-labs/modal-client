@@ -109,18 +109,21 @@ Some "meta-options" are set using environment variables only:
   and switch between them. It defaults to "default".
 """
 
+import locale
 import logging
 import os
 import re
+import tomllib
 import typing
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from google.protobuf.empty_pb2 import Empty
 
 from modal_proto import api_pb2
 
+from ._utils import toml_utils
 from ._utils.deprecation import deprecation_warning
 from ._utils.logger import configure_logger
 from .exception import AuthError, InvalidError, NotFoundError
@@ -137,9 +140,7 @@ user_config_path: str = os.environ.get("MODAL_CONFIG_PATH") or os.path.expanduse
 
 def _is_remote() -> bool:
     # We want to prevent read/write on a modal config file in the container
-    # environment, both because that doesn't make sense and might cause weird
-    # behavior, and because we want to keep the `toml` dependency out of the
-    # container runtime.
+    # environment because that doesn't make sense and might cause weird behavior.
     return os.environ.get("MODAL_IS_REMOTE") == "1"
 
 
@@ -197,15 +198,25 @@ def _agent_environment() -> str | None:
     return None
 
 
+def _decode_user_config(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # TOML is UTF-8, but config files written by older Modal SDK versions use the platform's default
+        # encoding, which is not UTF-8 on some Windows systems. Writes are always UTF-8.
+        try:
+            return raw.decode(locale.getpreferredencoding(False))
+        except UnicodeDecodeError:
+            pass
+        raise
+
+
 def _read_user_config():
     config_data = {}
     if not _is_remote() and os.path.exists(user_config_path):
-        # Defer toml import so we don't need it in the container runtime environment
-        import toml
-
         try:
-            with open(user_config_path) as f:
-                config_data = toml.load(f)
+            with open(user_config_path, "rb") as f:
+                config_data = tomllib.loads(_decode_user_config(f.read()))
         except Exception as exc:
             config_problem = str(exc)
         else:
@@ -566,7 +577,7 @@ configure_logger(logger, config["loglevel"], config["log_format"])
 
 
 def _store_user_config(
-    new_settings: dict[str, Any],
+    new_settings: Mapping[str, str | bool | int | float],
     profile: str | None = None,
     active_profile: str | None = None,
 ):
@@ -585,15 +596,31 @@ def _store_user_config(
     _write_user_config(user_config)
 
 
+def _serialize_user_config(user_config) -> bytes:
+    try:
+        return toml_utils.dumps(user_config)
+    except (TypeError, ValueError) as exc:
+        raise InvalidError(f"Can't write the modal configuration to {user_config_path}: {exc}") from exc
+
+
+def _check_user_config_serializable() -> None:
+    """Raise `InvalidError` if the config file holds values that can't be written back.
+
+    Call this before an action whose result must be saved to the config file and can't be repeated safely.
+    """
+    if not _is_remote():
+        _serialize_user_config(_read_user_config())
+
+
 def _write_user_config(user_config):
     if _is_remote():
         raise InvalidError("Can't update config file in remote environment.")
 
-    # Defer toml import so we don't need it in the container runtime environment
-    import toml
+    content = _serialize_user_config(user_config)
 
-    with open(user_config_path, "w") as f:
-        toml.dump(user_config, f)
+    # Serializing before opening the file means a value that can't be written leaves the file untouched.
+    with open(user_config_path, "wb") as f:
+        f.write(content)
 
 
 # Make sure all deprecation warnings are shown

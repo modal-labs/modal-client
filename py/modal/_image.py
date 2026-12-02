@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import sys
+import tomllib
 import typing
 import warnings
 from collections.abc import Callable, Collection, Sequence
@@ -1547,10 +1548,8 @@ class _Image(_Object, type_prefixes=("im",)):
             secrets = [*secrets, _Secret.from_dict(env)]
 
         def build_dockerfile(version: ImageBuilderVersion) -> DockerfileSpec:
-            # Defer toml import so we don't need it in the container runtime environment
-            import toml
-
-            config = toml.load(os.path.expanduser(pyproject_toml))
+            with open(os.path.expanduser(pyproject_toml), "rb") as f:
+                config = tomllib.load(f)
 
             dependencies = []
             if "project" not in config or "dependencies" not in config["project"]:
@@ -1899,10 +1898,8 @@ class _Image(_Object, type_prefixes=("im",)):
             if not os.path.exists(pyproject_toml):
                 raise InvalidError(f"Expected {pyproject_toml} to exist")
 
-            import toml
-
-            with open(pyproject_toml) as f:
-                pyproject_toml_content = toml.load(f)
+            with open(pyproject_toml, "rb") as f:
+                pyproject_toml_content = tomllib.load(f)
 
             if (
                 "tool" in pyproject_toml_content

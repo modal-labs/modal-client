@@ -5,8 +5,7 @@ import pathlib
 import pytest
 import subprocess
 import sys
-
-import toml
+import tomllib
 
 import modal
 from modal._utils.async_utils import synchronize_api
@@ -38,6 +37,11 @@ def _cli(args, env={}):
 def _get_config(env={}):
     stdout = _cli(["config", "show", "--no-redact"], env=env)
     return json.loads(stdout)
+
+
+def _load_toml(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)
 
 
 def test_config():
@@ -140,7 +144,7 @@ def test_config_store_user(servicer, modal_config):
         assert config["token_secret"] == "xyz"
 
         # Test that only the first profile was explicitly activated
-        for profile, profile_config in toml.load(config_file_path).items():
+        for profile, profile_config in _load_toml(config_file_path).items():
             if profile == "test-username":
                 assert profile_config["active"] is True
             else:
@@ -148,14 +152,14 @@ def test_config_store_user(servicer, modal_config):
 
         # Check that we can overwrite the default profile
         _cli(["token", "set", "--token-id", "ABC", "--token-secret", "XYZ"], env=env)
-        assert toml.load(config_file_path)["test-username"]["token_id"] == "ABC"
+        assert _load_toml(config_file_path)["test-username"]["token_id"] == "ABC"
 
         # Check that we activate a profile by default while setting a token
         _cli(
             ["token", "set", "--token-id", "foo3", "--token-secret", "bar3", "--profile", "prof_3"],
             env=env,
         )
-        for profile, profile_config in toml.load(config_file_path).items():
+        for profile, profile_config in _load_toml(config_file_path).items():
             if profile == "prof_3":
                 assert profile_config["active"] is True
             else:
@@ -262,7 +266,7 @@ def test_malformed_config_better(modal_config):
     [default]
     token_id
     """
-    with pytest.raises(InvalidError, match="Key name found without value"):
+    with pytest.raises(InvalidError, match="Expected '=' after a key"):
         with modal_config(modal_toml):
             pass
 
@@ -308,3 +312,64 @@ def test_extra_headers_parsing(input, output, failure_message):
     elif failure_message is not None:
         with pytest.raises(ValueError, match=failure_message):
             _transform_headers(input)
+
+
+def test_config_set_round_trips_awkward_values(modal_config):
+    modal_toml = """
+    [default]
+    active = true
+    token_id = "ak-abc"
+    retries = 3
+    ratio = 0.5
+
+    ["team.prod"]
+    token_id = "ak-prod"
+    """
+    value = 'say "hi" \\ back\tslash\nnewline é 😀 del\x7f'
+    with modal_config(modal_toml) as config_file_path:
+        _cli(["config", "set", "note", value], env={"MODAL_PROFILE": "team.prod"})
+        assert _load_toml(config_file_path) == {
+            "default": {"active": True, "token_id": "ak-abc", "retries": 3, "ratio": 0.5},
+            "team.prod": {"token_id": "ak-prod", "note": value},
+        }
+
+
+def test_config_set_leaves_file_untouched_on_unsupported_value(modal_config):
+    modal_toml = """
+    [default]
+    token_id = "ak-abc"
+    created = 2024-01-01
+    """
+    with modal_config(modal_toml) as config_file_path:
+        before = pathlib.Path(config_file_path).read_bytes()
+        with pytest.raises(CLIException, match="Can't write key 'created' of table 'default'"):
+            _cli(["config", "set", "note", "hello"])
+        assert pathlib.Path(config_file_path).read_bytes() == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Creating symlinks needs extra privileges on Windows")
+def test_config_set_keeps_symlinked_config(modal_config, tmp_path):
+    with modal_config("[default]\ntoken_id = 'ak-abc'\n") as config_file_path:
+        link = tmp_path / "linked.modal.toml"
+        link.symlink_to(config_file_path)
+        _cli(["config", "set", "note", "hello"], env={"MODAL_CONFIG_PATH": str(link)})
+        assert link.is_symlink()
+        assert _load_toml(config_file_path)["default"] == {"token_id": "ak-abc", "note": "hello"}
+
+
+def test_config_set_creates_missing_config(tmp_path):
+    config_path = tmp_path / ".modal.toml"
+    _cli(["config", "set", "note", "hello"], env={"MODAL_CONFIG_PATH": str(config_path), "MODAL_PROFILE": "default"})
+    assert _load_toml(config_path) == {"default": {"note": "hello"}}
+
+
+def test_config_reads_legacy_locale_encoded_file(tmp_path, monkeypatch):
+    from modal import config as config_module
+
+    # A config written in a non-UTF-8 platform encoding, as on some Windows systems.
+    config_path = tmp_path / ".modal.toml"
+    config_path.write_bytes('["café"]\ntoken_id = "ak-abc"\n'.encode("cp1252"))
+    monkeypatch.setattr(config_module.locale, "getpreferredencoding", lambda do_setlocale=True: "cp1252")
+    monkeypatch.setattr(config_module, "user_config_path", str(config_path))
+
+    assert config_module._read_user_config() == {"café": {"token_id": "ak-abc"}}
