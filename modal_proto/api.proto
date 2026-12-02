@@ -5231,10 +5231,10 @@ message ServiceUser {
   }
 
   string name = 1;
-  
+
   // Deprecated: use tokens instead
-  string token_id = 2; 
-  
+  string token_id = 2;
+
   string created_by = 3;
   double created_at = 4;
   double last_used_at = 5;
@@ -5444,12 +5444,30 @@ message SxSandboxGetRequest {
 }
 
 message SxSandboxGetResponse {
+  // Fields 1-3 repeat the same fields of sandbox, for clients that read them
+  // here.
+  string sx_id = 1;
+  optional string current_sandbox_id = 2;
+  google.protobuf.Timestamp terminated_at = 3;
+  SxSandboxInfo sandbox = 4;
+}
+
+message SxSandboxInfo {
   string sx_id = 1;
   // The Sandbox of the most recent session that started, which may be running or already finished. Unset if no
   // session has started.
   optional string current_sandbox_id = 2;
   // Set once the SX Sandbox is terminated; unset otherwise.
   google.protobuf.Timestamp terminated_at = 3;
+  // The App the SX Sandbox belongs to.
+  string app_id = 4;
+  // What the SX Sandbox was created with. Every session runs with these
+  // resources, regions and timeout. The first session starts from image_id;
+  // later ones resume from the state the previous session saved.
+  string image_id = 5;
+  ResourceInfo resource_info = 6;
+  repeated string regions = 7;
+  uint32 timeout_secs = 8;
 }
 
 message SxSandboxNameLookup {
