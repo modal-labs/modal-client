@@ -106,16 +106,25 @@ class FilePatternMatcher(_AbstractPatternMatcher):
     def _parse_patterns(self, patterns: Sequence[str]) -> list[Pattern]:
         parsed_patterns = []
         for pattern in list(patterns):
-            pattern = pattern.strip().strip(os.path.sep)
-            if not pattern:
-                continue
-            pattern = os.path.normpath(pattern)
-            new_pattern = Pattern()
-            if pattern[0] == "!":
-                if len(pattern) == 1:
-                    raise ValueError('Illegal exclusion pattern: "!"')
-                new_pattern.exclusion = True
+            # Parse the "!" before cleaning the path, so the cleaning applies to exclusions too and
+            # ".." can't consume the "!". As in Docker, "!/path" and "!foo/../path" both mean "!path".
+            pattern = pattern.strip()
+            exclusion = pattern.startswith("!")
+            if exclusion:
+                pattern = pattern[1:].strip()
+            if pattern:
+                pattern = os.path.normpath(pattern).strip(os.path.sep)
+            if not exclusion and pattern.startswith("!"):
+                # A "!" uncovered by the cleaning also marks an exclusion: Docker checks for it once when
+                # reading the ignore file and again when compiling the pattern, so "/!path" means "!path".
+                exclusion = True
                 pattern = pattern[1:]
+            if not pattern:
+                if exclusion:
+                    raise ValueError('Illegal exclusion pattern: "!"')
+                continue
+            new_pattern = Pattern()
+            new_pattern.exclusion = exclusion
             # In Python, we can proceed without explicit syntax checking
             new_pattern.cleaned_pattern = pattern
             new_pattern.dirs = pattern.split(os.path.sep)

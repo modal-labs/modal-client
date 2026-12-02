@@ -43,6 +43,16 @@ def test_exclusion_pattern_matches_pattern_after():
     assert not FilePatternMatcher("*.go", "!fileutils.go")._matches("fileutils.go")
 
 
+@pytest.mark.parametrize(
+    "exclusion",
+    ["!keep.txt", "!/keep.txt", "/!keep.txt", "! keep.txt", "!keep.txt/", "!/../keep.txt", "!foo/../keep.txt"],
+)
+def test_exclusion_pattern_is_cleaned(exclusion):
+    matcher = FilePatternMatcher("*.txt", exclusion)
+    assert not matcher(Path("keep.txt"))
+    assert matcher(Path("other.txt"))
+
+
 def test_exclusion_pattern_matches_whole_directory():
     assert not FilePatternMatcher("*.go")._matches(".")
 
