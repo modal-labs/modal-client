@@ -38,6 +38,7 @@ import type { OutboundPolicy } from "./outbound_policy";
 import { type ModalClient } from "./client";
 import type { Logger } from "./logger";
 import { SandboxFilesystem } from "./sandbox_fs";
+import { isAbsoluteSandboxPath } from "./sandbox_fs_utils";
 import { SidecarService } from "./sandbox_sidecar";
 import {
   decodeTextIter,
@@ -649,7 +650,7 @@ export async function buildSandboxCreateRequestProto(
     );
   }
 
-  if (params.workdir && !params.workdir.startsWith("/")) {
+  if (params.workdir && !isAbsoluteSandboxPath(params.workdir)) {
     throw new Error(`workdir must be an absolute path, got: ${params.workdir}`);
   }
 
@@ -1290,7 +1291,7 @@ export function validateExecArgs(args: string[]): void {
 }
 
 export function validateWorkdir(workdir: string | undefined): void {
-  if (workdir !== undefined && !workdir.startsWith("/")) {
+  if (workdir !== undefined && !isAbsoluteSandboxPath(workdir)) {
     throw new InvalidError(`workdir must be an absolute path, got: ${workdir}`);
   }
 }

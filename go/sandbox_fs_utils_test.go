@@ -387,3 +387,13 @@ func TestExpandWatchFilterPreservesOrderAndExpandsModifyInPlace(t *testing.T) {
 	g.Expect(result).To(gomega.ContainElements("Create", "Modify", "Rename", "RenameFrom", "RenameTo"))
 	g.Expect(result[0]).To(gomega.Equal("Create"))
 }
+
+func TestValidateAbsoluteRemotePath(t *testing.T) {
+	g := gomega.NewWithT(t)
+	for _, path := range []string{`C:\work`, "d:/work", "//tmp/work"} {
+		g.Expect(validateAbsoluteRemotePath(path, "Stat")).To(gomega.Succeed(), path)
+	}
+	for _, path := range []string{"C:work", `\work`, `\\server\share`, "/foo\x00bar", "ß:/work"} {
+		g.Expect(validateAbsoluteRemotePath(path, "Stat")).To(gomega.BeAssignableToTypeOf(InvalidError{}), path)
+	}
+}

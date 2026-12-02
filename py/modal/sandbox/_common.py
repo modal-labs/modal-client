@@ -36,6 +36,7 @@ from .._utils.function_utils import parse_gpu_config
 from .._utils.grpc_utils import Retry
 from .._utils.mount_utils import validate_volumes, validate_volumes_by_object_id
 from .._utils.name_utils import check_object_name
+from .._utils.sandbox_fs_utils import is_absolute_sandbox_path
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount
 from ..config import config, logger
@@ -267,6 +268,11 @@ def _validate_exec_args(args: Sequence[str]) -> None:
         )
 
 
+def _validate_workdir(workdir: str | None) -> None:
+    if workdir is not None and not is_absolute_sandbox_path(workdir):
+        raise InvalidError(f"workdir must be an absolute path, got: {workdir}")
+
+
 def _build_outbound_network_access(
     block_network: bool,
     outbound_cidr_allowlist: Sequence[str] | None,
@@ -485,8 +491,7 @@ class SandboxCreateCommon:
         _validate_exec_args(a.args)
         if a.name is not None:
             check_object_name(a.name, "Sandbox")
-        if a.workdir is not None and not a.workdir.startswith("/"):
-            raise InvalidError(f"workdir must be an absolute path, got: {a.workdir}")
+        _validate_workdir(a.workdir)
         _validate_sandbox_runtime(a.runtime)
         gpus = a.gpu if isinstance(a.gpu, list) else [a.gpu]
         if a.gpu is not None and not all(isinstance(gpu, str) for gpu in gpus):
@@ -1150,8 +1155,7 @@ async def exec_via_tcr(
     bufsize: Literal[-1, 1],
     container_id: str | None,
 ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
-    if workdir is not None and not workdir.startswith("/"):
-        raise InvalidError(f"workdir must be an absolute path, got: {workdir}")
+    _validate_workdir(workdir)
     _validate_exec_args(args)
 
     secrets = list(secrets or [])

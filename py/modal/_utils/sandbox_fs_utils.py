@@ -3,7 +3,6 @@ import json
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import NoReturn
 
 from ..config import logger
@@ -332,8 +331,13 @@ def make_watch_command(
     )
 
 
+def is_absolute_sandbox_path(path: str) -> bool:
+    """Accept POSIX roots and fully qualified drive letters regardless of the client's OS."""
+    return "\x00" not in path and (path.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", path) is not None)
+
+
 def validate_absolute_remote_path(remote_path: str, operation: str) -> None:
-    if not PurePosixPath(remote_path).is_absolute():
+    if not is_absolute_sandbox_path(remote_path):
         raise InvalidError(f"Sandbox.filesystem.{operation}() currently only supports absolute remote_path values")
 
 

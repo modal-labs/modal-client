@@ -195,3 +195,37 @@ test("SandboxFsWriteTextErrorsOnNonStringData", async () => {
     fs.writeText(new Uint8Array([1]), "/tmp/unused.txt"),
   ).rejects.toThrow(TypeError);
 });
+
+test.each(["C:\\work\\a.txt", "d:/work/a.txt", "//work/a.txt"])(
+  "stat accepts the path returned by a directory listing (%s)",
+  async (path) => {
+    const entry = { name: "a.txt", path, type: "file", size: 5 };
+    const guestFs = new SandboxFilesystem(async ([, command]) => {
+      const request = JSON.parse(command);
+      const listing = "ListFiles" in request;
+      expect(request).toEqual(
+        listing
+          ? { ListFiles: { path: "/work" } }
+          : { Stat: { path: entry.path } },
+      );
+      return {
+        wait: async () => 0,
+        stdout: {
+          readText: async () => JSON.stringify(listing ? [entry] : entry),
+        },
+      } as FakeProcess;
+    });
+
+    const [listed] = await guestFs.listFiles("/work");
+    const result = await guestFs.stat(listed.path);
+    expect(result.path).toBe(entry.path);
+    expect(result.size).toBe(5);
+  },
+);
+
+test.each(["C:work", "\\work", "\\\\server\\share", "/foo\0bar", "ß:/work"])(
+  "stat rejects invalid remote path %j",
+  async (path) => {
+    await expect(fs.stat(path)).rejects.toThrow(InvalidError);
+  },
+);

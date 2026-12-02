@@ -10,9 +10,11 @@ from modal._utils.sandbox_fs_utils import (
     translate_exec_errors,
     translate_exec_unexpected_error,
     try_parse_error_payload,
+    validate_absolute_remote_path,
 )
 from modal.exception import (
     InternalError,
+    InvalidError,
     NotFoundError,
     SandboxFilesystemError,
 )
@@ -142,3 +144,14 @@ def test_make_watch_command_serializes_filter_and_timeout():
     assert parsed == {
         "Watch": {"path": "/tmp/dir", "recursive": True, "filter": ["Create", "Remove"], "timeout_secs": 30}
     }
+
+
+@pytest.mark.parametrize("path", [r"C:\work", "d:/work", "//tmp/work"])
+def test_filesystem_accepts_absolute_remote_path(path):
+    validate_absolute_remote_path(path, "stat")
+
+
+@pytest.mark.parametrize("path", ["C:work", r"\work", r"\\server\share", "/foo\0bar", "ß:/work"])
+def test_filesystem_rejects_invalid_remote_path(path):
+    with pytest.raises(InvalidError):
+        validate_absolute_remote_path(path, "stat")

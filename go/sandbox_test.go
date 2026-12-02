@@ -787,6 +787,11 @@ func TestTaskExecStartRequestProto_WithWorkdir(t *testing.T) {
 			workdir:     "tmp",
 			expectedErr: "workdir must be an absolute path",
 		},
+		{
+			name:     "drive letter",
+			workdir:  `C:\work`,
+			expected: `C:\work`,
+		},
 	}
 
 	for _, tt := range tests {

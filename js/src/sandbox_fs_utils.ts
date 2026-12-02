@@ -1,5 +1,3 @@
-import { posix } from "node:path";
-
 import { ClientError, Status } from "nice-grpc";
 
 import {
@@ -21,11 +19,19 @@ const logger = newLogger();
 
 export const SANDBOX_FS_TOOLS_PATH = "/__modal/.bin/modal-sandbox-fs-tools";
 
+/** @internal */
+export function isAbsoluteSandboxPath(path: string): boolean {
+  return (
+    !path.includes("\0") &&
+    (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path))
+  );
+}
+
 export function validateAbsoluteRemotePath(
   remotePath: string,
   operation: string,
 ): void {
-  if (!posix.isAbsolute(remotePath)) {
+  if (!isAbsoluteSandboxPath(remotePath)) {
     throw new InvalidError(
       `Sandbox.filesystem.${operation}() currently only supports absolute remotePath values`,
     );

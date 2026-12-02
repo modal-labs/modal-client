@@ -84,8 +84,14 @@ func translateExecError(ctx context.Context, log *slog.Logger, operation, remote
 	return SandboxFilesystemError{Exception: "An unexpected error occurred, please contact support@modal.com"}
 }
 
+var driveRoot = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
+
+func isAbsoluteSandboxPath(path string) bool {
+	return !strings.ContainsRune(path, 0) && (strings.HasPrefix(path, "/") || driveRoot.MatchString(path))
+}
+
 func validateAbsoluteRemotePath(remotePath, operation string) error {
-	if !strings.HasPrefix(remotePath, "/") {
+	if !isAbsoluteSandboxPath(remotePath) {
 		return InvalidError{Exception: fmt.Sprintf("Sandbox.filesystem.%s() currently only supports absolute remote_path values", operation)}
 	}
 	return nil

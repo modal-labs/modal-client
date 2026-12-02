@@ -1137,6 +1137,14 @@ def test_sandbox_create_and_exec_with_bad_args(app, servicer):
         sb.exec(*too_big_args)
 
 
+def test_sandbox_drive_letter_workdir(app, servicer):
+    workdir = r"C:\work"
+    sb = Sandbox.create(app=app, workdir=workdir)
+    assert servicer.sandbox_defs[0].workdir == workdir
+    with pytest.raises(InvalidError, match="workdir must be an absolute path"):
+        sb.exec("echo", "hi", workdir="C:relative")
+
+
 @skip_non_subprocess
 def test_sandbox_on_app_lookup(client, servicer, sandbox_subprocess):
     app = App.lookup("my-app", create_if_missing=True, client=client)

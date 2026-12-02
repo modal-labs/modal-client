@@ -3136,6 +3136,18 @@ test("buildTaskExecStartRequestProto with workdir", () => {
   expect(req.workdir).toBe("/tmp");
 });
 
+test("create and exec preserve drive-letter workdirs", async () => {
+  const workdir = "C:\\work";
+  const create = await buildSandboxCreateRequestProto("app-123", "img-456", {
+    workdir,
+  });
+  const exec = buildTaskExecStartRequestProto("task-123", "exec-456", ["cd"], {
+    workdir,
+  });
+  expect(create.definition?.workdir).toBe(workdir);
+  expect(exec.workdir).toBe(workdir);
+});
+
 test("buildTaskExecStartRequestProto rejects relative workdir", () => {
   expect(() =>
     buildTaskExecStartRequestProto("task-123", "exec-456", ["pwd"], {

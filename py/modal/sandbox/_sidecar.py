@@ -27,6 +27,7 @@ from ._common import (
     _result_returncode,
     _validate_exec_args,
     _validate_sandbox_env,
+    _validate_workdir,
     default_pty_info,
 )
 from ._filesystem import _SandboxFilesystem
@@ -393,8 +394,7 @@ class _SidecarManager:
         self._sandbox._ensure_attached()
         if name == _MAIN_CONTAINER_NAME:
             raise InvalidError(f"The name {_MAIN_CONTAINER_NAME!r} is reserved for the sandbox's main container.")
-        if workdir is not None and not workdir.startswith("/"):
-            raise InvalidError(f"workdir must be an absolute path, got: {workdir}")
+        _validate_workdir(workdir)
         _validate_exec_args(args)
         if experimental_memory_reserve_consume_mib is not None and experimental_memory_reserve_consume_mib <= 0:
             raise InvalidError(

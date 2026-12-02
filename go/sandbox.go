@@ -1039,7 +1039,7 @@ func validateExecArgs(args []string) error {
 }
 
 func validateWorkdir(workdir string) error {
-	if workdir != "" && !strings.HasPrefix(workdir, "/") {
+	if workdir != "" && !isAbsoluteSandboxPath(workdir) {
 		return InvalidError{Exception: fmt.Sprintf("workdir must be an absolute path, got: %q", workdir)}
 	}
 	return nil
