@@ -263,6 +263,7 @@ const (
 	ModalClient_SharedVolumeListFilesStream_FullMethodName            = "/modal.client.ModalClient/SharedVolumeListFilesStream"
 	ModalClient_SharedVolumePutFile_FullMethodName                    = "/modal.client.ModalClient/SharedVolumePutFile"
 	ModalClient_SharedVolumeRemoveFile_FullMethodName                 = "/modal.client.ModalClient/SharedVolumeRemoveFile"
+	ModalClient_SpindleTokenMetricsLog_FullMethodName                 = "/modal.client.ModalClient/SpindleTokenMetricsLog"
 	ModalClient_SxSandboxCreate_FullMethodName                        = "/modal.client.ModalClient/SxSandboxCreate"
 	ModalClient_SxSandboxCreateConnectToken_FullMethodName            = "/modal.client.ModalClient/SxSandboxCreateConnectToken"
 	ModalClient_SxSandboxGet_FullMethodName                           = "/modal.client.ModalClient/SxSandboxGet"
@@ -598,6 +599,8 @@ type ModalClientClient interface {
 	SharedVolumeListFilesStream(ctx context.Context, in *SharedVolumeListFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SharedVolumeListFilesResponse], error)
 	SharedVolumePutFile(ctx context.Context, in *SharedVolumePutFileRequest, opts ...grpc.CallOption) (*SharedVolumePutFileResponse, error)
 	SharedVolumeRemoveFile(ctx context.Context, in *SharedVolumeRemoveFileRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Spindle
+	SpindleTokenMetricsLog(ctx context.Context, in *SpindleTokenMetricsLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// SX Sandboxes
 	SxSandboxCreate(ctx context.Context, in *SxSandboxCreateRequest, opts ...grpc.CallOption) (*SxSandboxCreateResponse, error)
 	SxSandboxCreateConnectToken(ctx context.Context, in *SxSandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*SxSandboxCreateConnectTokenResponse, error)
@@ -3119,6 +3122,16 @@ func (c *modalClientClient) SharedVolumeRemoveFile(ctx context.Context, in *Shar
 	return out, nil
 }
 
+func (c *modalClientClient) SpindleTokenMetricsLog(ctx context.Context, in *SpindleTokenMetricsLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ModalClient_SpindleTokenMetricsLog_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *modalClientClient) SxSandboxCreate(ctx context.Context, in *SxSandboxCreateRequest, opts ...grpc.CallOption) (*SxSandboxCreateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SxSandboxCreateResponse)
@@ -4019,6 +4032,8 @@ type ModalClientServer interface {
 	SharedVolumeListFilesStream(*SharedVolumeListFilesRequest, grpc.ServerStreamingServer[SharedVolumeListFilesResponse]) error
 	SharedVolumePutFile(context.Context, *SharedVolumePutFileRequest) (*SharedVolumePutFileResponse, error)
 	SharedVolumeRemoveFile(context.Context, *SharedVolumeRemoveFileRequest) (*emptypb.Empty, error)
+	// Spindle
+	SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error)
 	// SX Sandboxes
 	SxSandboxCreate(context.Context, *SxSandboxCreateRequest) (*SxSandboxCreateResponse, error)
 	SxSandboxCreateConnectToken(context.Context, *SxSandboxCreateConnectTokenRequest) (*SxSandboxCreateConnectTokenResponse, error)
@@ -4808,6 +4823,9 @@ func (UnimplementedModalClientServer) SharedVolumePutFile(context.Context, *Shar
 }
 func (UnimplementedModalClientServer) SharedVolumeRemoveFile(context.Context, *SharedVolumeRemoveFileRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SharedVolumeRemoveFile not implemented")
+}
+func (UnimplementedModalClientServer) SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method SpindleTokenMetricsLog not implemented")
 }
 func (UnimplementedModalClientServer) SxSandboxCreate(context.Context, *SxSandboxCreateRequest) (*SxSandboxCreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SxSandboxCreate not implemented")
@@ -9220,6 +9238,24 @@ func _ModalClient_SharedVolumeRemoveFile_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ModalClient_SpindleTokenMetricsLog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SpindleTokenMetricsLogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SpindleTokenMetricsLog(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SpindleTokenMetricsLog_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SpindleTokenMetricsLog(ctx, req.(*SpindleTokenMetricsLogRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ModalClient_SxSandboxCreate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SxSandboxCreateRequest)
 	if err := dec(in); err != nil {
@@ -11201,6 +11237,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SharedVolumeRemoveFile",
 			Handler:    _ModalClient_SharedVolumeRemoveFile_Handler,
+		},
+		{
+			MethodName: "SpindleTokenMetricsLog",
+			Handler:    _ModalClient_SpindleTokenMetricsLog_Handler,
 		},
 		{
 			MethodName: "SxSandboxCreate",

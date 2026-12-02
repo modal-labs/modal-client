@@ -5396,6 +5396,26 @@ message SharedVolumeRemoveFileRequest {
   bool recursive = 3;
 }
 
+message SpindleTokenMetricsLogRequest {
+  enum Kind {
+    UNSPECIFIED = 0;
+    FORWARD = 1;
+    FORWARD_BACKWARD = 2;
+    SAMPLE = 3;
+  }
+  reserved 1;
+  string workspace_id = 2;
+  string environment_id = 3;
+  string model_id = 4; // Resolved base model, independent of the trainer spec.
+  string operation_id = 5; // Stable UUID of the tenant, owner and sequence.
+  int64 completed_at_ms = 6;
+  Kind kind = 7;
+  uint64 training_tokens = 8;
+  uint64 prompt_tokens = 9;
+  uint64 completion_tokens = 10;
+  uint64 cached_prompt_tokens = 11; // Portion of prompt_tokens served from cache.
+}
+
 message StatsPercentile {
   // The percentile expressed in basis points: 5000 is p50 and 9990 is p99.9.
   uint32 percentile_basis_points = 1;
@@ -6540,6 +6560,9 @@ service ModalClient {
   rpc SharedVolumeListFilesStream(SharedVolumeListFilesRequest) returns (stream SharedVolumeListFilesResponse);
   rpc SharedVolumePutFile(SharedVolumePutFileRequest) returns (SharedVolumePutFileResponse);
   rpc SharedVolumeRemoveFile(SharedVolumeRemoveFileRequest) returns (google.protobuf.Empty);
+
+  // Spindle
+  rpc SpindleTokenMetricsLog(SpindleTokenMetricsLogRequest) returns (google.protobuf.Empty);
 
   // SX Sandboxes
   rpc SxSandboxCreate(SxSandboxCreateRequest) returns (SxSandboxCreateResponse);
