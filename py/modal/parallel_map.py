@@ -883,7 +883,7 @@ async def _map_invocation_inputplane(
 
     async def fetch_output(item: api_pb2.FunctionGetOutputsItem) -> tuple[int, Any]:
         try:
-            output = await _process_result(item.result, item.data_format, input_plane_stub, client)
+            output = await _process_result(item.result, item.data_format, client._stub, client)
         except Exception as e:
             if return_exceptions:
                 output = e

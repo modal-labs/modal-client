@@ -9,9 +9,11 @@ from grpclib import GRPCError, Status
 import modal
 from modal import App, parallel_map
 from modal._serialization import serialize_data_format
+from modal._utils.async_utils import synchronizer
 from modal.exception import InternalFailure, RemoteError
 from modal.retries import RetryManager
 from modal_proto import api_pb2
+from test.conftest import servicer_factory
 
 function_call_count = 0
 
@@ -224,6 +226,25 @@ def test_map_no_retries_when_first_call_succeeds_inputplane(client, setup_app_an
     first_time_requests, retried_requests = fetch_input_plane_request_counts(ctx)
     assert first_time_requests == 3
     assert retried_requests == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(15)
+async def test_input_plane_map_blob_outputs_use_control_plane(
+    client, setup_app_and_function_inputplane, servicer, blob_server, credentials
+):
+    app, f = setup_app_and_function_inputplane
+
+    async with servicer_factory(blob_server, credentials) as input_plane:
+        async with app.run.aio(client=client):
+            f_impl = synchronizer._translate_in(f)
+            f_impl._input_plane_url = input_plane.client_addr
+            input_plane.use_blob_outputs = True
+            with servicer.intercept() as control_plane_ctx, input_plane.intercept() as input_plane_ctx:
+                assert [result async for result in f.map.aio([1])] == [1]
+
+    assert len(control_plane_ctx.get_requests("BlobGet")) == 1
+    assert input_plane_ctx.get_requests("BlobGet") == []
 
 
 def test_map_lost_inputs_not_retried(client, setup_app_and_function, servicer):
