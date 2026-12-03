@@ -4005,76 +4005,6 @@ message PTYInfo {
   bool no_terminate_on_idle_stdin = 8;
 }
 
-message PersistentSandboxCreateConnectTokenRequest {
-  string persistent_sandbox_id = 1;
-  string user_metadata = 2;
-  // Uses port 8080 if unspecified.
-  optional uint32 port = 3;
-}
-
-message PersistentSandboxCreateConnectTokenResponse {
-  // Stays the same across the persistent sandbox's sessions for a given port
-  // and user metadata.
-  string url = 1;
-  string token = 2;
-}
-
-message PersistentSandboxCreateRequest {
-  string app_id = 1;
-  Sandbox definition = 2;
-}
-
-message PersistentSandboxCreateResponse {
-  string persistent_sandbox_id = 1;
-  string sandbox_id = 2;
-}
-
-message PersistentSandboxGetRequest {
-  oneof lookup {
-    string persistent_sandbox_id = 1;
-    PersistentSandboxNameLookup name = 2;
-  }
-}
-
-message PersistentSandboxGetResponse {
-  string persistent_sandbox_id = 1;
-  // The most recent session, which may be running or already finished. Unset if there has never been one.
-  optional string current_sandbox_id = 2;
-  // Set once the persistent Sandbox is terminated; unset otherwise.
-  google.protobuf.Timestamp terminated_at = 3;
-}
-
-message PersistentSandboxNameLookup {
-  string app_name = 1;
-  string environment_name = 2;
-  string name = 3;
-}
-
-message PersistentSandboxResumeRequest {
-  string persistent_sandbox_id = 1;
-}
-
-message PersistentSandboxResumeResponse {
-  string sandbox_id = 1;
-}
-
-message PersistentSandboxTerminateRequest {
-  string persistent_sandbox_id = 1;
-}
-
-message PersistentSandboxTerminateResponse {
-  // The last session of the persistent Sandbox. Unset if it never had one.
-  optional string last_session_sandbox_id = 1;
-}
-
-message PersistentSandboxTunnelsListRequest {
-  string persistent_sandbox_id = 1;
-}
-
-message PersistentSandboxTunnelsListResponse {
-  repeated TunnelData tunnels = 1;
-}
-
 message PortSpec {
   uint32 port = 1;
   bool unencrypted = 2;
@@ -6472,12 +6402,6 @@ service ModalClient {
   rpc ObjectSuggest(ObjectSuggestRequest) returns (ObjectSuggestResponse);
 
   // Persistent sandboxes
-  rpc PersistentSandboxCreate(PersistentSandboxCreateRequest) returns (PersistentSandboxCreateResponse);
-  rpc PersistentSandboxCreateConnectToken(PersistentSandboxCreateConnectTokenRequest) returns (PersistentSandboxCreateConnectTokenResponse);
-  rpc PersistentSandboxGet(PersistentSandboxGetRequest) returns (PersistentSandboxGetResponse);
-  rpc PersistentSandboxResume(PersistentSandboxResumeRequest) returns (PersistentSandboxResumeResponse);
-  rpc PersistentSandboxTerminate(PersistentSandboxTerminateRequest) returns (PersistentSandboxTerminateResponse);
-  rpc PersistentSandboxTunnelsList(PersistentSandboxTunnelsListRequest) returns (PersistentSandboxTunnelsListResponse);
 
   // Proxies
   rpc ProxyAddIp(ProxyAddIpRequest) returns (ProxyAddIpResponse);

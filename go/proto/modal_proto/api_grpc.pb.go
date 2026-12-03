@@ -174,12 +174,6 @@ const (
 	ModalClient_MountPutFile_FullMethodName                           = "/modal.client.ModalClient/MountPutFile"
 	ModalClient_OIDCTokenExchange_FullMethodName                      = "/modal.client.ModalClient/OIDCTokenExchange"
 	ModalClient_ObjectSuggest_FullMethodName                          = "/modal.client.ModalClient/ObjectSuggest"
-	ModalClient_PersistentSandboxCreate_FullMethodName                = "/modal.client.ModalClient/PersistentSandboxCreate"
-	ModalClient_PersistentSandboxCreateConnectToken_FullMethodName    = "/modal.client.ModalClient/PersistentSandboxCreateConnectToken"
-	ModalClient_PersistentSandboxGet_FullMethodName                   = "/modal.client.ModalClient/PersistentSandboxGet"
-	ModalClient_PersistentSandboxResume_FullMethodName                = "/modal.client.ModalClient/PersistentSandboxResume"
-	ModalClient_PersistentSandboxTerminate_FullMethodName             = "/modal.client.ModalClient/PersistentSandboxTerminate"
-	ModalClient_PersistentSandboxTunnelsList_FullMethodName           = "/modal.client.ModalClient/PersistentSandboxTunnelsList"
 	ModalClient_ProxyAddIp_FullMethodName                             = "/modal.client.ModalClient/ProxyAddIp"
 	ModalClient_ProxyCreate_FullMethodName                            = "/modal.client.ModalClient/ProxyCreate"
 	ModalClient_ProxyDelete_FullMethodName                            = "/modal.client.ModalClient/ProxyDelete"
@@ -501,13 +495,6 @@ type ModalClientClient interface {
 	OIDCTokenExchange(ctx context.Context, in *OIDCTokenExchangeRequest, opts ...grpc.CallOption) (*OIDCTokenExchangeResponse, error)
 	// Object name suggestions
 	ObjectSuggest(ctx context.Context, in *ObjectSuggestRequest, opts ...grpc.CallOption) (*ObjectSuggestResponse, error)
-	// Persistent sandboxes
-	PersistentSandboxCreate(ctx context.Context, in *PersistentSandboxCreateRequest, opts ...grpc.CallOption) (*PersistentSandboxCreateResponse, error)
-	PersistentSandboxCreateConnectToken(ctx context.Context, in *PersistentSandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*PersistentSandboxCreateConnectTokenResponse, error)
-	PersistentSandboxGet(ctx context.Context, in *PersistentSandboxGetRequest, opts ...grpc.CallOption) (*PersistentSandboxGetResponse, error)
-	PersistentSandboxResume(ctx context.Context, in *PersistentSandboxResumeRequest, opts ...grpc.CallOption) (*PersistentSandboxResumeResponse, error)
-	PersistentSandboxTerminate(ctx context.Context, in *PersistentSandboxTerminateRequest, opts ...grpc.CallOption) (*PersistentSandboxTerminateResponse, error)
-	PersistentSandboxTunnelsList(ctx context.Context, in *PersistentSandboxTunnelsListRequest, opts ...grpc.CallOption) (*PersistentSandboxTunnelsListResponse, error)
 	// Proxies
 	ProxyAddIp(ctx context.Context, in *ProxyAddIpRequest, opts ...grpc.CallOption) (*ProxyAddIpResponse, error)
 	ProxyCreate(ctx context.Context, in *ProxyCreateRequest, opts ...grpc.CallOption) (*ProxyCreateResponse, error)
@@ -2214,66 +2201,6 @@ func (c *modalClientClient) ObjectSuggest(ctx context.Context, in *ObjectSuggest
 	return out, nil
 }
 
-func (c *modalClientClient) PersistentSandboxCreate(ctx context.Context, in *PersistentSandboxCreateRequest, opts ...grpc.CallOption) (*PersistentSandboxCreateResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxCreateResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxCreate_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *modalClientClient) PersistentSandboxCreateConnectToken(ctx context.Context, in *PersistentSandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*PersistentSandboxCreateConnectTokenResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxCreateConnectTokenResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxCreateConnectToken_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *modalClientClient) PersistentSandboxGet(ctx context.Context, in *PersistentSandboxGetRequest, opts ...grpc.CallOption) (*PersistentSandboxGetResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxGetResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxGet_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *modalClientClient) PersistentSandboxResume(ctx context.Context, in *PersistentSandboxResumeRequest, opts ...grpc.CallOption) (*PersistentSandboxResumeResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxResumeResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxResume_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *modalClientClient) PersistentSandboxTerminate(ctx context.Context, in *PersistentSandboxTerminateRequest, opts ...grpc.CallOption) (*PersistentSandboxTerminateResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxTerminateResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxTerminate_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *modalClientClient) PersistentSandboxTunnelsList(ctx context.Context, in *PersistentSandboxTunnelsListRequest, opts ...grpc.CallOption) (*PersistentSandboxTunnelsListResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PersistentSandboxTunnelsListResponse)
-	err := c.cc.Invoke(ctx, ModalClient_PersistentSandboxTunnelsList_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *modalClientClient) ProxyAddIp(ctx context.Context, in *ProxyAddIpRequest, opts ...grpc.CallOption) (*ProxyAddIpResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ProxyAddIpResponse)
@@ -3934,13 +3861,6 @@ type ModalClientServer interface {
 	OIDCTokenExchange(context.Context, *OIDCTokenExchangeRequest) (*OIDCTokenExchangeResponse, error)
 	// Object name suggestions
 	ObjectSuggest(context.Context, *ObjectSuggestRequest) (*ObjectSuggestResponse, error)
-	// Persistent sandboxes
-	PersistentSandboxCreate(context.Context, *PersistentSandboxCreateRequest) (*PersistentSandboxCreateResponse, error)
-	PersistentSandboxCreateConnectToken(context.Context, *PersistentSandboxCreateConnectTokenRequest) (*PersistentSandboxCreateConnectTokenResponse, error)
-	PersistentSandboxGet(context.Context, *PersistentSandboxGetRequest) (*PersistentSandboxGetResponse, error)
-	PersistentSandboxResume(context.Context, *PersistentSandboxResumeRequest) (*PersistentSandboxResumeResponse, error)
-	PersistentSandboxTerminate(context.Context, *PersistentSandboxTerminateRequest) (*PersistentSandboxTerminateResponse, error)
-	PersistentSandboxTunnelsList(context.Context, *PersistentSandboxTunnelsListRequest) (*PersistentSandboxTunnelsListResponse, error)
 	// Proxies
 	ProxyAddIp(context.Context, *ProxyAddIpRequest) (*ProxyAddIpResponse, error)
 	ProxyCreate(context.Context, *ProxyCreateRequest) (*ProxyCreateResponse, error)
@@ -4556,24 +4476,6 @@ func (UnimplementedModalClientServer) OIDCTokenExchange(context.Context, *OIDCTo
 }
 func (UnimplementedModalClientServer) ObjectSuggest(context.Context, *ObjectSuggestRequest) (*ObjectSuggestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ObjectSuggest not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxCreate(context.Context, *PersistentSandboxCreateRequest) (*PersistentSandboxCreateResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxCreate not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxCreateConnectToken(context.Context, *PersistentSandboxCreateConnectTokenRequest) (*PersistentSandboxCreateConnectTokenResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxCreateConnectToken not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxGet(context.Context, *PersistentSandboxGetRequest) (*PersistentSandboxGetResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxGet not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxResume(context.Context, *PersistentSandboxResumeRequest) (*PersistentSandboxResumeResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxResume not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxTerminate(context.Context, *PersistentSandboxTerminateRequest) (*PersistentSandboxTerminateResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxTerminate not implemented")
-}
-func (UnimplementedModalClientServer) PersistentSandboxTunnelsList(context.Context, *PersistentSandboxTunnelsListRequest) (*PersistentSandboxTunnelsListResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method PersistentSandboxTunnelsList not implemented")
 }
 func (UnimplementedModalClientServer) ProxyAddIp(context.Context, *ProxyAddIpRequest) (*ProxyAddIpResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ProxyAddIp not implemented")
@@ -7646,114 +7548,6 @@ func _ModalClient_ObjectSuggest_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).ObjectSuggest(ctx, req.(*ObjectSuggestRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxCreate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxCreateRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxCreate(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxCreate_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxCreate(ctx, req.(*PersistentSandboxCreateRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxCreateConnectToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxCreateConnectTokenRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxCreateConnectToken(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxCreateConnectToken_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxCreateConnectToken(ctx, req.(*PersistentSandboxCreateConnectTokenRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxGetRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxGet(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxGet_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxGet(ctx, req.(*PersistentSandboxGetRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxResume_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxResumeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxResume(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxResume_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxResume(ctx, req.(*PersistentSandboxResumeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxTerminate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxTerminateRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxTerminate(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxTerminate_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxTerminate(ctx, req.(*PersistentSandboxTerminateRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ModalClient_PersistentSandboxTunnelsList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PersistentSandboxTunnelsListRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ModalClientServer).PersistentSandboxTunnelsList(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ModalClient_PersistentSandboxTunnelsList_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ModalClientServer).PersistentSandboxTunnelsList(ctx, req.(*PersistentSandboxTunnelsListRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10889,30 +10683,6 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ObjectSuggest",
 			Handler:    _ModalClient_ObjectSuggest_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxCreate",
-			Handler:    _ModalClient_PersistentSandboxCreate_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxCreateConnectToken",
-			Handler:    _ModalClient_PersistentSandboxCreateConnectToken_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxGet",
-			Handler:    _ModalClient_PersistentSandboxGet_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxResume",
-			Handler:    _ModalClient_PersistentSandboxResume_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxTerminate",
-			Handler:    _ModalClient_PersistentSandboxTerminate_Handler,
-		},
-		{
-			MethodName: "PersistentSandboxTunnelsList",
-			Handler:    _ModalClient_PersistentSandboxTunnelsList_Handler,
 		},
 		{
 			MethodName: "ProxyAddIp",
