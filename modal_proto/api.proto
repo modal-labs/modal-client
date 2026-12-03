@@ -4037,6 +4037,7 @@ message Proxy {
   string region = 6;
   optional string created_by = 7;  // User or service user name
   optional string created_by_avatar_url = 8;
+  optional string created_by_user_id = 9;
 }
 
 message ProxyAddIpRequest {

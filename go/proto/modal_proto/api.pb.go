@@ -47829,6 +47829,7 @@ type Proxy struct {
 	xxx_hidden_Region             string                 `protobuf:"bytes,6,opt,name=region,proto3"`
 	xxx_hidden_CreatedBy          *string                `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3,oneof"`
 	xxx_hidden_CreatedByAvatarUrl *string                `protobuf:"bytes,8,opt,name=created_by_avatar_url,json=createdByAvatarUrl,proto3,oneof"`
+	xxx_hidden_CreatedByUserId    *string                `protobuf:"bytes,9,opt,name=created_by_user_id,json=createdByUserId,proto3,oneof"`
 	XXX_raceDetectHookData        protoimpl.RaceDetectHookData
 	XXX_presence                  [1]uint32
 	unknownFields                 protoimpl.UnknownFields
@@ -47924,6 +47925,16 @@ func (x *Proxy) GetCreatedByAvatarUrl() string {
 	return ""
 }
 
+func (x *Proxy) GetCreatedByUserId() string {
+	if x != nil {
+		if x.xxx_hidden_CreatedByUserId != nil {
+			return *x.xxx_hidden_CreatedByUserId
+		}
+		return ""
+	}
+	return ""
+}
+
 func (x *Proxy) SetName(v string) {
 	x.xxx_hidden_Name = v
 }
@@ -47950,12 +47961,17 @@ func (x *Proxy) SetRegion(v string) {
 
 func (x *Proxy) SetCreatedBy(v string) {
 	x.xxx_hidden_CreatedBy = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 9)
 }
 
 func (x *Proxy) SetCreatedByAvatarUrl(v string) {
 	x.xxx_hidden_CreatedByAvatarUrl = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 9)
+}
+
+func (x *Proxy) SetCreatedByUserId(v string) {
+	x.xxx_hidden_CreatedByUserId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 8, 9)
 }
 
 func (x *Proxy) HasCreatedBy() bool {
@@ -47972,6 +47988,13 @@ func (x *Proxy) HasCreatedByAvatarUrl() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 7)
 }
 
+func (x *Proxy) HasCreatedByUserId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 8)
+}
+
 func (x *Proxy) ClearCreatedBy() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
 	x.xxx_hidden_CreatedBy = nil
@@ -47980,6 +48003,11 @@ func (x *Proxy) ClearCreatedBy() {
 func (x *Proxy) ClearCreatedByAvatarUrl() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 7)
 	x.xxx_hidden_CreatedByAvatarUrl = nil
+}
+
+func (x *Proxy) ClearCreatedByUserId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 8)
+	x.xxx_hidden_CreatedByUserId = nil
 }
 
 type Proxy_builder struct {
@@ -47993,6 +48021,7 @@ type Proxy_builder struct {
 	Region             string
 	CreatedBy          *string
 	CreatedByAvatarUrl *string
+	CreatedByUserId    *string
 }
 
 func (b0 Proxy_builder) Build() *Proxy {
@@ -48006,12 +48035,16 @@ func (b0 Proxy_builder) Build() *Proxy {
 	x.xxx_hidden_ProxyId = b.ProxyId
 	x.xxx_hidden_Region = b.Region
 	if b.CreatedBy != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 9)
 		x.xxx_hidden_CreatedBy = b.CreatedBy
 	}
 	if b.CreatedByAvatarUrl != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 9)
 		x.xxx_hidden_CreatedByAvatarUrl = b.CreatedByAvatarUrl
+	}
+	if b.CreatedByUserId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 8, 9)
+		x.xxx_hidden_CreatedByUserId = b.CreatedByUserId
 	}
 	return m0
 }
@@ -84789,7 +84822,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\vExecCommand\x12\x12\n" +
 	"\x04argv\x18\x01 \x03(\tR\x04argvB\r\n" +
 	"\vprobe_oneofB\x0e\n" +
-	"\f_interval_ms\"\xd1\x02\n" +
+	"\f_interval_ms\"\x9a\x03\n" +
 	"\x05Proxy\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -84800,9 +84833,11 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x06region\x18\x06 \x01(\tR\x06region\x12\"\n" +
 	"\n" +
 	"created_by\x18\a \x01(\tH\x00R\tcreatedBy\x88\x01\x01\x126\n" +
-	"\x15created_by_avatar_url\x18\b \x01(\tH\x01R\x12createdByAvatarUrl\x88\x01\x01B\r\n" +
+	"\x15created_by_avatar_url\x18\b \x01(\tH\x01R\x12createdByAvatarUrl\x88\x01\x01\x120\n" +
+	"\x12created_by_user_id\x18\t \x01(\tH\x02R\x0fcreatedByUserId\x88\x01\x01B\r\n" +
 	"\v_created_byB\x18\n" +
-	"\x16_created_by_avatar_url\".\n" +
+	"\x16_created_by_avatar_urlB\x15\n" +
+	"\x13_created_by_user_id\".\n" +
 	"\x11ProxyAddIpRequest\x12\x19\n" +
 	"\bproxy_id\x18\x01 \x01(\tR\aproxyId\"F\n" +
 	"\x12ProxyAddIpResponse\x120\n" +
