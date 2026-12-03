@@ -72,17 +72,10 @@ def test_persistent_sandbox_from_id_stdio_constructed_off_loop(app, client, serv
         reader, writer = asyncio.run(construct_in_loop()) if running_loop else construct()
         assert ctx.calls == []
         assert tcr_ctx.calls == []
-        tcr_ctx.add_response(
-            "SandboxStdioReadV2", sr_pb2.SandboxStdioReadV2Response(data=b"output\n", starting_offset=0)
-        )
-        tcr_ctx.add_response("SandboxStdinWriteV2", sr_pb2.SandboxStdinWriteV2Response())
-        assert reader.read() == "output\n"
-        writer.write(b"input")
-        writer.write_eof()
-        writer.drain()
-        (request,) = tcr_ctx.get_requests("SandboxStdinWriteV2")
-        assert request.data == b"input"
-        assert request.eof
+        with pytest.raises(NotImplementedError):
+            reader.read()
+        with pytest.raises(NotImplementedError):
+            writer.write(b"input")
 
 
 @synchronize_api
@@ -698,6 +691,20 @@ def test_persistent_exec_keeps_uncertainty_across_retries(app, client, servicer,
         assert isinstance(error, ServiceError)
         assert error._grpc_status == Status.UNAVAILABLE
         assert attempts[0].exec_id == attempts[1].exec_id
+
+
+@pytest.mark.parametrize("stream_name", ["stdin", "stdout", "stderr"])
+def test_persistent_sandbox_stdio_is_unsupported(app, client, servicer, stream_name):
+    sb = _create(app, client)
+    stream = getattr(sb, stream_name)
+
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        with pytest.raises(NotImplementedError, match="persistent Sandboxes"):
+            if stream_name == "stdin":
+                stream.write(b"hello")
+            else:
+                stream.read()
+    assert tcr_ctx.calls == []
 
 
 @pytest.mark.timeout(5)

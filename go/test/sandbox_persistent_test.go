@@ -710,6 +710,32 @@ func TestPersistentSandboxDetachedStreamsMock(t *testing.T) {
 	}
 }
 
+func TestPersistentSandboxStdioUnsupportedMock(t *testing.T) {
+	for _, streamName := range []string{"stdin", "stdinClose", "stdout", "stderr"} {
+		t.Run(streamName, func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+			mock := newGRPCMockClient(t)
+			sandbox, err := mock.Sandboxes.FromID(t.Context(), persistentSandboxID, nil)
+			g.Expect(err).NotTo(gomega.HaveOccurred())
+			switch streamName {
+			case "stdin":
+				_, err = sandbox.Stdin.Write([]byte("hello"))
+			case "stdinClose":
+				err = sandbox.Stdin.Close()
+			case "stdout":
+				_, err = io.ReadAll(sandbox.Stdout)
+			case "stderr":
+				_, err = io.ReadAll(sandbox.Stderr)
+			}
+			var invalid modal.InvalidError
+			g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())
+			g.Expect(invalid.Exception).To(gomega.ContainSubstring("persistent Sandboxes"))
+			g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+		})
+	}
+}
+
 func TestPersistentSandboxUnsupportedOperationsMock(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

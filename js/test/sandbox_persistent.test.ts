@@ -699,6 +699,23 @@ test.each(["stdin", "stdout", "stderr"] as const)(
   },
 );
 
+test.each(["stdin", "stdout", "stderr"] as const)(
+  "persistent %s is unsupported",
+  async (streamName) => {
+    const { mc, mock } = setup();
+    const sandbox = await mc.sandboxes.fromId(PERSISTENT_ID);
+    const unsupported = /isn't supported for persistent Sandboxes/;
+    if (streamName === "stdin") {
+      await expect(sandbox.stdin.writeText("hello")).rejects.toThrow(
+        unsupported,
+      );
+    } else {
+      await expect(sandbox[streamName].readText()).rejects.toThrow(unsupported);
+    }
+    mock.assertExhausted();
+  },
+);
+
 test("operations that only apply to a session are rejected", async () => {
   const { sb, mock } = await createPersistent();
 

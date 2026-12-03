@@ -434,26 +434,26 @@ func (p *sandboxImplPersistent) checkNotTerminated() error {
 
 // Operations
 
+// Each session runs its own entrypoint, so the entrypoint's stdio streams
+// can't follow one process across sessions. They fail when used.
+var errPersistentStdioUnsupported = InvalidError{Exception: "Reading or writing the entrypoint's stdin, stdout or stderr isn't supported for persistent Sandboxes yet. Use Exec to run commands, and Logs to read the entrypoint's output."}
+
+func (p *sandboxImplPersistent) stdioUnsupported(context.Context) (string, *taskCommandRouterClient, error) {
+	if err := p.checkOpen(); err != nil {
+		return "", nil, err
+	}
+	return "", nil, errPersistentStdioUnsupported
+}
+
 func (p *sandboxImplPersistent) stdin() io.WriteCloser {
-	// Streams connect to whichever session is current when they first connect.
-	return &sbStdinV2{getCommandRouter: p.getCommandRouter}
+	return &sbStdinV2{getCommandRouter: p.stdioUnsupported}
 }
 
 func (p *sandboxImplPersistent) outputStream(fd pb.FileDescriptor) io.ReadCloser {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &lazyStreamReader{
-		readCheck: func() error {
-			if err := p.checkOpen(); err != nil {
-				return err
-			}
-			if session := p.currentSession(); session != nil {
-				return session.commandRouter.ensureOpen()
-			}
-			return nil
-		},
-		cancel: cancel,
+		readCheck: p.checkOpen,
 		initFunc: func() io.ReadCloser {
-			return outputStreamSbV2(ctx, p.getCommandRouter, fd)
+			return failedReader{err: errPersistentStdioUnsupported}
 		},
 	}
 }

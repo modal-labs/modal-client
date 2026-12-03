@@ -467,9 +467,18 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   // Operations
 
+  // Each session runs its own entrypoint, so the entrypoint's stdio streams
+  // can't follow one process across sessions. They fail when used.
+  async #stdioUnsupported(): Promise<[string, TaskCommandRouterClientImpl]> {
+    this.#checkOpen();
+    throw new InvalidError(
+      "Reading or writing the entrypoint's stdin, stdout or stderr isn't supported for persistent Sandboxes yet. " +
+        "Use `exec()` to run commands, and `logs` to read the entrypoint's output.",
+    );
+  }
+
   stdin(): ModalWriteStream<string> {
-    // Streams connect to whichever session is current when they first connect.
-    return toModalWriteStream(inputStreamSbV2(() => this.getCommandRouter()));
+    return toModalWriteStream(inputStreamSbV2(() => this.#stdioUnsupported()));
   }
 
   outputStream(
@@ -482,7 +491,7 @@ export class SandboxImplPersistent implements SandboxImpl {
       streamConsumingIter(
         decodeTextIter(
           outputStreamSbV2(
-            () => this.getCommandRouter(abort.signal),
+            () => this.#stdioUnsupported(),
             this.sandboxId,
             fileDescriptor,
             this.client.logger,

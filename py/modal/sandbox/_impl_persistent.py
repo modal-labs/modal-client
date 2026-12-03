@@ -5,10 +5,9 @@ import asyncio
 import copy
 import dataclasses
 import time
-import weakref
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, TypeVar
 
 from google.protobuf.message import Message
 
@@ -38,7 +37,6 @@ from ._common import (
     SandboxCreateArgs,
     SandboxCreateCommon,
     SandboxImpl,
-    command_router,
     sandbox_create_context,
     tunnels_from_protos,
 )
@@ -77,6 +75,10 @@ _WAIT_POLL_INTERVAL = 1.0
 
 _TERMINATED_RESULT = api_pb2.GenericResult(status=api_pb2.GenericResult.GENERIC_STATUS_TERMINATED)
 _PAUSED_MESSAGE = "The Sandbox session has stopped or is shutting down. Call `_experimental_resume()` and retry."
+_STDIO_UNSUPPORTED_MESSAGE = (
+    "Reading or writing the entrypoint's stdin, stdout or stderr isn't supported for persistent Sandboxes yet. "
+    "Use `exec()` to run commands, and `Sandbox.logs` to read the entrypoint's output."
+)
 
 
 def _rejected_by_shutting_down_session(exc: Exception) -> bool:
@@ -252,15 +254,17 @@ class SandboxImplPersistent:
         return copy.copy(self)
 
     def make_stdio(self, check_open: Callable[[], None]) -> tuple[StreamReader[str], StreamReader[str], StreamWriter]:
-        """Create stdio streams of the entrypoint of whichever session is current when they connect."""
-        weak_self = weakref.ref(self)
+        """Create stdio streams of the entrypoint, which raise when they're read from or written to.
+
+        Each session runs its own entrypoint, so the streams can't follow one process across sessions.
+        """
+
+        def check_supported() -> NoReturn:
+            check_open()
+            raise NotImplementedError(_STDIO_UNSUPPORTED_MESSAGE)
 
         async def resolve_router() -> tuple[str, TaskCommandRouterClient]:
-            this = weak_self()
-            if this is None:
-                raise RuntimeError("Sandbox was garbage collected before its stdio reader connected")
-            this._check_open()
-            return await this._run(command_router)
+            check_supported()
 
         def reader(file_descriptor: "api_pb2.FileDescriptor.ValueType") -> StreamReader[str]:
             return StreamReader(
@@ -271,7 +275,7 @@ class SandboxImplPersistent:
             )
 
         stdin = StreamWriter(
-            _StreamWriterThroughCommandRouterSandboxParams(resolve_router=resolve_router, check_open=check_open)
+            _StreamWriterThroughCommandRouterSandboxParams(resolve_router=resolve_router, check_open=check_supported)
         )
         return reader(api_pb2.FILE_DESCRIPTOR_STDOUT), reader(api_pb2.FILE_DESCRIPTOR_STDERR), stdin
 
