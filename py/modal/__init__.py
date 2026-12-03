@@ -112,11 +112,3 @@ __all__ = [
     "web_server",
     "wsgi_app",
 ]
-
-
-def __getattr__(name):
-    if name == "Stub":
-        raise AttributeError(
-            "Module 'modal' has no attribute 'Stub'. Use `modal.App` instead. This is a simple name change."
-        )
-    raise AttributeError(f"module 'modal' has no attribute '{name}'")

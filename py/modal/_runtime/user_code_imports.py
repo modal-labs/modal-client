@@ -20,6 +20,7 @@ from modal._partial_function import (
 )
 from modal._runtime.server_lifecycle_manager import ServerLifecycleManager
 from modal._runtime.user_code_event_loop import UserCodeEventLoop
+from modal._server import _Server
 from modal._utils.async_utils import synchronizer
 from modal._utils.function_utils import (
     LocalFunctionError,
@@ -646,7 +647,7 @@ def import_server_service(
     )
 
     if isinstance(cls_or_user_cls, modal.server.Server):
-        _server = typing.cast(modal._server._Server, synchronizer._translate_in(cls_or_user_cls))
+        _server = typing.cast(_Server, synchronizer._translate_in(cls_or_user_cls))
         server_service_function: _Function = _server._get_service_function()
         service_deps = server_service_function._deps_(only_explicit_mounts=True)
         active_app = _server._get_app()
@@ -662,7 +663,7 @@ def import_server_service(
             skip_reload=True,  # this skips re-loading the function, which is required since it doesn't have a loader
         )
 
-        _server = modal._server._Server._from_local(cls_or_user_cls, active_app, _service_function)
+        _server = _Server._from_local(cls_or_user_cls, active_app, _service_function)
 
     user_cls = _server._get_user_cls()
     # Create server object with lifecycle methods registered.
