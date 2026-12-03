@@ -65435,6 +65435,7 @@ type SxSandboxCreateResponse struct {
 	state                protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_SxId      string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
 	xxx_hidden_SandboxId string                 `protobuf:"bytes,2,opt,name=sandbox_id,json=sandboxId,proto3"`
+	xxx_hidden_Sandbox   *SxSandboxInfo         `protobuf:"bytes,3,opt,name=sandbox,proto3"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -65478,6 +65479,13 @@ func (x *SxSandboxCreateResponse) GetSandboxId() string {
 	return ""
 }
 
+func (x *SxSandboxCreateResponse) GetSandbox() *SxSandboxInfo {
+	if x != nil {
+		return x.xxx_hidden_Sandbox
+	}
+	return nil
+}
+
 func (x *SxSandboxCreateResponse) SetSxId(v string) {
 	x.xxx_hidden_SxId = v
 }
@@ -65486,12 +65494,29 @@ func (x *SxSandboxCreateResponse) SetSandboxId(v string) {
 	x.xxx_hidden_SandboxId = v
 }
 
+func (x *SxSandboxCreateResponse) SetSandbox(v *SxSandboxInfo) {
+	x.xxx_hidden_Sandbox = v
+}
+
+func (x *SxSandboxCreateResponse) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Sandbox != nil
+}
+
+func (x *SxSandboxCreateResponse) ClearSandbox() {
+	x.xxx_hidden_Sandbox = nil
+}
+
 type SxSandboxCreateResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	SxId string
 	// The Sandbox running the first session.
 	SandboxId string
+	// The SX Sandbox as SxSandboxGet reports it once this call is done.
+	Sandbox *SxSandboxInfo
 }
 
 func (b0 SxSandboxCreateResponse_builder) Build() *SxSandboxCreateResponse {
@@ -65500,6 +65525,7 @@ func (b0 SxSandboxCreateResponse_builder) Build() *SxSandboxCreateResponse {
 	_, _ = b, x
 	x.xxx_hidden_SxId = b.SxId
 	x.xxx_hidden_SandboxId = b.SandboxId
+	x.xxx_hidden_Sandbox = b.Sandbox
 	return m0
 }
 
@@ -66198,6 +66224,7 @@ func (b0 SxSandboxPauseRequest_builder) Build() *SxSandboxPauseRequest {
 type SxSandboxPauseResponse struct {
 	state                  protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_SandboxId   *string                `protobuf:"bytes,1,opt,name=sandbox_id,json=sandboxId,proto3,oneof"`
+	xxx_hidden_Sandbox     *SxSandboxInfo         `protobuf:"bytes,2,opt,name=sandbox,proto3"`
 	XXX_raceDetectHookData protoimpl.RaceDetectHookData
 	XXX_presence           [1]uint32
 	unknownFields          protoimpl.UnknownFields
@@ -66239,9 +66266,20 @@ func (x *SxSandboxPauseResponse) GetSandboxId() string {
 	return ""
 }
 
+func (x *SxSandboxPauseResponse) GetSandbox() *SxSandboxInfo {
+	if x != nil {
+		return x.xxx_hidden_Sandbox
+	}
+	return nil
+}
+
 func (x *SxSandboxPauseResponse) SetSandboxId(v string) {
 	x.xxx_hidden_SandboxId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 1)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *SxSandboxPauseResponse) SetSandbox(v *SxSandboxInfo) {
+	x.xxx_hidden_Sandbox = v
 }
 
 func (x *SxSandboxPauseResponse) HasSandboxId() bool {
@@ -66251,9 +66289,20 @@ func (x *SxSandboxPauseResponse) HasSandboxId() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
 }
 
+func (x *SxSandboxPauseResponse) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Sandbox != nil
+}
+
 func (x *SxSandboxPauseResponse) ClearSandboxId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_SandboxId = nil
+}
+
+func (x *SxSandboxPauseResponse) ClearSandbox() {
+	x.xxx_hidden_Sandbox = nil
 }
 
 type SxSandboxPauseResponse_builder struct {
@@ -66262,6 +66311,8 @@ type SxSandboxPauseResponse_builder struct {
 	// The Sandbox of the session being paused, which is stopped unless it has already finished. Unset if the SX Sandbox
 	// was already paused.
 	SandboxId *string
+	// The SX Sandbox as SxSandboxGet reports it once this call is done.
+	Sandbox *SxSandboxInfo
 }
 
 func (b0 SxSandboxPauseResponse_builder) Build() *SxSandboxPauseResponse {
@@ -66269,9 +66320,10 @@ func (b0 SxSandboxPauseResponse_builder) Build() *SxSandboxPauseResponse {
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.SandboxId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 1)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
 		x.xxx_hidden_SandboxId = b.SandboxId
 	}
+	x.xxx_hidden_Sandbox = b.Sandbox
 	return m0
 }
 
@@ -66335,6 +66387,7 @@ func (b0 SxSandboxResumeRequest_builder) Build() *SxSandboxResumeRequest {
 type SxSandboxResumeResponse struct {
 	state                protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_SandboxId string                 `protobuf:"bytes,1,opt,name=sandbox_id,json=sandboxId,proto3"`
+	xxx_hidden_Sandbox   *SxSandboxInfo         `protobuf:"bytes,2,opt,name=sandbox,proto3"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -66371,8 +66424,30 @@ func (x *SxSandboxResumeResponse) GetSandboxId() string {
 	return ""
 }
 
+func (x *SxSandboxResumeResponse) GetSandbox() *SxSandboxInfo {
+	if x != nil {
+		return x.xxx_hidden_Sandbox
+	}
+	return nil
+}
+
 func (x *SxSandboxResumeResponse) SetSandboxId(v string) {
 	x.xxx_hidden_SandboxId = v
+}
+
+func (x *SxSandboxResumeResponse) SetSandbox(v *SxSandboxInfo) {
+	x.xxx_hidden_Sandbox = v
+}
+
+func (x *SxSandboxResumeResponse) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Sandbox != nil
+}
+
+func (x *SxSandboxResumeResponse) ClearSandbox() {
+	x.xxx_hidden_Sandbox = nil
 }
 
 type SxSandboxResumeResponse_builder struct {
@@ -66380,6 +66455,8 @@ type SxSandboxResumeResponse_builder struct {
 
 	// The Sandbox running the new session.
 	SandboxId string
+	// The SX Sandbox as SxSandboxGet reports it once this call is done.
+	Sandbox *SxSandboxInfo
 }
 
 func (b0 SxSandboxResumeResponse_builder) Build() *SxSandboxResumeResponse {
@@ -66387,6 +66464,7 @@ func (b0 SxSandboxResumeResponse_builder) Build() *SxSandboxResumeResponse {
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_SandboxId = b.SandboxId
+	x.xxx_hidden_Sandbox = b.Sandbox
 	return m0
 }
 
@@ -66450,6 +66528,7 @@ func (b0 SxSandboxTerminateRequest_builder) Build() *SxSandboxTerminateRequest {
 type SxSandboxTerminateResponse struct {
 	state                           protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_LastSessionSandboxId *string                `protobuf:"bytes,1,opt,name=last_session_sandbox_id,json=lastSessionSandboxId,proto3,oneof"`
+	xxx_hidden_Sandbox              *SxSandboxInfo         `protobuf:"bytes,2,opt,name=sandbox,proto3"`
 	XXX_raceDetectHookData          protoimpl.RaceDetectHookData
 	XXX_presence                    [1]uint32
 	unknownFields                   protoimpl.UnknownFields
@@ -66491,9 +66570,20 @@ func (x *SxSandboxTerminateResponse) GetLastSessionSandboxId() string {
 	return ""
 }
 
+func (x *SxSandboxTerminateResponse) GetSandbox() *SxSandboxInfo {
+	if x != nil {
+		return x.xxx_hidden_Sandbox
+	}
+	return nil
+}
+
 func (x *SxSandboxTerminateResponse) SetLastSessionSandboxId(v string) {
 	x.xxx_hidden_LastSessionSandboxId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 1)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 0, 2)
+}
+
+func (x *SxSandboxTerminateResponse) SetSandbox(v *SxSandboxInfo) {
+	x.xxx_hidden_Sandbox = v
 }
 
 func (x *SxSandboxTerminateResponse) HasLastSessionSandboxId() bool {
@@ -66503,9 +66593,20 @@ func (x *SxSandboxTerminateResponse) HasLastSessionSandboxId() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 0)
 }
 
+func (x *SxSandboxTerminateResponse) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Sandbox != nil
+}
+
 func (x *SxSandboxTerminateResponse) ClearLastSessionSandboxId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 0)
 	x.xxx_hidden_LastSessionSandboxId = nil
+}
+
+func (x *SxSandboxTerminateResponse) ClearSandbox() {
+	x.xxx_hidden_Sandbox = nil
 }
 
 type SxSandboxTerminateResponse_builder struct {
@@ -66513,6 +66614,9 @@ type SxSandboxTerminateResponse_builder struct {
 
 	// The Sandbox of the last session that started. Unset if no session started.
 	LastSessionSandboxId *string
+	// The SX Sandbox as SxSandboxGet reports it once this call is done. Unset if the last session could not be
+	// looked up; SxSandboxGet then returns it.
+	Sandbox *SxSandboxInfo
 }
 
 func (b0 SxSandboxTerminateResponse_builder) Build() *SxSandboxTerminateResponse {
@@ -66520,9 +66624,10 @@ func (b0 SxSandboxTerminateResponse_builder) Build() *SxSandboxTerminateResponse
 	b, x := &b0, m0
 	_, _ = b, x
 	if b.LastSessionSandboxId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 1)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 0, 2)
 		x.xxx_hidden_LastSessionSandboxId = b.LastSessionSandboxId
 	}
+	x.xxx_hidden_Sandbox = b.Sandbox
 	return m0
 }
 
@@ -86787,11 +86892,12 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x125\n" +
 	"\n" +
 	"definition\x18\x02 \x01(\v2\x15.modal.client.SandboxR\n" +
-	"definition\"M\n" +
+	"definition\"\x84\x01\n" +
 	"\x17SxSandboxCreateResponse\x12\x13\n" +
 	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x12\x1d\n" +
 	"\n" +
-	"sandbox_id\x18\x02 \x01(\tR\tsandboxId\"o\n" +
+	"sandbox_id\x18\x02 \x01(\tR\tsandboxId\x125\n" +
+	"\asandbox\x18\x03 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandbox\"o\n" +
 	"\x13SxSandboxGetRequest\x12\x15\n" +
 	"\x05sx_id\x18\x01 \x01(\tH\x00R\x04sxId\x127\n" +
 	"\x04name\x18\x02 \x01(\v2!.modal.client.SxSandboxNameLookupH\x00R\x04nameB\b\n" +
@@ -86819,20 +86925,23 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x15SxSandboxPauseRequest\x12\x13\n" +
 	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x121\n" +
 	"\x12drain_timeout_secs\x18\x02 \x01(\rH\x00R\x10drainTimeoutSecs\x88\x01\x01B\x15\n" +
-	"\x13_drain_timeout_secs\"K\n" +
+	"\x13_drain_timeout_secs\"\x82\x01\n" +
 	"\x16SxSandboxPauseResponse\x12\"\n" +
 	"\n" +
-	"sandbox_id\x18\x01 \x01(\tH\x00R\tsandboxId\x88\x01\x01B\r\n" +
+	"sandbox_id\x18\x01 \x01(\tH\x00R\tsandboxId\x88\x01\x01\x125\n" +
+	"\asandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandboxB\r\n" +
 	"\v_sandbox_id\"-\n" +
 	"\x16SxSandboxResumeRequest\x12\x13\n" +
-	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"8\n" +
+	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"o\n" +
 	"\x17SxSandboxResumeResponse\x12\x1d\n" +
 	"\n" +
-	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\"0\n" +
+	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\x125\n" +
+	"\asandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandbox\"0\n" +
 	"\x19SxSandboxTerminateRequest\x12\x13\n" +
-	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"t\n" +
+	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"\xab\x01\n" +
 	"\x1aSxSandboxTerminateResponse\x12:\n" +
-	"\x17last_session_sandbox_id\x18\x01 \x01(\tH\x00R\x14lastSessionSandboxId\x88\x01\x01B\x1a\n" +
+	"\x17last_session_sandbox_id\x18\x01 \x01(\tH\x00R\x14lastSessionSandboxId\x88\x01\x01\x125\n" +
+	"\asandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandboxB\x1a\n" +
 	"\x18_last_session_sandbox_id\"2\n" +
 	"\x1bSxSandboxTunnelsListRequest\x12\x13\n" +
 	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\"R\n" +
@@ -89491,753 +89600,757 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	633,  // 600: modal.client.StatsPercentileDistribution.percentiles:type_name -> modal.client.StatsPercentile
 	863,  // 601: modal.client.StringMap.contents:type_name -> modal.client.StringMap.ContentsEntry
 	516,  // 602: modal.client.SxSandboxCreateRequest.definition:type_name -> modal.client.Sandbox
-	643,  // 603: modal.client.SxSandboxGetRequest.name:type_name -> modal.client.SxSandboxNameLookup
-	877,  // 604: modal.client.SxSandboxGetResponse.terminated_at:type_name -> google.protobuf.Timestamp
-	642,  // 605: modal.client.SxSandboxGetResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	877,  // 606: modal.client.SxSandboxInfo.terminated_at:type_name -> google.protobuf.Timestamp
-	510,  // 607: modal.client.SxSandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
-	682,  // 608: modal.client.SxSandboxTunnelsListResponse.tunnels:type_name -> modal.client.TunnelData
-	659,  // 609: modal.client.TaskGetInfoResponse.info:type_name -> modal.client.TaskInfo
-	395,  // 610: modal.client.TaskInfo.result:type_name -> modal.client.GenericResult
-	42,   // 611: modal.client.TaskInfo.snapshot_behavior:type_name -> modal.client.TaskSnapshotBehavior
-	392,  // 612: modal.client.TaskInfo.gpu_config:type_name -> modal.client.GPUConfig
-	666,  // 613: modal.client.TaskListResponse.tasks:type_name -> modal.client.TaskStats
-	43,   // 614: modal.client.TaskLogs.task_state:type_name -> modal.client.TaskState
-	24,   // 615: modal.client.TaskLogs.file_descriptor:type_name -> modal.client.FileDescriptor
-	664,  // 616: modal.client.TaskLogs.task_progress:type_name -> modal.client.TaskProgress
-	662,  // 617: modal.client.TaskLogsBatch.items:type_name -> modal.client.TaskLogs
-	36,   // 618: modal.client.TaskProgress.progress_type:type_name -> modal.client.ProgressType
-	395,  // 619: modal.client.TaskResultRequest.result:type_name -> modal.client.GenericResult
-	44,   // 620: modal.client.TaskResultRequest.termination_reason:type_name -> modal.client.TaskTerminationReason
-	511,  // 621: modal.client.TaskTemplate.resources:type_name -> modal.client.Resources
-	864,  // 622: modal.client.TemplateListResponse.items:type_name -> modal.client.TemplateListResponse.TemplateListItem
-	690,  // 623: modal.client.TokenInfoGetResponse.user_identity:type_name -> modal.client.UserIdentity
-	611,  // 624: modal.client.TokenInfoGetResponse.service_user_identity:type_name -> modal.client.ServiceUserIdentity
-	877,  // 625: modal.client.TokenInfoGetResponse.created_at:type_name -> google.protobuf.Timestamp
-	877,  // 626: modal.client.TokenInfoGetResponse.expires_at:type_name -> google.protobuf.Timestamp
-	865,  // 627: modal.client.TokensListResponse.tokens:type_name -> modal.client.TokensListResponse.Token
-	45,   // 628: modal.client.TunnelStartRequest.tunnel_type:type_name -> modal.client.TunnelType
-	21,   // 629: modal.client.UserGroupEnvironmentSetRequest.role:type_name -> modal.client.EnvironmentRole
-	866,  // 630: modal.client.VolumeCreateOptions.experimental_options:type_name -> modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
-	713,  // 631: modal.client.VolumeGetByIdResponse.metadata:type_name -> modal.client.VolumeMetadata
-	32,   // 632: modal.client.VolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
-	46,   // 633: modal.client.VolumeGetOrCreateRequest.version:type_name -> modal.client.VolumeFsVersion
-	695,  // 634: modal.client.VolumeGetOrCreateRequest.create_options:type_name -> modal.client.VolumeCreateOptions
-	46,   // 635: modal.client.VolumeGetOrCreateResponse.version:type_name -> modal.client.VolumeFsVersion
-	713,  // 636: modal.client.VolumeGetOrCreateResponse.metadata:type_name -> modal.client.VolumeMetadata
-	303,  // 637: modal.client.VolumeListFiles2Response.entries:type_name -> modal.client.FileEntry
-	303,  // 638: modal.client.VolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
-	713,  // 639: modal.client.VolumeListItem.metadata:type_name -> modal.client.VolumeMetadata
-	426,  // 640: modal.client.VolumeListRequest.pagination:type_name -> modal.client.ListPagination
-	710,  // 641: modal.client.VolumeListResponse.items:type_name -> modal.client.VolumeListItem
-	46,   // 642: modal.client.VolumeMetadata.version:type_name -> modal.client.VolumeFsVersion
-	220,  // 643: modal.client.VolumeMetadata.creation_info:type_name -> modal.client.CreationInfo
-	867,  // 644: modal.client.VolumePutFiles2Request.files:type_name -> modal.client.VolumePutFiles2Request.File
-	869,  // 645: modal.client.VolumePutFiles2Response.missing_blocks:type_name -> modal.client.VolumePutFiles2Response.MissingBlock
-	442,  // 646: modal.client.VolumePutFilesRequest.files:type_name -> modal.client.MountFile
-	877,  // 647: modal.client.VolumePutFilesRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
-	71,   // 648: modal.client.Warning.type:type_name -> modal.client.Warning.WarningType
-	48,   // 649: modal.client.WebhookConfig.type:type_name -> modal.client.WebhookType
-	47,   // 650: modal.client.WebhookConfig.async_mode:type_name -> modal.client.WebhookAsyncMode
-	223,  // 651: modal.client.WebhookConfig.custom_domains:type_name -> modal.client.CustomDomainConfig
-	690,  // 652: modal.client.WebhookToken.created_by:type_name -> modal.client.UserIdentity
-	725,  // 653: modal.client.WebhookTokenListResponse.tokens:type_name -> modal.client.WebhookToken
-	870,  // 654: modal.client.WorkspaceBillingRatesResponse.rates:type_name -> modal.client.WorkspaceBillingRatesResponse.RatesEntry
-	871,  // 655: modal.client.WorkspaceBillingRatesResponse.deprecation_warnings:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
-	872,  // 656: modal.client.WorkspaceBillingRatesResponse.deprecation_errors:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
-	877,  // 657: modal.client.WorkspaceBillingReportItem.interval:type_name -> google.protobuf.Timestamp
-	873,  // 658: modal.client.WorkspaceBillingReportItem.tags:type_name -> modal.client.WorkspaceBillingReportItem.TagsEntry
-	874,  // 659: modal.client.WorkspaceBillingReportItem.cost_by_resource:type_name -> modal.client.WorkspaceBillingReportItem.CostByResourceEntry
-	877,  // 660: modal.client.WorkspaceBillingReportRequest.start_timestamp:type_name -> google.protobuf.Timestamp
-	877,  // 661: modal.client.WorkspaceBillingReportRequest.end_timestamp:type_name -> google.protobuf.Timestamp
-	877,  // 662: modal.client.WorkspaceBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
-	877,  // 663: modal.client.WorkspaceBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
-	877,  // 664: modal.client.WorkspaceBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
-	875,  // 665: modal.client.WorkspaceBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
-	876,  // 666: modal.client.WorkspaceBillingSummaryResponse.adjustments:type_name -> modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
-	31,   // 667: modal.client.WorkspaceMembersListItem.member_role:type_name -> modal.client.MemberRole
-	29,   // 668: modal.client.WorkspaceMembersListItem.identity_provider_type:type_name -> modal.client.IdentityProviderType
-	742,  // 669: modal.client.WorkspaceMembersListResponse.members:type_name -> modal.client.WorkspaceMembersListItem
-	20,   // 670: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest.block_unauthenticated_resources:type_name -> modal.client.EnvironmentBlockUnauthenticatedResources
-	300,  // 671: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse.default_environment_settings:type_name -> modal.client.EnvironmentSettings
-	877,  // 672: modal.client.AppCountLogsResponse.LogBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	87,   // 673: modal.client.AppFunctionStatsGroup.ByNameEntry.value:type_name -> modal.client.AppFunctionStats
-	392,  // 674: modal.client.AppGetInfoResponse.FunctionInfoSummary.gpu_config:type_name -> modal.client.GPUConfig
-	583,  // 675: modal.client.AppGetInfoResponse.FunctionInfoSummary.schedule:type_name -> modal.client.Schedule
-	755,  // 676: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry.value:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummary
-	2,    // 677: modal.client.AppListResponse.AppListItem.state:type_name -> modal.client.AppState
-	107,  // 678: modal.client.AppListResponse.AppListItem.metadata:type_name -> modal.client.AppHandleMetadata
-	126,  // 679: modal.client.AppServerStatsGroup.ByNameEntry.value:type_name -> modal.client.AppServerStats
-	688,  // 680: modal.client.AutoscalerConfiguration.OverrideEventsEntry.value:type_name -> modal.client.UserActionInfo
-	244,  // 681: modal.client.DictListResponse.DictInfo.metadata:type_name -> modal.client.DictMetadata
-	17,   // 682: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.serving_mode:type_name -> modal.client.EndpointServingMode
-	53,   // 683: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.status:type_name -> modal.client.EndpointGetInfoResponse.EndpointStatus
-	269,  // 684: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.lifecycle:type_name -> modal.client.EndpointLifecycle
-	21,   // 685: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.role:type_name -> modal.client.EnvironmentRole
-	31,   // 686: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.member_role:type_name -> modal.client.MemberRole
-	21,   // 687: modal.client.EnvironmentGetRolesResponse.Principal.role:type_name -> modal.client.EnvironmentRole
-	295,  // 688: modal.client.EnvironmentGetRolesResponse.Principal.role_definition:type_name -> modal.client.EnvironmentRoleDefinition
-	21,   // 689: modal.client.EnvironmentGetRolesResponse.Principal.choosable_roles:type_name -> modal.client.EnvironmentRole
-	295,  // 690: modal.client.EnvironmentGetRolesResponse.Principal.choosable_role_definitions:type_name -> modal.client.EnvironmentRoleDefinition
-	31,   // 691: modal.client.EnvironmentGetRolesResponse.Principal.member_role:type_name -> modal.client.MemberRole
-	795,  // 692: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
-	435,  // 693: modal.client.Function.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	877,  // 694: modal.client.FunctionCallCountResponse.InputBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	877,  // 695: modal.client.FunctionCallFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
-	877,  // 696: modal.client.FunctionCallFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
-	435,  // 697: modal.client.FunctionData.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	312,  // 698: modal.client.FunctionData.RankedFunction.function:type_name -> modal.client.Function
-	634,  // 699: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	634,  // 700: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	364,  // 701: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry.value:type_name -> modal.client.FunctionHandleMetadata
-	435,  // 702: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	881,  // 703: modal.client.NotebookOutput.ExecuteResult.data:type_name -> google.protobuf.Struct
-	881,  // 704: modal.client.NotebookOutput.ExecuteResult.metadata:type_name -> google.protobuf.Struct
-	881,  // 705: modal.client.NotebookOutput.DisplayData.data:type_name -> google.protobuf.Struct
-	881,  // 706: modal.client.NotebookOutput.DisplayData.metadata:type_name -> google.protobuf.Struct
-	64,   // 707: modal.client.OutboundPolicy.IPRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	815,  // 708: modal.client.OutboundPolicy.IPRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	821,  // 709: modal.client.OutboundPolicy.IPRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	64,   // 710: modal.client.OutboundPolicy.TLSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	815,  // 711: modal.client.OutboundPolicy.TLSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	821,  // 712: modal.client.OutboundPolicy.TLSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	64,   // 713: modal.client.OutboundPolicy.HTTPSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	815,  // 714: modal.client.OutboundPolicy.HTTPSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	820,  // 715: modal.client.OutboundPolicy.HTTPSRoute.header_replacements:type_name -> modal.client.OutboundPolicy.HeaderReplacement
-	821,  // 716: modal.client.OutboundPolicy.HTTPSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	821,  // 717: modal.client.OutboundPolicy.AnyRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	824,  // 718: modal.client.OutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
-	825,  // 719: modal.client.OutboundPolicy.Redirect.block:type_name -> modal.client.OutboundPolicy.Redirect.Block
-	826,  // 720: modal.client.OutboundPolicy.Redirect.via_proxy:type_name -> modal.client.OutboundPolicy.Redirect.ViaProxy
-	827,  // 721: modal.client.OutboundPolicy.Redirect.via_sidecar:type_name -> modal.client.OutboundPolicy.Redirect.ViaSidecar
-	816,  // 722: modal.client.OutboundPolicy.Route.ip:type_name -> modal.client.OutboundPolicy.IPRoute
-	817,  // 723: modal.client.OutboundPolicy.Route.tls:type_name -> modal.client.OutboundPolicy.TLSRoute
-	818,  // 724: modal.client.OutboundPolicy.Route.https:type_name -> modal.client.OutboundPolicy.HTTPSRoute
-	819,  // 725: modal.client.OutboundPolicy.Route.any:type_name -> modal.client.OutboundPolicy.AnyRoute
-	503,  // 726: modal.client.QueueListResponse.QueueInfo.metadata:type_name -> modal.client.QueueMetadata
-	635,  // 727: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
-	635,  // 728: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
-	66,   // 729: modal.client.SandboxGetExitSnapshotResponse.Error.error_code:type_name -> modal.client.SandboxGetExitSnapshotResponse.ErrorCode
-	633,  // 730: modal.client.SandboxGetStatsResponse.ResourceStats.percentiles:type_name -> modal.client.StatsPercentile
-	634,  // 731: modal.client.SandboxGetStatsResponse.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	842,  // 732: modal.client.SandboxStatsGroup.TagsEntry.value:type_name -> modal.client.SandboxStatsGroup.TagValue
-	877,  // 733: modal.client.ServerCountRequestsResponse.RequestBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	30,   // 734: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.engine:type_name -> modal.client.LLMEngine
-	41,   // 735: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.status:type_name -> modal.client.ServerInferenceStatsStatus
-	856,  // 736: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
-	857,  // 737: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.scalar_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
-	634,  // 738: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	634,  // 739: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	634,  // 740: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	877,  // 741: modal.client.ServerRequestFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
-	877,  // 742: modal.client.ServerRequestFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
-	21,   // 743: modal.client.ServiceUser.EnvironmentRoleEntry.role:type_name -> modal.client.EnvironmentRole
-	295,  // 744: modal.client.ServiceUser.EnvironmentRoleEntry.environment_role_definition:type_name -> modal.client.EnvironmentRoleDefinition
-	877,  // 745: modal.client.ServiceUser.TokenMetadata.expires_at:type_name -> google.protobuf.Timestamp
-	877,  // 746: modal.client.ServiceUserRotateResponse.RotationInfo.expires_at:type_name -> google.protobuf.Timestamp
-	29,   // 747: modal.client.TokensListResponse.Token.identity_provider_type:type_name -> modal.client.IdentityProviderType
-	868,  // 748: modal.client.VolumePutFiles2Request.File.blocks:type_name -> modal.client.VolumePutFiles2Request.Block
-	73,   // 749: modal.client.ModalClient.AppClientDisconnect:input_type -> modal.client.AppClientDisconnectRequest
-	75,   // 750: modal.client.ModalClient.AppCountLogs:input_type -> modal.client.AppCountLogsRequest
-	77,   // 751: modal.client.ModalClient.AppCreate:input_type -> modal.client.AppCreateRequest
-	79,   // 752: modal.client.ModalClient.AppDeploy:input_type -> modal.client.AppDeployRequest
-	82,   // 753: modal.client.ModalClient.AppDeploymentHistory:input_type -> modal.client.AppDeploymentHistoryRequest
-	84,   // 754: modal.client.ModalClient.AppFetchLogs:input_type -> modal.client.AppFetchLogsRequest
-	89,   // 755: modal.client.ModalClient.AppGetByDeploymentName:input_type -> modal.client.AppGetByDeploymentNameRequest
-	91,   // 756: modal.client.ModalClient.AppGetInfo:input_type -> modal.client.AppGetInfoRequest
-	93,   // 757: modal.client.ModalClient.AppGetLayout:input_type -> modal.client.AppGetLayoutRequest
-	95,   // 758: modal.client.ModalClient.AppGetLifecycle:input_type -> modal.client.AppGetLifecycleRequest
-	97,   // 759: modal.client.ModalClient.AppGetLogs:input_type -> modal.client.AppGetLogsRequest
-	99,   // 760: modal.client.ModalClient.AppGetObjects:input_type -> modal.client.AppGetObjectsRequest
-	101,  // 761: modal.client.ModalClient.AppGetOrCreate:input_type -> modal.client.AppGetOrCreateRequest
-	103,  // 762: modal.client.ModalClient.AppGetTags:input_type -> modal.client.AppGetTagsRequest
-	105,  // 763: modal.client.ModalClient.AppGetTimeRangeStats:input_type -> modal.client.AppGetTimeRangeStatsRequest
-	108,  // 764: modal.client.ModalClient.AppHeartbeat:input_type -> modal.client.AppHeartbeatRequest
-	111,  // 765: modal.client.ModalClient.AppList:input_type -> modal.client.AppListRequest
-	113,  // 766: modal.client.ModalClient.AppLookup:input_type -> modal.client.AppLookupRequest
-	115,  // 767: modal.client.ModalClient.AppPromote:input_type -> modal.client.AppPromoteRequest
-	117,  // 768: modal.client.ModalClient.AppPublish:input_type -> modal.client.AppPublishRequest
-	120,  // 769: modal.client.ModalClient.AppRollback:input_type -> modal.client.AppRollbackRequest
-	122,  // 770: modal.client.ModalClient.AppRollover:input_type -> modal.client.AppRolloverRequest
-	128,  // 771: modal.client.ModalClient.AppSetObjects:input_type -> modal.client.AppSetObjectsRequest
-	129,  // 772: modal.client.ModalClient.AppSetTags:input_type -> modal.client.AppSetTagsRequest
-	130,  // 773: modal.client.ModalClient.AppStop:input_type -> modal.client.AppStopRequest
-	132,  // 774: modal.client.ModalClient.AttemptAwait:input_type -> modal.client.AttemptAwaitRequest
-	134,  // 775: modal.client.ModalClient.AttemptRetry:input_type -> modal.client.AttemptRetryRequest
-	136,  // 776: modal.client.ModalClient.AttemptStart:input_type -> modal.client.AttemptStartRequest
-	141,  // 777: modal.client.ModalClient.AuditLogCount:input_type -> modal.client.AuditLogCountRequest
-	145,  // 778: modal.client.ModalClient.AuditLogList:input_type -> modal.client.AuditLogListRequest
-	139,  // 779: modal.client.ModalClient.AuditLogPlan:input_type -> modal.client.AuditLogBucketsRequest
-	148,  // 780: modal.client.ModalClient.AuditLogSettingsGet:input_type -> modal.client.AuditLogSettingsGetRequest
-	151,  // 781: modal.client.ModalClient.AuthTokenGet:input_type -> modal.client.AuthTokenGetRequest
-	157,  // 782: modal.client.ModalClient.BlobCreate:input_type -> modal.client.BlobCreateRequest
-	159,  // 783: modal.client.ModalClient.BlobGet:input_type -> modal.client.BlobGetRequest
-	165,  // 784: modal.client.ModalClient.ClassCreate:input_type -> modal.client.ClassCreateRequest
-	167,  // 785: modal.client.ModalClient.ClassGet:input_type -> modal.client.ClassGetRequest
-	175,  // 786: modal.client.ModalClient.CliCommandSuggest:input_type -> modal.client.CliCommandSuggestRequest
-	878,  // 787: modal.client.ModalClient.ClientHello:input_type -> google.protobuf.Empty
-	179,  // 788: modal.client.ModalClient.ClusterGet:input_type -> modal.client.ClusterGetRequest
-	181,  // 789: modal.client.ModalClient.ClusterList:input_type -> modal.client.ClusterListRequest
-	184,  // 790: modal.client.ModalClient.ClusterReservationList:input_type -> modal.client.ClusterReservationListRequest
-	190,  // 791: modal.client.ModalClient.ContainerCheckpoint:input_type -> modal.client.ContainerCheckpointRequest
-	193,  // 792: modal.client.ModalClient.ContainerExec:input_type -> modal.client.ContainerExecRequest
-	191,  // 793: modal.client.ModalClient.ContainerExecGetOutput:input_type -> modal.client.ContainerExecGetOutputRequest
-	192,  // 794: modal.client.ModalClient.ContainerExecPutInput:input_type -> modal.client.ContainerExecPutInputRequest
-	195,  // 795: modal.client.ModalClient.ContainerExecWait:input_type -> modal.client.ContainerExecWaitRequest
-	210,  // 796: modal.client.ModalClient.ContainerFilesystemExec:input_type -> modal.client.ContainerFilesystemExecRequest
-	212,  // 797: modal.client.ModalClient.ContainerHeartbeat:input_type -> modal.client.ContainerHeartbeatRequest
-	878,  // 798: modal.client.ModalClient.ContainerHello:input_type -> google.protobuf.Empty
-	214,  // 799: modal.client.ModalClient.ContainerLog:input_type -> modal.client.ContainerLogRequest
-	215,  // 800: modal.client.ModalClient.ContainerReloadVolumes:input_type -> modal.client.ContainerReloadVolumesRequest
-	217,  // 801: modal.client.ModalClient.ContainerServerLifecycleReady:input_type -> modal.client.ContainerServerLifecycleReadyRequest
-	218,  // 802: modal.client.ModalClient.ContainerStop:input_type -> modal.client.ContainerStopRequest
-	221,  // 803: modal.client.ModalClient.CurlGetAuthToken:input_type -> modal.client.CurlAuthTokenRequest
-	227,  // 804: modal.client.ModalClient.DictClear:input_type -> modal.client.DictClearRequest
-	228,  // 805: modal.client.ModalClient.DictContains:input_type -> modal.client.DictContainsRequest
-	230,  // 806: modal.client.ModalClient.DictContents:input_type -> modal.client.DictContentsRequest
-	231,  // 807: modal.client.ModalClient.DictDelete:input_type -> modal.client.DictDeleteRequest
-	237,  // 808: modal.client.ModalClient.DictGet:input_type -> modal.client.DictGetRequest
-	233,  // 809: modal.client.ModalClient.DictGetById:input_type -> modal.client.DictGetByIdRequest
-	235,  // 810: modal.client.ModalClient.DictGetOrCreate:input_type -> modal.client.DictGetOrCreateRequest
-	239,  // 811: modal.client.ModalClient.DictHeartbeat:input_type -> modal.client.DictHeartbeatRequest
-	240,  // 812: modal.client.ModalClient.DictLen:input_type -> modal.client.DictLenRequest
-	242,  // 813: modal.client.ModalClient.DictList:input_type -> modal.client.DictListRequest
-	245,  // 814: modal.client.ModalClient.DictPop:input_type -> modal.client.DictPopRequest
-	247,  // 815: modal.client.ModalClient.DictUpdate:input_type -> modal.client.DictUpdateRequest
-	250,  // 816: modal.client.ModalClient.DomainCertificateVerify:input_type -> modal.client.DomainCertificateVerifyRequest
-	252,  // 817: modal.client.ModalClient.DomainCreate:input_type -> modal.client.DomainCreateRequest
-	254,  // 818: modal.client.ModalClient.DomainList:input_type -> modal.client.DomainListRequest
-	257,  // 819: modal.client.ModalClient.EndpointCreate:input_type -> modal.client.EndpointCreateRequest
-	260,  // 820: modal.client.ModalClient.EndpointGetByName:input_type -> modal.client.EndpointGetByNameRequest
-	262,  // 821: modal.client.ModalClient.EndpointGetInfo:input_type -> modal.client.EndpointGetInfoRequest
-	264,  // 822: modal.client.ModalClient.EndpointGetLibrary:input_type -> modal.client.EndpointGetLibraryRequest
-	266,  // 823: modal.client.ModalClient.EndpointGetLifecycle:input_type -> modal.client.EndpointGetLifecycleRequest
-	272,  // 824: modal.client.ModalClient.EndpointList:input_type -> modal.client.EndpointListRequest
-	278,  // 825: modal.client.ModalClient.EndpointStop:input_type -> modal.client.EndpointStopRequest
-	280,  // 826: modal.client.ModalClient.EnvironmentBillingSummary:input_type -> modal.client.EnvironmentBillingSummaryRequest
-	282,  // 827: modal.client.ModalClient.EnvironmentCreate:input_type -> modal.client.EnvironmentCreateRequest
-	283,  // 828: modal.client.ModalClient.EnvironmentDelete:input_type -> modal.client.EnvironmentDeleteRequest
-	284,  // 829: modal.client.ModalClient.EnvironmentGetBudget:input_type -> modal.client.EnvironmentGetBudgetRequest
-	286,  // 830: modal.client.ModalClient.EnvironmentGetManaged:input_type -> modal.client.EnvironmentGetManagedRequest
-	288,  // 831: modal.client.ModalClient.EnvironmentGetOrCreate:input_type -> modal.client.EnvironmentGetOrCreateRequest
-	290,  // 832: modal.client.ModalClient.EnvironmentGetRoles:input_type -> modal.client.EnvironmentGetRolesRequest
-	878,  // 833: modal.client.ModalClient.EnvironmentList:input_type -> google.protobuf.Empty
-	296,  // 834: modal.client.ModalClient.EnvironmentRoleSet:input_type -> modal.client.EnvironmentRoleSetRequest
-	297,  // 835: modal.client.ModalClient.EnvironmentSetBudget:input_type -> modal.client.EnvironmentSetBudgetRequest
-	298,  // 836: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:input_type -> modal.client.EnvironmentSetDefaultMemberRoleRequest
-	299,  // 837: modal.client.ModalClient.EnvironmentSetManaged:input_type -> modal.client.EnvironmentSetManagedRequest
-	301,  // 838: modal.client.ModalClient.EnvironmentUpdate:input_type -> modal.client.EnvironmentUpdateRequest
-	304,  // 839: modal.client.ModalClient.FlashContainerDeregister:input_type -> modal.client.FlashContainerDeregisterRequest
-	305,  // 840: modal.client.ModalClient.FlashContainerList:input_type -> modal.client.FlashContainerListRequest
-	307,  // 841: modal.client.ModalClient.FlashContainerRegister:input_type -> modal.client.FlashContainerRegisterRequest
-	310,  // 842: modal.client.ModalClient.FlashSetTargetSlotsMetrics:input_type -> modal.client.FlashSetTargetSlotsMetricsRequest
-	313,  // 843: modal.client.ModalClient.FunctionAsyncInvoke:input_type -> modal.client.FunctionAsyncInvokeRequest
-	315,  // 844: modal.client.ModalClient.FunctionBindParams:input_type -> modal.client.FunctionBindParamsRequest
-	157,  // 845: modal.client.ModalClient.FunctionBlobCreate:input_type -> modal.client.BlobCreateRequest
-	159,  // 846: modal.client.ModalClient.FunctionBlobGet:input_type -> modal.client.BlobGetRequest
-	318,  // 847: modal.client.ModalClient.FunctionCallCancel:input_type -> modal.client.FunctionCallCancelRequest
-	319,  // 848: modal.client.ModalClient.FunctionCallCount:input_type -> modal.client.FunctionCallCountRequest
-	321,  // 849: modal.client.ModalClient.FunctionCallFetch:input_type -> modal.client.FunctionCallFetchRequest
-	323,  // 850: modal.client.ModalClient.FunctionCallFromId:input_type -> modal.client.FunctionCallFromIdRequest
-	325,  // 851: modal.client.ModalClient.FunctionCallGetDataIn:input_type -> modal.client.FunctionCallGetDataRequest
-	325,  // 852: modal.client.ModalClient.FunctionCallGetDataOut:input_type -> modal.client.FunctionCallGetDataRequest
-	326,  // 853: modal.client.ModalClient.FunctionCallGetInfo:input_type -> modal.client.FunctionCallGetInfoRequest
-	331,  // 854: modal.client.ModalClient.FunctionCallList:input_type -> modal.client.FunctionCallListRequest
-	333,  // 855: modal.client.ModalClient.FunctionCallPutDataOut:input_type -> modal.client.FunctionCallPutDataRequest
-	334,  // 856: modal.client.ModalClient.FunctionCreate:input_type -> modal.client.FunctionCreateRequest
-	338,  // 857: modal.client.ModalClient.FunctionFinishInputs:input_type -> modal.client.FunctionFinishInputsRequest
-	356,  // 858: modal.client.ModalClient.FunctionGet:input_type -> modal.client.FunctionGetRequest
-	339,  // 859: modal.client.ModalClient.FunctionGetById:input_type -> modal.client.FunctionGetByIdRequest
-	341,  // 860: modal.client.ModalClient.FunctionGetCallGraph:input_type -> modal.client.FunctionGetCallGraphRequest
-	343,  // 861: modal.client.ModalClient.FunctionGetCurrentStats:input_type -> modal.client.FunctionGetCurrentStatsRequest
-	344,  // 862: modal.client.ModalClient.FunctionGetDynamicConcurrency:input_type -> modal.client.FunctionGetDynamicConcurrencyRequest
-	346,  // 863: modal.client.ModalClient.FunctionGetFlashAuthToken:input_type -> modal.client.FunctionGetFlashAuthTokenRequest
-	349,  // 864: modal.client.ModalClient.FunctionGetInputs:input_type -> modal.client.FunctionGetInputsRequest
-	351,  // 865: modal.client.ModalClient.FunctionGetMetrics:input_type -> modal.client.FunctionGetMetricsRequest
-	354,  // 866: modal.client.ModalClient.FunctionGetOutputs:input_type -> modal.client.FunctionGetOutputsRequest
-	358,  // 867: modal.client.ModalClient.FunctionGetSchedulingParams:input_type -> modal.client.FunctionGetSchedulingParamsRequest
-	360,  // 868: modal.client.ModalClient.FunctionGetSerialized:input_type -> modal.client.FunctionGetSerializedRequest
-	362,  // 869: modal.client.ModalClient.FunctionGetTimeRangeStats:input_type -> modal.client.FunctionGetTimeRangeStatsRequest
-	366,  // 870: modal.client.ModalClient.FunctionListVariants:input_type -> modal.client.FunctionListVariantsRequest
-	369,  // 871: modal.client.ModalClient.FunctionMap:input_type -> modal.client.FunctionMapRequest
-	374,  // 872: modal.client.ModalClient.FunctionPrecreate:input_type -> modal.client.FunctionPrecreateRequest
-	377,  // 873: modal.client.ModalClient.FunctionPutInputs:input_type -> modal.client.FunctionPutInputsRequest
-	381,  // 874: modal.client.ModalClient.FunctionPutOutputs:input_type -> modal.client.FunctionPutOutputsRequest
-	383,  // 875: modal.client.ModalClient.FunctionRetryInputs:input_type -> modal.client.FunctionRetryInputsRequest
-	878,  // 876: modal.client.ModalClient.FunctionStartPtyShell:input_type -> google.protobuf.Empty
-	388,  // 877: modal.client.ModalClient.FunctionUpdateSchedulingParams:input_type -> modal.client.FunctionUpdateSchedulingParamsRequest
-	398,  // 878: modal.client.ModalClient.ImageBuildChainGet:input_type -> modal.client.ImageBuildChainGetRequest
-	402,  // 879: modal.client.ModalClient.ImageDelete:input_type -> modal.client.ImageDeleteRequest
-	403,  // 880: modal.client.ModalClient.ImageFromId:input_type -> modal.client.ImageFromIdRequest
-	405,  // 881: modal.client.ModalClient.ImageGetByTag:input_type -> modal.client.ImageGetByTagRequest
-	407,  // 882: modal.client.ModalClient.ImageGetOrCreate:input_type -> modal.client.ImageGetOrCreateRequest
-	409,  // 883: modal.client.ModalClient.ImageJoinStreaming:input_type -> modal.client.ImageJoinStreamingRequest
-	412,  // 884: modal.client.ModalClient.ImageListTags:input_type -> modal.client.ImageListTagsRequest
-	415,  // 885: modal.client.ModalClient.ImageNameDelete:input_type -> modal.client.ImageNameDeleteRequest
-	416,  // 886: modal.client.ModalClient.ImagePublish:input_type -> modal.client.ImagePublishRequest
-	420,  // 887: modal.client.ModalClient.ImageTagRevisions:input_type -> modal.client.ImageTagRevisionsRequest
-	428,  // 888: modal.client.ModalClient.MapAwait:input_type -> modal.client.MapAwaitRequest
-	430,  // 889: modal.client.ModalClient.MapCheckInputs:input_type -> modal.client.MapCheckInputsRequest
-	433,  // 890: modal.client.ModalClient.MapStartOrContinue:input_type -> modal.client.MapStartOrContinueRequest
-	438,  // 891: modal.client.ModalClient.MetricsGetInfo:input_type -> modal.client.MetricsGetInfoRequest
-	440,  // 892: modal.client.ModalClient.MountBatchedCheckExistence:input_type -> modal.client.MountBatchedCheckExistenceRequest
-	443,  // 893: modal.client.ModalClient.MountGetOrCreate:input_type -> modal.client.MountGetOrCreateRequest
-	446,  // 894: modal.client.ModalClient.MountPutFile:input_type -> modal.client.MountPutFileRequest
-	452,  // 895: modal.client.ModalClient.OIDCTokenExchange:input_type -> modal.client.OIDCTokenExchangeRequest
-	456,  // 896: modal.client.ModalClient.ObjectSuggest:input_type -> modal.client.ObjectSuggestRequest
-	463,  // 897: modal.client.ModalClient.PersistentSandboxCreate:input_type -> modal.client.PersistentSandboxCreateRequest
-	461,  // 898: modal.client.ModalClient.PersistentSandboxCreateConnectToken:input_type -> modal.client.PersistentSandboxCreateConnectTokenRequest
-	465,  // 899: modal.client.ModalClient.PersistentSandboxGet:input_type -> modal.client.PersistentSandboxGetRequest
-	468,  // 900: modal.client.ModalClient.PersistentSandboxResume:input_type -> modal.client.PersistentSandboxResumeRequest
-	470,  // 901: modal.client.ModalClient.PersistentSandboxTerminate:input_type -> modal.client.PersistentSandboxTerminateRequest
-	472,  // 902: modal.client.ModalClient.PersistentSandboxTunnelsList:input_type -> modal.client.PersistentSandboxTunnelsListRequest
-	478,  // 903: modal.client.ModalClient.ProxyAddIp:input_type -> modal.client.ProxyAddIpRequest
-	480,  // 904: modal.client.ModalClient.ProxyCreate:input_type -> modal.client.ProxyCreateRequest
-	482,  // 905: modal.client.ModalClient.ProxyDelete:input_type -> modal.client.ProxyDeleteRequest
-	483,  // 906: modal.client.ModalClient.ProxyGet:input_type -> modal.client.ProxyGetRequest
-	878,  // 907: modal.client.ModalClient.ProxyList:input_type -> google.protobuf.Empty
-	488,  // 908: modal.client.ModalClient.ProxyRemoveIp:input_type -> modal.client.ProxyRemoveIpRequest
-	489,  // 909: modal.client.ModalClient.QueueClear:input_type -> modal.client.QueueClearRequest
-	490,  // 910: modal.client.ModalClient.QueueDelete:input_type -> modal.client.QueueDeleteRequest
-	495,  // 911: modal.client.ModalClient.QueueGet:input_type -> modal.client.QueueGetRequest
-	491,  // 912: modal.client.ModalClient.QueueGetById:input_type -> modal.client.QueueGetByIdRequest
-	493,  // 913: modal.client.ModalClient.QueueGetOrCreate:input_type -> modal.client.QueueGetOrCreateRequest
-	497,  // 914: modal.client.ModalClient.QueueHeartbeat:input_type -> modal.client.QueueHeartbeatRequest
-	499,  // 915: modal.client.ModalClient.QueueLen:input_type -> modal.client.QueueLenRequest
-	501,  // 916: modal.client.ModalClient.QueueList:input_type -> modal.client.QueueListRequest
-	504,  // 917: modal.client.ModalClient.QueueNextItems:input_type -> modal.client.QueueNextItemsRequest
-	506,  // 918: modal.client.ModalClient.QueuePut:input_type -> modal.client.QueuePutRequest
-	517,  // 919: modal.client.ModalClient.SandboxContainerCreateV2:input_type -> modal.client.SandboxContainerCreateV2Request
-	521,  // 920: modal.client.ModalClient.SandboxCreate:input_type -> modal.client.SandboxCreateRequest
-	519,  // 921: modal.client.ModalClient.SandboxCreateConnectToken:input_type -> modal.client.SandboxCreateConnectTokenRequest
-	519,  // 922: modal.client.ModalClient.SandboxCreateConnectTokenV2:input_type -> modal.client.SandboxCreateConnectTokenRequest
-	523,  // 923: modal.client.ModalClient.SandboxCreateV2:input_type -> modal.client.SandboxCreateV2Request
-	525,  // 924: modal.client.ModalClient.SandboxGetCommandRouterAccess:input_type -> modal.client.SandboxGetCommandRouterAccessRequest
-	527,  // 925: modal.client.ModalClient.SandboxGetExitSnapshot:input_type -> modal.client.SandboxGetExitSnapshotRequest
-	527,  // 926: modal.client.ModalClient.SandboxGetExitSnapshotV2:input_type -> modal.client.SandboxGetExitSnapshotRequest
-	529,  // 927: modal.client.ModalClient.SandboxGetFromName:input_type -> modal.client.SandboxGetFromNameRequest
-	529,  // 928: modal.client.ModalClient.SandboxGetFromNameV2:input_type -> modal.client.SandboxGetFromNameRequest
-	531,  // 929: modal.client.ModalClient.SandboxGetLogs:input_type -> modal.client.SandboxGetLogsRequest
-	532,  // 930: modal.client.ModalClient.SandboxGetResourceUsage:input_type -> modal.client.SandboxGetResourceUsageRequest
-	534,  // 931: modal.client.ModalClient.SandboxGetStats:input_type -> modal.client.SandboxGetStatsRequest
-	534,  // 932: modal.client.ModalClient.SandboxGetStatsV2:input_type -> modal.client.SandboxGetStatsRequest
-	536,  // 933: modal.client.ModalClient.SandboxGetStatus:input_type -> modal.client.SandboxGetStatusRequest
-	538,  // 934: modal.client.ModalClient.SandboxGetTaskId:input_type -> modal.client.SandboxGetTaskIdRequest
-	538,  // 935: modal.client.ModalClient.SandboxGetTaskIdV2:input_type -> modal.client.SandboxGetTaskIdRequest
-	540,  // 936: modal.client.ModalClient.SandboxGetTimeRangeStats:input_type -> modal.client.SandboxGetTimeRangeStatsRequest
-	542,  // 937: modal.client.ModalClient.SandboxGetTunnels:input_type -> modal.client.SandboxGetTunnelsRequest
-	542,  // 938: modal.client.ModalClient.SandboxGetTunnelsV2:input_type -> modal.client.SandboxGetTunnelsRequest
-	546,  // 939: modal.client.ModalClient.SandboxList:input_type -> modal.client.SandboxListRequest
-	546,  // 940: modal.client.ModalClient.SandboxListV2:input_type -> modal.client.SandboxListRequest
-	548,  // 941: modal.client.ModalClient.SandboxRestore:input_type -> modal.client.SandboxRestoreRequest
-	550,  // 942: modal.client.ModalClient.SandboxRestoreV2:input_type -> modal.client.SandboxRestoreV2Request
-	552,  // 943: modal.client.ModalClient.SandboxSetName:input_type -> modal.client.SandboxSetNameRequest
-	554,  // 944: modal.client.ModalClient.SandboxSetOutboundPolicy:input_type -> modal.client.SandboxSetOutboundPolicyRequest
-	554,  // 945: modal.client.ModalClient.SandboxSetOutboundPolicyV2:input_type -> modal.client.SandboxSetOutboundPolicyRequest
-	565,  // 946: modal.client.ModalClient.SandboxSnapshot:input_type -> modal.client.SandboxSnapshotRequest
-	556,  // 947: modal.client.ModalClient.SandboxSnapshotDelete:input_type -> modal.client.SandboxSnapshotDeleteRequest
-	560,  // 948: modal.client.ModalClient.SandboxSnapshotFs:input_type -> modal.client.SandboxSnapshotFsRequest
-	558,  // 949: modal.client.ModalClient.SandboxSnapshotFsAsync:input_type -> modal.client.SandboxSnapshotFsAsyncRequest
-	557,  // 950: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:input_type -> modal.client.SandboxSnapshotFsAsyncGetRequest
-	562,  // 951: modal.client.ModalClient.SandboxSnapshotGet:input_type -> modal.client.SandboxSnapshotGetRequest
-	567,  // 952: modal.client.ModalClient.SandboxSnapshotWait:input_type -> modal.client.SandboxSnapshotWaitRequest
-	571,  // 953: modal.client.ModalClient.SandboxStdinWrite:input_type -> modal.client.SandboxStdinWriteRequest
-	574,  // 954: modal.client.ModalClient.SandboxTagsGet:input_type -> modal.client.SandboxTagsGetRequest
-	574,  // 955: modal.client.ModalClient.SandboxTagsGetV2:input_type -> modal.client.SandboxTagsGetRequest
-	576,  // 956: modal.client.ModalClient.SandboxTagsSet:input_type -> modal.client.SandboxTagsSetRequest
-	576,  // 957: modal.client.ModalClient.SandboxTagsSetV2:input_type -> modal.client.SandboxTagsSetRequest
-	577,  // 958: modal.client.ModalClient.SandboxTerminate:input_type -> modal.client.SandboxTerminateRequest
-	577,  // 959: modal.client.ModalClient.SandboxTerminateV2:input_type -> modal.client.SandboxTerminateRequest
-	579,  // 960: modal.client.ModalClient.SandboxWait:input_type -> modal.client.SandboxWaitRequest
-	581,  // 961: modal.client.ModalClient.SandboxWaitUntilReady:input_type -> modal.client.SandboxWaitUntilReadyRequest
-	579,  // 962: modal.client.ModalClient.SandboxWaitV2:input_type -> modal.client.SandboxWaitRequest
-	587,  // 963: modal.client.ModalClient.SecretDelete:input_type -> modal.client.SecretDeleteRequest
-	588,  // 964: modal.client.ModalClient.SecretGetInfo:input_type -> modal.client.SecretGetInfoRequest
-	590,  // 965: modal.client.ModalClient.SecretGetOrCreate:input_type -> modal.client.SecretGetOrCreateRequest
-	593,  // 966: modal.client.ModalClient.SecretList:input_type -> modal.client.SecretListRequest
-	597,  // 967: modal.client.ModalClient.SecretUpdate:input_type -> modal.client.SecretUpdateRequest
-	598,  // 968: modal.client.ModalClient.ServerCountRequests:input_type -> modal.client.ServerCountRequestsRequest
-	600,  // 969: modal.client.ModalClient.ServerGetMetrics:input_type -> modal.client.ServerGetMetricsRequest
-	602,  // 970: modal.client.ModalClient.ServerGetTimeRangeStats:input_type -> modal.client.ServerGetTimeRangeStatsRequest
-	604,  // 971: modal.client.ModalClient.ServerRequestFetch:input_type -> modal.client.ServerRequestFetchRequest
-	608,  // 972: modal.client.ModalClient.ServiceUserCreate:input_type -> modal.client.ServiceUserCreateRequest
-	610,  // 973: modal.client.ModalClient.ServiceUserDelete:input_type -> modal.client.ServiceUserDeleteRequest
-	612,  // 974: modal.client.ModalClient.ServiceUserInfo:input_type -> modal.client.ServiceUserInfoRequest
-	878,  // 975: modal.client.ModalClient.ServiceUserList:input_type -> google.protobuf.Empty
-	615,  // 976: modal.client.ModalClient.ServiceUserRotate:input_type -> modal.client.ServiceUserRotateRequest
-	617,  // 977: modal.client.ModalClient.SharedVolumeDelete:input_type -> modal.client.SharedVolumeDeleteRequest
-	618,  // 978: modal.client.ModalClient.SharedVolumeGetFile:input_type -> modal.client.SharedVolumeGetFileRequest
-	620,  // 979: modal.client.ModalClient.SharedVolumeGetOrCreate:input_type -> modal.client.SharedVolumeGetOrCreateRequest
-	622,  // 980: modal.client.ModalClient.SharedVolumeHeartbeat:input_type -> modal.client.SharedVolumeHeartbeatRequest
-	626,  // 981: modal.client.ModalClient.SharedVolumeList:input_type -> modal.client.SharedVolumeListRequest
-	623,  // 982: modal.client.ModalClient.SharedVolumeListFiles:input_type -> modal.client.SharedVolumeListFilesRequest
-	623,  // 983: modal.client.ModalClient.SharedVolumeListFilesStream:input_type -> modal.client.SharedVolumeListFilesRequest
-	629,  // 984: modal.client.ModalClient.SharedVolumePutFile:input_type -> modal.client.SharedVolumePutFileRequest
-	631,  // 985: modal.client.ModalClient.SharedVolumeRemoveFile:input_type -> modal.client.SharedVolumeRemoveFileRequest
-	632,  // 986: modal.client.ModalClient.SpindleTokenMetricsLog:input_type -> modal.client.SpindleTokenMetricsLogRequest
-	638,  // 987: modal.client.ModalClient.SxSandboxCreate:input_type -> modal.client.SxSandboxCreateRequest
-	636,  // 988: modal.client.ModalClient.SxSandboxCreateConnectToken:input_type -> modal.client.SxSandboxCreateConnectTokenRequest
-	640,  // 989: modal.client.ModalClient.SxSandboxGet:input_type -> modal.client.SxSandboxGetRequest
-	644,  // 990: modal.client.ModalClient.SxSandboxPause:input_type -> modal.client.SxSandboxPauseRequest
-	646,  // 991: modal.client.ModalClient.SxSandboxResume:input_type -> modal.client.SxSandboxResumeRequest
-	648,  // 992: modal.client.ModalClient.SxSandboxTerminate:input_type -> modal.client.SxSandboxTerminateRequest
-	650,  // 993: modal.client.ModalClient.SxSandboxTunnelsList:input_type -> modal.client.SxSandboxTunnelsListRequest
-	652,  // 994: modal.client.ModalClient.TaskClusterHello:input_type -> modal.client.TaskClusterHelloRequest
-	878,  // 995: modal.client.ModalClient.TaskCurrentInputs:input_type -> google.protobuf.Empty
-	655,  // 996: modal.client.ModalClient.TaskGetCommandRouterAccess:input_type -> modal.client.TaskGetCommandRouterAccessRequest
-	657,  // 997: modal.client.ModalClient.TaskGetInfo:input_type -> modal.client.TaskGetInfoRequest
-	660,  // 998: modal.client.ModalClient.TaskList:input_type -> modal.client.TaskListRequest
-	665,  // 999: modal.client.ModalClient.TaskResult:input_type -> modal.client.TaskResultRequest
-	668,  // 1000: modal.client.ModalClient.TemplateList:input_type -> modal.client.TemplateListRequest
-	671,  // 1001: modal.client.ModalClient.TokenDelete:input_type -> modal.client.TokenDeleteRequest
-	673,  // 1002: modal.client.ModalClient.TokenDisable:input_type -> modal.client.TokenDisableRequest
-	674,  // 1003: modal.client.ModalClient.TokenEnable:input_type -> modal.client.TokenEnableRequest
-	675,  // 1004: modal.client.ModalClient.TokenFlowCreate:input_type -> modal.client.TokenFlowCreateRequest
-	677,  // 1005: modal.client.ModalClient.TokenFlowWait:input_type -> modal.client.TokenFlowWaitRequest
-	679,  // 1006: modal.client.ModalClient.TokenInfoGet:input_type -> modal.client.TokenInfoGetRequest
-	878,  // 1007: modal.client.ModalClient.TokensList:input_type -> google.protobuf.Empty
-	683,  // 1008: modal.client.ModalClient.TunnelStart:input_type -> modal.client.TunnelStartRequest
-	685,  // 1009: modal.client.ModalClient.TunnelStop:input_type -> modal.client.TunnelStopRequest
-	689,  // 1010: modal.client.ModalClient.UserGroupEnvironmentSet:input_type -> modal.client.UserGroupEnvironmentSetRequest
-	691,  // 1011: modal.client.ModalClient.VolumeCommit:input_type -> modal.client.VolumeCommitRequest
-	694,  // 1012: modal.client.ModalClient.VolumeCopyFiles:input_type -> modal.client.VolumeCopyFilesRequest
-	693,  // 1013: modal.client.ModalClient.VolumeCopyFiles2:input_type -> modal.client.VolumeCopyFiles2Request
-	696,  // 1014: modal.client.ModalClient.VolumeDelete:input_type -> modal.client.VolumeDeleteRequest
-	697,  // 1015: modal.client.ModalClient.VolumeGetById:input_type -> modal.client.VolumeGetByIdRequest
-	701,  // 1016: modal.client.ModalClient.VolumeGetFile:input_type -> modal.client.VolumeGetFileRequest
-	699,  // 1017: modal.client.ModalClient.VolumeGetFile2:input_type -> modal.client.VolumeGetFile2Request
-	703,  // 1018: modal.client.ModalClient.VolumeGetOrCreate:input_type -> modal.client.VolumeGetOrCreateRequest
-	705,  // 1019: modal.client.ModalClient.VolumeHeartbeat:input_type -> modal.client.VolumeHeartbeatRequest
-	711,  // 1020: modal.client.ModalClient.VolumeList:input_type -> modal.client.VolumeListRequest
-	708,  // 1021: modal.client.ModalClient.VolumeListFiles:input_type -> modal.client.VolumeListFilesRequest
-	706,  // 1022: modal.client.ModalClient.VolumeListFiles2:input_type -> modal.client.VolumeListFiles2Request
-	717,  // 1023: modal.client.ModalClient.VolumePutFiles:input_type -> modal.client.VolumePutFilesRequest
-	715,  // 1024: modal.client.ModalClient.VolumePutFiles2:input_type -> modal.client.VolumePutFiles2Request
-	718,  // 1025: modal.client.ModalClient.VolumeReload:input_type -> modal.client.VolumeReloadRequest
-	720,  // 1026: modal.client.ModalClient.VolumeRemoveFile:input_type -> modal.client.VolumeRemoveFileRequest
-	719,  // 1027: modal.client.ModalClient.VolumeRemoveFile2:input_type -> modal.client.VolumeRemoveFile2Request
-	721,  // 1028: modal.client.ModalClient.VolumeRename:input_type -> modal.client.VolumeRenameRequest
-	726,  // 1029: modal.client.ModalClient.WebhookTokenCreate:input_type -> modal.client.WebhookTokenCreateRequest
-	671,  // 1030: modal.client.ModalClient.WebhookTokenDelete:input_type -> modal.client.TokenDeleteRequest
-	727,  // 1031: modal.client.ModalClient.WebhookTokenEnvironmentAdd:input_type -> modal.client.WebhookTokenEnvironmentAddRequest
-	728,  // 1032: modal.client.ModalClient.WebhookTokenEnvironmentList:input_type -> modal.client.WebhookTokenEnvironmentListRequest
-	730,  // 1033: modal.client.ModalClient.WebhookTokenEnvironmentRemove:input_type -> modal.client.WebhookTokenEnvironmentRemoveRequest
-	878,  // 1034: modal.client.ModalClient.WebhookTokenList:input_type -> google.protobuf.Empty
-	731,  // 1035: modal.client.ModalClient.WebhookTokenListForEnvironment:input_type -> modal.client.WebhookTokenListForEnvironmentRequest
-	733,  // 1036: modal.client.ModalClient.WebhookTokenUpdate:input_type -> modal.client.WebhookTokenUpdateRequest
-	734,  // 1037: modal.client.ModalClient.WorkspaceBillingRates:input_type -> modal.client.WorkspaceBillingRatesRequest
-	737,  // 1038: modal.client.ModalClient.WorkspaceBillingReport:input_type -> modal.client.WorkspaceBillingReportRequest
-	738,  // 1039: modal.client.ModalClient.WorkspaceBillingSummary:input_type -> modal.client.WorkspaceBillingSummaryRequest
-	740,  // 1040: modal.client.ModalClient.WorkspaceDashboardUrlGet:input_type -> modal.client.WorkspaceDashboardUrlRequest
-	878,  // 1041: modal.client.ModalClient.WorkspaceMembersList:input_type -> google.protobuf.Empty
-	878,  // 1042: modal.client.ModalClient.WorkspaceNameLookup:input_type -> google.protobuf.Empty
-	746,  // 1043: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:input_type -> modal.client.WorkspaceSetDefaultEnvironmentRequest
-	747,  // 1044: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:input_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
-	749,  // 1045: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:input_type -> modal.client.WorkspaceSetImageBuilderVersionRequest
-	878,  // 1046: modal.client.ModalClient.WorkspaceSettings:input_type -> google.protobuf.Empty
-	878,  // 1047: modal.client.ModalClient.AppClientDisconnect:output_type -> google.protobuf.Empty
-	76,   // 1048: modal.client.ModalClient.AppCountLogs:output_type -> modal.client.AppCountLogsResponse
-	78,   // 1049: modal.client.ModalClient.AppCreate:output_type -> modal.client.AppCreateResponse
-	80,   // 1050: modal.client.ModalClient.AppDeploy:output_type -> modal.client.AppDeployResponse
-	83,   // 1051: modal.client.ModalClient.AppDeploymentHistory:output_type -> modal.client.AppDeploymentHistoryResponse
-	85,   // 1052: modal.client.ModalClient.AppFetchLogs:output_type -> modal.client.AppFetchLogsResponse
-	90,   // 1053: modal.client.ModalClient.AppGetByDeploymentName:output_type -> modal.client.AppGetByDeploymentNameResponse
-	92,   // 1054: modal.client.ModalClient.AppGetInfo:output_type -> modal.client.AppGetInfoResponse
-	94,   // 1055: modal.client.ModalClient.AppGetLayout:output_type -> modal.client.AppGetLayoutResponse
-	96,   // 1056: modal.client.ModalClient.AppGetLifecycle:output_type -> modal.client.AppGetLifecycleResponse
-	663,  // 1057: modal.client.ModalClient.AppGetLogs:output_type -> modal.client.TaskLogsBatch
-	100,  // 1058: modal.client.ModalClient.AppGetObjects:output_type -> modal.client.AppGetObjectsResponse
-	102,  // 1059: modal.client.ModalClient.AppGetOrCreate:output_type -> modal.client.AppGetOrCreateResponse
-	104,  // 1060: modal.client.ModalClient.AppGetTags:output_type -> modal.client.AppGetTagsResponse
-	106,  // 1061: modal.client.ModalClient.AppGetTimeRangeStats:output_type -> modal.client.AppGetTimeRangeStatsResponse
-	878,  // 1062: modal.client.ModalClient.AppHeartbeat:output_type -> google.protobuf.Empty
-	112,  // 1063: modal.client.ModalClient.AppList:output_type -> modal.client.AppListResponse
-	114,  // 1064: modal.client.ModalClient.AppLookup:output_type -> modal.client.AppLookupResponse
-	116,  // 1065: modal.client.ModalClient.AppPromote:output_type -> modal.client.AppPromoteResponse
-	118,  // 1066: modal.client.ModalClient.AppPublish:output_type -> modal.client.AppPublishResponse
-	121,  // 1067: modal.client.ModalClient.AppRollback:output_type -> modal.client.AppRollbackResponse
-	123,  // 1068: modal.client.ModalClient.AppRollover:output_type -> modal.client.AppRolloverResponse
-	878,  // 1069: modal.client.ModalClient.AppSetObjects:output_type -> google.protobuf.Empty
-	878,  // 1070: modal.client.ModalClient.AppSetTags:output_type -> google.protobuf.Empty
-	878,  // 1071: modal.client.ModalClient.AppStop:output_type -> google.protobuf.Empty
-	133,  // 1072: modal.client.ModalClient.AttemptAwait:output_type -> modal.client.AttemptAwaitResponse
-	135,  // 1073: modal.client.ModalClient.AttemptRetry:output_type -> modal.client.AttemptRetryResponse
-	137,  // 1074: modal.client.ModalClient.AttemptStart:output_type -> modal.client.AttemptStartResponse
-	142,  // 1075: modal.client.ModalClient.AuditLogCount:output_type -> modal.client.AuditLogCountResponse
-	146,  // 1076: modal.client.ModalClient.AuditLogList:output_type -> modal.client.AuditLogListResponse
-	147,  // 1077: modal.client.ModalClient.AuditLogPlan:output_type -> modal.client.AuditLogPlanResponse
-	149,  // 1078: modal.client.ModalClient.AuditLogSettingsGet:output_type -> modal.client.AuditLogSettingsGetResponse
-	152,  // 1079: modal.client.ModalClient.AuthTokenGet:output_type -> modal.client.AuthTokenGetResponse
-	158,  // 1080: modal.client.ModalClient.BlobCreate:output_type -> modal.client.BlobCreateResponse
-	160,  // 1081: modal.client.ModalClient.BlobGet:output_type -> modal.client.BlobGetResponse
-	166,  // 1082: modal.client.ModalClient.ClassCreate:output_type -> modal.client.ClassCreateResponse
-	168,  // 1083: modal.client.ModalClient.ClassGet:output_type -> modal.client.ClassGetResponse
-	176,  // 1084: modal.client.ModalClient.CliCommandSuggest:output_type -> modal.client.CliCommandSuggestResponse
-	177,  // 1085: modal.client.ModalClient.ClientHello:output_type -> modal.client.ClientHelloResponse
-	180,  // 1086: modal.client.ModalClient.ClusterGet:output_type -> modal.client.ClusterGetResponse
-	182,  // 1087: modal.client.ModalClient.ClusterList:output_type -> modal.client.ClusterListResponse
-	185,  // 1088: modal.client.ModalClient.ClusterReservationList:output_type -> modal.client.ClusterReservationListResponse
-	878,  // 1089: modal.client.ModalClient.ContainerCheckpoint:output_type -> google.protobuf.Empty
-	194,  // 1090: modal.client.ModalClient.ContainerExec:output_type -> modal.client.ContainerExecResponse
-	513,  // 1091: modal.client.ModalClient.ContainerExecGetOutput:output_type -> modal.client.RuntimeOutputBatch
-	878,  // 1092: modal.client.ModalClient.ContainerExecPutInput:output_type -> google.protobuf.Empty
-	196,  // 1093: modal.client.ModalClient.ContainerExecWait:output_type -> modal.client.ContainerExecWaitResponse
-	211,  // 1094: modal.client.ModalClient.ContainerFilesystemExec:output_type -> modal.client.ContainerFilesystemExecResponse
-	213,  // 1095: modal.client.ModalClient.ContainerHeartbeat:output_type -> modal.client.ContainerHeartbeatResponse
-	878,  // 1096: modal.client.ModalClient.ContainerHello:output_type -> google.protobuf.Empty
-	878,  // 1097: modal.client.ModalClient.ContainerLog:output_type -> google.protobuf.Empty
-	216,  // 1098: modal.client.ModalClient.ContainerReloadVolumes:output_type -> modal.client.ContainerReloadVolumesResponse
-	878,  // 1099: modal.client.ModalClient.ContainerServerLifecycleReady:output_type -> google.protobuf.Empty
-	219,  // 1100: modal.client.ModalClient.ContainerStop:output_type -> modal.client.ContainerStopResponse
-	222,  // 1101: modal.client.ModalClient.CurlGetAuthToken:output_type -> modal.client.CurlAuthTokenResponse
-	878,  // 1102: modal.client.ModalClient.DictClear:output_type -> google.protobuf.Empty
-	229,  // 1103: modal.client.ModalClient.DictContains:output_type -> modal.client.DictContainsResponse
-	232,  // 1104: modal.client.ModalClient.DictContents:output_type -> modal.client.DictEntry
-	878,  // 1105: modal.client.ModalClient.DictDelete:output_type -> google.protobuf.Empty
-	238,  // 1106: modal.client.ModalClient.DictGet:output_type -> modal.client.DictGetResponse
-	234,  // 1107: modal.client.ModalClient.DictGetById:output_type -> modal.client.DictGetByIdResponse
-	236,  // 1108: modal.client.ModalClient.DictGetOrCreate:output_type -> modal.client.DictGetOrCreateResponse
-	878,  // 1109: modal.client.ModalClient.DictHeartbeat:output_type -> google.protobuf.Empty
-	241,  // 1110: modal.client.ModalClient.DictLen:output_type -> modal.client.DictLenResponse
-	243,  // 1111: modal.client.ModalClient.DictList:output_type -> modal.client.DictListResponse
-	246,  // 1112: modal.client.ModalClient.DictPop:output_type -> modal.client.DictPopResponse
-	248,  // 1113: modal.client.ModalClient.DictUpdate:output_type -> modal.client.DictUpdateResponse
-	251,  // 1114: modal.client.ModalClient.DomainCertificateVerify:output_type -> modal.client.DomainCertificateVerifyResponse
-	253,  // 1115: modal.client.ModalClient.DomainCreate:output_type -> modal.client.DomainCreateResponse
-	255,  // 1116: modal.client.ModalClient.DomainList:output_type -> modal.client.DomainListResponse
-	258,  // 1117: modal.client.ModalClient.EndpointCreate:output_type -> modal.client.EndpointCreateResponse
-	261,  // 1118: modal.client.ModalClient.EndpointGetByName:output_type -> modal.client.EndpointGetByNameResponse
-	263,  // 1119: modal.client.ModalClient.EndpointGetInfo:output_type -> modal.client.EndpointGetInfoResponse
-	265,  // 1120: modal.client.ModalClient.EndpointGetLibrary:output_type -> modal.client.EndpointGetLibraryResponse
-	267,  // 1121: modal.client.ModalClient.EndpointGetLifecycle:output_type -> modal.client.EndpointGetLifecycleResponse
-	273,  // 1122: modal.client.ModalClient.EndpointList:output_type -> modal.client.EndpointListResponse
-	279,  // 1123: modal.client.ModalClient.EndpointStop:output_type -> modal.client.EndpointStopResponse
-	281,  // 1124: modal.client.ModalClient.EnvironmentBillingSummary:output_type -> modal.client.EnvironmentBillingSummaryResponse
-	878,  // 1125: modal.client.ModalClient.EnvironmentCreate:output_type -> google.protobuf.Empty
-	878,  // 1126: modal.client.ModalClient.EnvironmentDelete:output_type -> google.protobuf.Empty
-	285,  // 1127: modal.client.ModalClient.EnvironmentGetBudget:output_type -> modal.client.EnvironmentGetBudgetResponse
-	287,  // 1128: modal.client.ModalClient.EnvironmentGetManaged:output_type -> modal.client.EnvironmentGetManagedResponse
-	289,  // 1129: modal.client.ModalClient.EnvironmentGetOrCreate:output_type -> modal.client.EnvironmentGetOrCreateResponse
-	291,  // 1130: modal.client.ModalClient.EnvironmentGetRoles:output_type -> modal.client.EnvironmentGetRolesResponse
-	293,  // 1131: modal.client.ModalClient.EnvironmentList:output_type -> modal.client.EnvironmentListResponse
-	878,  // 1132: modal.client.ModalClient.EnvironmentRoleSet:output_type -> google.protobuf.Empty
-	878,  // 1133: modal.client.ModalClient.EnvironmentSetBudget:output_type -> google.protobuf.Empty
-	878,  // 1134: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:output_type -> google.protobuf.Empty
-	878,  // 1135: modal.client.ModalClient.EnvironmentSetManaged:output_type -> google.protobuf.Empty
-	292,  // 1136: modal.client.ModalClient.EnvironmentUpdate:output_type -> modal.client.EnvironmentListItem
-	878,  // 1137: modal.client.ModalClient.FlashContainerDeregister:output_type -> google.protobuf.Empty
-	306,  // 1138: modal.client.ModalClient.FlashContainerList:output_type -> modal.client.FlashContainerListResponse
-	308,  // 1139: modal.client.ModalClient.FlashContainerRegister:output_type -> modal.client.FlashContainerRegisterResponse
-	311,  // 1140: modal.client.ModalClient.FlashSetTargetSlotsMetrics:output_type -> modal.client.FlashSetTargetSlotsMetricsResponse
-	314,  // 1141: modal.client.ModalClient.FunctionAsyncInvoke:output_type -> modal.client.FunctionAsyncInvokeResponse
-	316,  // 1142: modal.client.ModalClient.FunctionBindParams:output_type -> modal.client.FunctionBindParamsResponse
-	158,  // 1143: modal.client.ModalClient.FunctionBlobCreate:output_type -> modal.client.BlobCreateResponse
-	160,  // 1144: modal.client.ModalClient.FunctionBlobGet:output_type -> modal.client.BlobGetResponse
-	878,  // 1145: modal.client.ModalClient.FunctionCallCancel:output_type -> google.protobuf.Empty
-	320,  // 1146: modal.client.ModalClient.FunctionCallCount:output_type -> modal.client.FunctionCallCountResponse
-	322,  // 1147: modal.client.ModalClient.FunctionCallFetch:output_type -> modal.client.FunctionCallFetchResponse
-	324,  // 1148: modal.client.ModalClient.FunctionCallFromId:output_type -> modal.client.FunctionCallFromIdResponse
-	226,  // 1149: modal.client.ModalClient.FunctionCallGetDataIn:output_type -> modal.client.DataChunk
-	226,  // 1150: modal.client.ModalClient.FunctionCallGetDataOut:output_type -> modal.client.DataChunk
-	327,  // 1151: modal.client.ModalClient.FunctionCallGetInfo:output_type -> modal.client.FunctionCallGetInfoResponse
-	332,  // 1152: modal.client.ModalClient.FunctionCallList:output_type -> modal.client.FunctionCallListResponse
-	878,  // 1153: modal.client.ModalClient.FunctionCallPutDataOut:output_type -> google.protobuf.Empty
-	335,  // 1154: modal.client.ModalClient.FunctionCreate:output_type -> modal.client.FunctionCreateResponse
-	878,  // 1155: modal.client.ModalClient.FunctionFinishInputs:output_type -> google.protobuf.Empty
-	357,  // 1156: modal.client.ModalClient.FunctionGet:output_type -> modal.client.FunctionGetResponse
-	340,  // 1157: modal.client.ModalClient.FunctionGetById:output_type -> modal.client.FunctionGetByIdResponse
-	342,  // 1158: modal.client.ModalClient.FunctionGetCallGraph:output_type -> modal.client.FunctionGetCallGraphResponse
-	387,  // 1159: modal.client.ModalClient.FunctionGetCurrentStats:output_type -> modal.client.FunctionStats
-	345,  // 1160: modal.client.ModalClient.FunctionGetDynamicConcurrency:output_type -> modal.client.FunctionGetDynamicConcurrencyResponse
-	347,  // 1161: modal.client.ModalClient.FunctionGetFlashAuthToken:output_type -> modal.client.FunctionGetFlashAuthTokenResponse
-	350,  // 1162: modal.client.ModalClient.FunctionGetInputs:output_type -> modal.client.FunctionGetInputsResponse
-	352,  // 1163: modal.client.ModalClient.FunctionGetMetrics:output_type -> modal.client.FunctionGetMetricsResponse
-	355,  // 1164: modal.client.ModalClient.FunctionGetOutputs:output_type -> modal.client.FunctionGetOutputsResponse
-	359,  // 1165: modal.client.ModalClient.FunctionGetSchedulingParams:output_type -> modal.client.FunctionGetSchedulingParamsResponse
-	361,  // 1166: modal.client.ModalClient.FunctionGetSerialized:output_type -> modal.client.FunctionGetSerializedResponse
-	363,  // 1167: modal.client.ModalClient.FunctionGetTimeRangeStats:output_type -> modal.client.FunctionGetTimeRangeStatsResponse
-	367,  // 1168: modal.client.ModalClient.FunctionListVariants:output_type -> modal.client.FunctionListVariantsResponse
-	370,  // 1169: modal.client.ModalClient.FunctionMap:output_type -> modal.client.FunctionMapResponse
-	375,  // 1170: modal.client.ModalClient.FunctionPrecreate:output_type -> modal.client.FunctionPrecreateResponse
-	378,  // 1171: modal.client.ModalClient.FunctionPutInputs:output_type -> modal.client.FunctionPutInputsResponse
-	878,  // 1172: modal.client.ModalClient.FunctionPutOutputs:output_type -> google.protobuf.Empty
-	384,  // 1173: modal.client.ModalClient.FunctionRetryInputs:output_type -> modal.client.FunctionRetryInputsResponse
-	878,  // 1174: modal.client.ModalClient.FunctionStartPtyShell:output_type -> google.protobuf.Empty
-	389,  // 1175: modal.client.ModalClient.FunctionUpdateSchedulingParams:output_type -> modal.client.FunctionUpdateSchedulingParamsResponse
-	399,  // 1176: modal.client.ModalClient.ImageBuildChainGet:output_type -> modal.client.ImageBuildChainGetResponse
-	878,  // 1177: modal.client.ModalClient.ImageDelete:output_type -> google.protobuf.Empty
-	404,  // 1178: modal.client.ModalClient.ImageFromId:output_type -> modal.client.ImageFromIdResponse
-	406,  // 1179: modal.client.ModalClient.ImageGetByTag:output_type -> modal.client.ImageGetByTagResponse
-	408,  // 1180: modal.client.ModalClient.ImageGetOrCreate:output_type -> modal.client.ImageGetOrCreateResponse
-	410,  // 1181: modal.client.ModalClient.ImageJoinStreaming:output_type -> modal.client.ImageJoinStreamingResponse
-	413,  // 1182: modal.client.ModalClient.ImageListTags:output_type -> modal.client.ImageListTagsResponse
-	878,  // 1183: modal.client.ModalClient.ImageNameDelete:output_type -> google.protobuf.Empty
-	417,  // 1184: modal.client.ModalClient.ImagePublish:output_type -> modal.client.ImagePublishResponse
-	421,  // 1185: modal.client.ModalClient.ImageTagRevisions:output_type -> modal.client.ImageTagRevisionsResponse
-	429,  // 1186: modal.client.ModalClient.MapAwait:output_type -> modal.client.MapAwaitResponse
-	431,  // 1187: modal.client.ModalClient.MapCheckInputs:output_type -> modal.client.MapCheckInputsResponse
-	434,  // 1188: modal.client.ModalClient.MapStartOrContinue:output_type -> modal.client.MapStartOrContinueResponse
-	439,  // 1189: modal.client.ModalClient.MetricsGetInfo:output_type -> modal.client.MetricsGetInfoResponse
-	441,  // 1190: modal.client.ModalClient.MountBatchedCheckExistence:output_type -> modal.client.MountBatchedCheckExistenceResponse
-	444,  // 1191: modal.client.ModalClient.MountGetOrCreate:output_type -> modal.client.MountGetOrCreateResponse
-	447,  // 1192: modal.client.ModalClient.MountPutFile:output_type -> modal.client.MountPutFileResponse
-	453,  // 1193: modal.client.ModalClient.OIDCTokenExchange:output_type -> modal.client.OIDCTokenExchangeResponse
-	457,  // 1194: modal.client.ModalClient.ObjectSuggest:output_type -> modal.client.ObjectSuggestResponse
-	464,  // 1195: modal.client.ModalClient.PersistentSandboxCreate:output_type -> modal.client.PersistentSandboxCreateResponse
-	462,  // 1196: modal.client.ModalClient.PersistentSandboxCreateConnectToken:output_type -> modal.client.PersistentSandboxCreateConnectTokenResponse
-	466,  // 1197: modal.client.ModalClient.PersistentSandboxGet:output_type -> modal.client.PersistentSandboxGetResponse
-	469,  // 1198: modal.client.ModalClient.PersistentSandboxResume:output_type -> modal.client.PersistentSandboxResumeResponse
-	471,  // 1199: modal.client.ModalClient.PersistentSandboxTerminate:output_type -> modal.client.PersistentSandboxTerminateResponse
-	473,  // 1200: modal.client.ModalClient.PersistentSandboxTunnelsList:output_type -> modal.client.PersistentSandboxTunnelsListResponse
-	479,  // 1201: modal.client.ModalClient.ProxyAddIp:output_type -> modal.client.ProxyAddIpResponse
-	481,  // 1202: modal.client.ModalClient.ProxyCreate:output_type -> modal.client.ProxyCreateResponse
-	878,  // 1203: modal.client.ModalClient.ProxyDelete:output_type -> google.protobuf.Empty
-	484,  // 1204: modal.client.ModalClient.ProxyGet:output_type -> modal.client.ProxyGetResponse
-	487,  // 1205: modal.client.ModalClient.ProxyList:output_type -> modal.client.ProxyListResponse
-	878,  // 1206: modal.client.ModalClient.ProxyRemoveIp:output_type -> google.protobuf.Empty
-	878,  // 1207: modal.client.ModalClient.QueueClear:output_type -> google.protobuf.Empty
-	878,  // 1208: modal.client.ModalClient.QueueDelete:output_type -> google.protobuf.Empty
-	496,  // 1209: modal.client.ModalClient.QueueGet:output_type -> modal.client.QueueGetResponse
-	492,  // 1210: modal.client.ModalClient.QueueGetById:output_type -> modal.client.QueueGetByIdResponse
-	494,  // 1211: modal.client.ModalClient.QueueGetOrCreate:output_type -> modal.client.QueueGetOrCreateResponse
-	878,  // 1212: modal.client.ModalClient.QueueHeartbeat:output_type -> google.protobuf.Empty
-	500,  // 1213: modal.client.ModalClient.QueueLen:output_type -> modal.client.QueueLenResponse
-	502,  // 1214: modal.client.ModalClient.QueueList:output_type -> modal.client.QueueListResponse
-	505,  // 1215: modal.client.ModalClient.QueueNextItems:output_type -> modal.client.QueueNextItemsResponse
-	878,  // 1216: modal.client.ModalClient.QueuePut:output_type -> google.protobuf.Empty
-	518,  // 1217: modal.client.ModalClient.SandboxContainerCreateV2:output_type -> modal.client.SandboxContainerCreateV2Response
-	522,  // 1218: modal.client.ModalClient.SandboxCreate:output_type -> modal.client.SandboxCreateResponse
-	520,  // 1219: modal.client.ModalClient.SandboxCreateConnectToken:output_type -> modal.client.SandboxCreateConnectTokenResponse
-	520,  // 1220: modal.client.ModalClient.SandboxCreateConnectTokenV2:output_type -> modal.client.SandboxCreateConnectTokenResponse
-	524,  // 1221: modal.client.ModalClient.SandboxCreateV2:output_type -> modal.client.SandboxCreateV2Response
-	526,  // 1222: modal.client.ModalClient.SandboxGetCommandRouterAccess:output_type -> modal.client.SandboxGetCommandRouterAccessResponse
-	528,  // 1223: modal.client.ModalClient.SandboxGetExitSnapshot:output_type -> modal.client.SandboxGetExitSnapshotResponse
-	528,  // 1224: modal.client.ModalClient.SandboxGetExitSnapshotV2:output_type -> modal.client.SandboxGetExitSnapshotResponse
-	530,  // 1225: modal.client.ModalClient.SandboxGetFromName:output_type -> modal.client.SandboxGetFromNameResponse
-	530,  // 1226: modal.client.ModalClient.SandboxGetFromNameV2:output_type -> modal.client.SandboxGetFromNameResponse
-	663,  // 1227: modal.client.ModalClient.SandboxGetLogs:output_type -> modal.client.TaskLogsBatch
-	533,  // 1228: modal.client.ModalClient.SandboxGetResourceUsage:output_type -> modal.client.SandboxGetResourceUsageResponse
-	535,  // 1229: modal.client.ModalClient.SandboxGetStats:output_type -> modal.client.SandboxGetStatsResponse
-	535,  // 1230: modal.client.ModalClient.SandboxGetStatsV2:output_type -> modal.client.SandboxGetStatsResponse
-	537,  // 1231: modal.client.ModalClient.SandboxGetStatus:output_type -> modal.client.SandboxGetStatusResponse
-	539,  // 1232: modal.client.ModalClient.SandboxGetTaskId:output_type -> modal.client.SandboxGetTaskIdResponse
-	539,  // 1233: modal.client.ModalClient.SandboxGetTaskIdV2:output_type -> modal.client.SandboxGetTaskIdResponse
-	541,  // 1234: modal.client.ModalClient.SandboxGetTimeRangeStats:output_type -> modal.client.SandboxGetTimeRangeStatsResponse
-	543,  // 1235: modal.client.ModalClient.SandboxGetTunnels:output_type -> modal.client.SandboxGetTunnelsResponse
-	543,  // 1236: modal.client.ModalClient.SandboxGetTunnelsV2:output_type -> modal.client.SandboxGetTunnelsResponse
-	547,  // 1237: modal.client.ModalClient.SandboxList:output_type -> modal.client.SandboxListResponse
-	547,  // 1238: modal.client.ModalClient.SandboxListV2:output_type -> modal.client.SandboxListResponse
-	549,  // 1239: modal.client.ModalClient.SandboxRestore:output_type -> modal.client.SandboxRestoreResponse
-	551,  // 1240: modal.client.ModalClient.SandboxRestoreV2:output_type -> modal.client.SandboxRestoreV2Response
-	553,  // 1241: modal.client.ModalClient.SandboxSetName:output_type -> modal.client.SandboxSetNameResponse
-	555,  // 1242: modal.client.ModalClient.SandboxSetOutboundPolicy:output_type -> modal.client.SandboxSetOutboundPolicyResponse
-	555,  // 1243: modal.client.ModalClient.SandboxSetOutboundPolicyV2:output_type -> modal.client.SandboxSetOutboundPolicyResponse
-	566,  // 1244: modal.client.ModalClient.SandboxSnapshot:output_type -> modal.client.SandboxSnapshotResponse
-	878,  // 1245: modal.client.ModalClient.SandboxSnapshotDelete:output_type -> google.protobuf.Empty
-	561,  // 1246: modal.client.ModalClient.SandboxSnapshotFs:output_type -> modal.client.SandboxSnapshotFsResponse
-	559,  // 1247: modal.client.ModalClient.SandboxSnapshotFsAsync:output_type -> modal.client.SandboxSnapshotFsAsyncResponse
-	561,  // 1248: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:output_type -> modal.client.SandboxSnapshotFsResponse
-	563,  // 1249: modal.client.ModalClient.SandboxSnapshotGet:output_type -> modal.client.SandboxSnapshotGetResponse
-	568,  // 1250: modal.client.ModalClient.SandboxSnapshotWait:output_type -> modal.client.SandboxSnapshotWaitResponse
-	572,  // 1251: modal.client.ModalClient.SandboxStdinWrite:output_type -> modal.client.SandboxStdinWriteResponse
-	575,  // 1252: modal.client.ModalClient.SandboxTagsGet:output_type -> modal.client.SandboxTagsGetResponse
-	575,  // 1253: modal.client.ModalClient.SandboxTagsGetV2:output_type -> modal.client.SandboxTagsGetResponse
-	878,  // 1254: modal.client.ModalClient.SandboxTagsSet:output_type -> google.protobuf.Empty
-	878,  // 1255: modal.client.ModalClient.SandboxTagsSetV2:output_type -> google.protobuf.Empty
-	578,  // 1256: modal.client.ModalClient.SandboxTerminate:output_type -> modal.client.SandboxTerminateResponse
-	578,  // 1257: modal.client.ModalClient.SandboxTerminateV2:output_type -> modal.client.SandboxTerminateResponse
-	580,  // 1258: modal.client.ModalClient.SandboxWait:output_type -> modal.client.SandboxWaitResponse
-	582,  // 1259: modal.client.ModalClient.SandboxWaitUntilReady:output_type -> modal.client.SandboxWaitUntilReadyResponse
-	580,  // 1260: modal.client.ModalClient.SandboxWaitV2:output_type -> modal.client.SandboxWaitResponse
-	878,  // 1261: modal.client.ModalClient.SecretDelete:output_type -> google.protobuf.Empty
-	589,  // 1262: modal.client.ModalClient.SecretGetInfo:output_type -> modal.client.SecretGetInfoResponse
-	591,  // 1263: modal.client.ModalClient.SecretGetOrCreate:output_type -> modal.client.SecretGetOrCreateResponse
-	594,  // 1264: modal.client.ModalClient.SecretList:output_type -> modal.client.SecretListResponse
-	878,  // 1265: modal.client.ModalClient.SecretUpdate:output_type -> google.protobuf.Empty
-	599,  // 1266: modal.client.ModalClient.ServerCountRequests:output_type -> modal.client.ServerCountRequestsResponse
-	601,  // 1267: modal.client.ModalClient.ServerGetMetrics:output_type -> modal.client.ServerGetMetricsResponse
-	603,  // 1268: modal.client.ModalClient.ServerGetTimeRangeStats:output_type -> modal.client.ServerGetTimeRangeStatsResponse
-	605,  // 1269: modal.client.ModalClient.ServerRequestFetch:output_type -> modal.client.ServerRequestFetchResponse
-	609,  // 1270: modal.client.ModalClient.ServiceUserCreate:output_type -> modal.client.ServiceUserCreateResponse
-	878,  // 1271: modal.client.ModalClient.ServiceUserDelete:output_type -> google.protobuf.Empty
-	613,  // 1272: modal.client.ModalClient.ServiceUserInfo:output_type -> modal.client.ServiceUserInfoResponse
-	614,  // 1273: modal.client.ModalClient.ServiceUserList:output_type -> modal.client.ServiceUserListResponse
-	616,  // 1274: modal.client.ModalClient.ServiceUserRotate:output_type -> modal.client.ServiceUserRotateResponse
-	878,  // 1275: modal.client.ModalClient.SharedVolumeDelete:output_type -> google.protobuf.Empty
-	619,  // 1276: modal.client.ModalClient.SharedVolumeGetFile:output_type -> modal.client.SharedVolumeGetFileResponse
-	621,  // 1277: modal.client.ModalClient.SharedVolumeGetOrCreate:output_type -> modal.client.SharedVolumeGetOrCreateResponse
-	878,  // 1278: modal.client.ModalClient.SharedVolumeHeartbeat:output_type -> google.protobuf.Empty
-	627,  // 1279: modal.client.ModalClient.SharedVolumeList:output_type -> modal.client.SharedVolumeListResponse
-	624,  // 1280: modal.client.ModalClient.SharedVolumeListFiles:output_type -> modal.client.SharedVolumeListFilesResponse
-	624,  // 1281: modal.client.ModalClient.SharedVolumeListFilesStream:output_type -> modal.client.SharedVolumeListFilesResponse
-	630,  // 1282: modal.client.ModalClient.SharedVolumePutFile:output_type -> modal.client.SharedVolumePutFileResponse
-	878,  // 1283: modal.client.ModalClient.SharedVolumeRemoveFile:output_type -> google.protobuf.Empty
-	878,  // 1284: modal.client.ModalClient.SpindleTokenMetricsLog:output_type -> google.protobuf.Empty
-	639,  // 1285: modal.client.ModalClient.SxSandboxCreate:output_type -> modal.client.SxSandboxCreateResponse
-	637,  // 1286: modal.client.ModalClient.SxSandboxCreateConnectToken:output_type -> modal.client.SxSandboxCreateConnectTokenResponse
-	641,  // 1287: modal.client.ModalClient.SxSandboxGet:output_type -> modal.client.SxSandboxGetResponse
-	645,  // 1288: modal.client.ModalClient.SxSandboxPause:output_type -> modal.client.SxSandboxPauseResponse
-	647,  // 1289: modal.client.ModalClient.SxSandboxResume:output_type -> modal.client.SxSandboxResumeResponse
-	649,  // 1290: modal.client.ModalClient.SxSandboxTerminate:output_type -> modal.client.SxSandboxTerminateResponse
-	651,  // 1291: modal.client.ModalClient.SxSandboxTunnelsList:output_type -> modal.client.SxSandboxTunnelsListResponse
-	653,  // 1292: modal.client.ModalClient.TaskClusterHello:output_type -> modal.client.TaskClusterHelloResponse
-	654,  // 1293: modal.client.ModalClient.TaskCurrentInputs:output_type -> modal.client.TaskCurrentInputsResponse
-	656,  // 1294: modal.client.ModalClient.TaskGetCommandRouterAccess:output_type -> modal.client.TaskGetCommandRouterAccessResponse
-	658,  // 1295: modal.client.ModalClient.TaskGetInfo:output_type -> modal.client.TaskGetInfoResponse
-	661,  // 1296: modal.client.ModalClient.TaskList:output_type -> modal.client.TaskListResponse
-	878,  // 1297: modal.client.ModalClient.TaskResult:output_type -> google.protobuf.Empty
-	669,  // 1298: modal.client.ModalClient.TemplateList:output_type -> modal.client.TemplateListResponse
-	672,  // 1299: modal.client.ModalClient.TokenDelete:output_type -> modal.client.TokenDeleteResponse
-	878,  // 1300: modal.client.ModalClient.TokenDisable:output_type -> google.protobuf.Empty
-	878,  // 1301: modal.client.ModalClient.TokenEnable:output_type -> google.protobuf.Empty
-	676,  // 1302: modal.client.ModalClient.TokenFlowCreate:output_type -> modal.client.TokenFlowCreateResponse
-	678,  // 1303: modal.client.ModalClient.TokenFlowWait:output_type -> modal.client.TokenFlowWaitResponse
-	680,  // 1304: modal.client.ModalClient.TokenInfoGet:output_type -> modal.client.TokenInfoGetResponse
-	681,  // 1305: modal.client.ModalClient.TokensList:output_type -> modal.client.TokensListResponse
-	684,  // 1306: modal.client.ModalClient.TunnelStart:output_type -> modal.client.TunnelStartResponse
-	686,  // 1307: modal.client.ModalClient.TunnelStop:output_type -> modal.client.TunnelStopResponse
-	878,  // 1308: modal.client.ModalClient.UserGroupEnvironmentSet:output_type -> google.protobuf.Empty
-	692,  // 1309: modal.client.ModalClient.VolumeCommit:output_type -> modal.client.VolumeCommitResponse
-	878,  // 1310: modal.client.ModalClient.VolumeCopyFiles:output_type -> google.protobuf.Empty
-	878,  // 1311: modal.client.ModalClient.VolumeCopyFiles2:output_type -> google.protobuf.Empty
-	878,  // 1312: modal.client.ModalClient.VolumeDelete:output_type -> google.protobuf.Empty
-	698,  // 1313: modal.client.ModalClient.VolumeGetById:output_type -> modal.client.VolumeGetByIdResponse
-	702,  // 1314: modal.client.ModalClient.VolumeGetFile:output_type -> modal.client.VolumeGetFileResponse
-	700,  // 1315: modal.client.ModalClient.VolumeGetFile2:output_type -> modal.client.VolumeGetFile2Response
-	704,  // 1316: modal.client.ModalClient.VolumeGetOrCreate:output_type -> modal.client.VolumeGetOrCreateResponse
-	878,  // 1317: modal.client.ModalClient.VolumeHeartbeat:output_type -> google.protobuf.Empty
-	712,  // 1318: modal.client.ModalClient.VolumeList:output_type -> modal.client.VolumeListResponse
-	709,  // 1319: modal.client.ModalClient.VolumeListFiles:output_type -> modal.client.VolumeListFilesResponse
-	707,  // 1320: modal.client.ModalClient.VolumeListFiles2:output_type -> modal.client.VolumeListFiles2Response
-	878,  // 1321: modal.client.ModalClient.VolumePutFiles:output_type -> google.protobuf.Empty
-	716,  // 1322: modal.client.ModalClient.VolumePutFiles2:output_type -> modal.client.VolumePutFiles2Response
-	878,  // 1323: modal.client.ModalClient.VolumeReload:output_type -> google.protobuf.Empty
-	878,  // 1324: modal.client.ModalClient.VolumeRemoveFile:output_type -> google.protobuf.Empty
-	878,  // 1325: modal.client.ModalClient.VolumeRemoveFile2:output_type -> google.protobuf.Empty
-	878,  // 1326: modal.client.ModalClient.VolumeRename:output_type -> google.protobuf.Empty
-	670,  // 1327: modal.client.ModalClient.WebhookTokenCreate:output_type -> modal.client.TokenCreateResponse
-	878,  // 1328: modal.client.ModalClient.WebhookTokenDelete:output_type -> google.protobuf.Empty
-	878,  // 1329: modal.client.ModalClient.WebhookTokenEnvironmentAdd:output_type -> google.protobuf.Empty
-	729,  // 1330: modal.client.ModalClient.WebhookTokenEnvironmentList:output_type -> modal.client.WebhookTokenEnvironmentListResponse
-	878,  // 1331: modal.client.ModalClient.WebhookTokenEnvironmentRemove:output_type -> google.protobuf.Empty
-	732,  // 1332: modal.client.ModalClient.WebhookTokenList:output_type -> modal.client.WebhookTokenListResponse
-	732,  // 1333: modal.client.ModalClient.WebhookTokenListForEnvironment:output_type -> modal.client.WebhookTokenListResponse
-	725,  // 1334: modal.client.ModalClient.WebhookTokenUpdate:output_type -> modal.client.WebhookToken
-	735,  // 1335: modal.client.ModalClient.WorkspaceBillingRates:output_type -> modal.client.WorkspaceBillingRatesResponse
-	736,  // 1336: modal.client.ModalClient.WorkspaceBillingReport:output_type -> modal.client.WorkspaceBillingReportItem
-	739,  // 1337: modal.client.ModalClient.WorkspaceBillingSummary:output_type -> modal.client.WorkspaceBillingSummaryResponse
-	741,  // 1338: modal.client.ModalClient.WorkspaceDashboardUrlGet:output_type -> modal.client.WorkspaceDashboardUrlResponse
-	743,  // 1339: modal.client.ModalClient.WorkspaceMembersList:output_type -> modal.client.WorkspaceMembersListResponse
-	744,  // 1340: modal.client.ModalClient.WorkspaceNameLookup:output_type -> modal.client.WorkspaceNameLookupResponse
-	878,  // 1341: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:output_type -> google.protobuf.Empty
-	748,  // 1342: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:output_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
-	750,  // 1343: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:output_type -> modal.client.WorkspaceSetImageBuilderVersionResponse
-	751,  // 1344: modal.client.ModalClient.WorkspaceSettings:output_type -> modal.client.WorkspaceSettingsResponse
-	1047, // [1047:1345] is the sub-list for method output_type
-	749,  // [749:1047] is the sub-list for method input_type
-	749,  // [749:749] is the sub-list for extension type_name
-	749,  // [749:749] is the sub-list for extension extendee
-	0,    // [0:749] is the sub-list for field type_name
+	642,  // 603: modal.client.SxSandboxCreateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	643,  // 604: modal.client.SxSandboxGetRequest.name:type_name -> modal.client.SxSandboxNameLookup
+	877,  // 605: modal.client.SxSandboxGetResponse.terminated_at:type_name -> google.protobuf.Timestamp
+	642,  // 606: modal.client.SxSandboxGetResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	877,  // 607: modal.client.SxSandboxInfo.terminated_at:type_name -> google.protobuf.Timestamp
+	510,  // 608: modal.client.SxSandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
+	642,  // 609: modal.client.SxSandboxPauseResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	642,  // 610: modal.client.SxSandboxResumeResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	642,  // 611: modal.client.SxSandboxTerminateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	682,  // 612: modal.client.SxSandboxTunnelsListResponse.tunnels:type_name -> modal.client.TunnelData
+	659,  // 613: modal.client.TaskGetInfoResponse.info:type_name -> modal.client.TaskInfo
+	395,  // 614: modal.client.TaskInfo.result:type_name -> modal.client.GenericResult
+	42,   // 615: modal.client.TaskInfo.snapshot_behavior:type_name -> modal.client.TaskSnapshotBehavior
+	392,  // 616: modal.client.TaskInfo.gpu_config:type_name -> modal.client.GPUConfig
+	666,  // 617: modal.client.TaskListResponse.tasks:type_name -> modal.client.TaskStats
+	43,   // 618: modal.client.TaskLogs.task_state:type_name -> modal.client.TaskState
+	24,   // 619: modal.client.TaskLogs.file_descriptor:type_name -> modal.client.FileDescriptor
+	664,  // 620: modal.client.TaskLogs.task_progress:type_name -> modal.client.TaskProgress
+	662,  // 621: modal.client.TaskLogsBatch.items:type_name -> modal.client.TaskLogs
+	36,   // 622: modal.client.TaskProgress.progress_type:type_name -> modal.client.ProgressType
+	395,  // 623: modal.client.TaskResultRequest.result:type_name -> modal.client.GenericResult
+	44,   // 624: modal.client.TaskResultRequest.termination_reason:type_name -> modal.client.TaskTerminationReason
+	511,  // 625: modal.client.TaskTemplate.resources:type_name -> modal.client.Resources
+	864,  // 626: modal.client.TemplateListResponse.items:type_name -> modal.client.TemplateListResponse.TemplateListItem
+	690,  // 627: modal.client.TokenInfoGetResponse.user_identity:type_name -> modal.client.UserIdentity
+	611,  // 628: modal.client.TokenInfoGetResponse.service_user_identity:type_name -> modal.client.ServiceUserIdentity
+	877,  // 629: modal.client.TokenInfoGetResponse.created_at:type_name -> google.protobuf.Timestamp
+	877,  // 630: modal.client.TokenInfoGetResponse.expires_at:type_name -> google.protobuf.Timestamp
+	865,  // 631: modal.client.TokensListResponse.tokens:type_name -> modal.client.TokensListResponse.Token
+	45,   // 632: modal.client.TunnelStartRequest.tunnel_type:type_name -> modal.client.TunnelType
+	21,   // 633: modal.client.UserGroupEnvironmentSetRequest.role:type_name -> modal.client.EnvironmentRole
+	866,  // 634: modal.client.VolumeCreateOptions.experimental_options:type_name -> modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
+	713,  // 635: modal.client.VolumeGetByIdResponse.metadata:type_name -> modal.client.VolumeMetadata
+	32,   // 636: modal.client.VolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
+	46,   // 637: modal.client.VolumeGetOrCreateRequest.version:type_name -> modal.client.VolumeFsVersion
+	695,  // 638: modal.client.VolumeGetOrCreateRequest.create_options:type_name -> modal.client.VolumeCreateOptions
+	46,   // 639: modal.client.VolumeGetOrCreateResponse.version:type_name -> modal.client.VolumeFsVersion
+	713,  // 640: modal.client.VolumeGetOrCreateResponse.metadata:type_name -> modal.client.VolumeMetadata
+	303,  // 641: modal.client.VolumeListFiles2Response.entries:type_name -> modal.client.FileEntry
+	303,  // 642: modal.client.VolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
+	713,  // 643: modal.client.VolumeListItem.metadata:type_name -> modal.client.VolumeMetadata
+	426,  // 644: modal.client.VolumeListRequest.pagination:type_name -> modal.client.ListPagination
+	710,  // 645: modal.client.VolumeListResponse.items:type_name -> modal.client.VolumeListItem
+	46,   // 646: modal.client.VolumeMetadata.version:type_name -> modal.client.VolumeFsVersion
+	220,  // 647: modal.client.VolumeMetadata.creation_info:type_name -> modal.client.CreationInfo
+	867,  // 648: modal.client.VolumePutFiles2Request.files:type_name -> modal.client.VolumePutFiles2Request.File
+	869,  // 649: modal.client.VolumePutFiles2Response.missing_blocks:type_name -> modal.client.VolumePutFiles2Response.MissingBlock
+	442,  // 650: modal.client.VolumePutFilesRequest.files:type_name -> modal.client.MountFile
+	877,  // 651: modal.client.VolumePutFilesRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
+	71,   // 652: modal.client.Warning.type:type_name -> modal.client.Warning.WarningType
+	48,   // 653: modal.client.WebhookConfig.type:type_name -> modal.client.WebhookType
+	47,   // 654: modal.client.WebhookConfig.async_mode:type_name -> modal.client.WebhookAsyncMode
+	223,  // 655: modal.client.WebhookConfig.custom_domains:type_name -> modal.client.CustomDomainConfig
+	690,  // 656: modal.client.WebhookToken.created_by:type_name -> modal.client.UserIdentity
+	725,  // 657: modal.client.WebhookTokenListResponse.tokens:type_name -> modal.client.WebhookToken
+	870,  // 658: modal.client.WorkspaceBillingRatesResponse.rates:type_name -> modal.client.WorkspaceBillingRatesResponse.RatesEntry
+	871,  // 659: modal.client.WorkspaceBillingRatesResponse.deprecation_warnings:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
+	872,  // 660: modal.client.WorkspaceBillingRatesResponse.deprecation_errors:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
+	877,  // 661: modal.client.WorkspaceBillingReportItem.interval:type_name -> google.protobuf.Timestamp
+	873,  // 662: modal.client.WorkspaceBillingReportItem.tags:type_name -> modal.client.WorkspaceBillingReportItem.TagsEntry
+	874,  // 663: modal.client.WorkspaceBillingReportItem.cost_by_resource:type_name -> modal.client.WorkspaceBillingReportItem.CostByResourceEntry
+	877,  // 664: modal.client.WorkspaceBillingReportRequest.start_timestamp:type_name -> google.protobuf.Timestamp
+	877,  // 665: modal.client.WorkspaceBillingReportRequest.end_timestamp:type_name -> google.protobuf.Timestamp
+	877,  // 666: modal.client.WorkspaceBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
+	877,  // 667: modal.client.WorkspaceBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
+	877,  // 668: modal.client.WorkspaceBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
+	875,  // 669: modal.client.WorkspaceBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
+	876,  // 670: modal.client.WorkspaceBillingSummaryResponse.adjustments:type_name -> modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
+	31,   // 671: modal.client.WorkspaceMembersListItem.member_role:type_name -> modal.client.MemberRole
+	29,   // 672: modal.client.WorkspaceMembersListItem.identity_provider_type:type_name -> modal.client.IdentityProviderType
+	742,  // 673: modal.client.WorkspaceMembersListResponse.members:type_name -> modal.client.WorkspaceMembersListItem
+	20,   // 674: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest.block_unauthenticated_resources:type_name -> modal.client.EnvironmentBlockUnauthenticatedResources
+	300,  // 675: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse.default_environment_settings:type_name -> modal.client.EnvironmentSettings
+	877,  // 676: modal.client.AppCountLogsResponse.LogBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	87,   // 677: modal.client.AppFunctionStatsGroup.ByNameEntry.value:type_name -> modal.client.AppFunctionStats
+	392,  // 678: modal.client.AppGetInfoResponse.FunctionInfoSummary.gpu_config:type_name -> modal.client.GPUConfig
+	583,  // 679: modal.client.AppGetInfoResponse.FunctionInfoSummary.schedule:type_name -> modal.client.Schedule
+	755,  // 680: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry.value:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummary
+	2,    // 681: modal.client.AppListResponse.AppListItem.state:type_name -> modal.client.AppState
+	107,  // 682: modal.client.AppListResponse.AppListItem.metadata:type_name -> modal.client.AppHandleMetadata
+	126,  // 683: modal.client.AppServerStatsGroup.ByNameEntry.value:type_name -> modal.client.AppServerStats
+	688,  // 684: modal.client.AutoscalerConfiguration.OverrideEventsEntry.value:type_name -> modal.client.UserActionInfo
+	244,  // 685: modal.client.DictListResponse.DictInfo.metadata:type_name -> modal.client.DictMetadata
+	17,   // 686: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.serving_mode:type_name -> modal.client.EndpointServingMode
+	53,   // 687: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.status:type_name -> modal.client.EndpointGetInfoResponse.EndpointStatus
+	269,  // 688: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.lifecycle:type_name -> modal.client.EndpointLifecycle
+	21,   // 689: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.role:type_name -> modal.client.EnvironmentRole
+	31,   // 690: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.member_role:type_name -> modal.client.MemberRole
+	21,   // 691: modal.client.EnvironmentGetRolesResponse.Principal.role:type_name -> modal.client.EnvironmentRole
+	295,  // 692: modal.client.EnvironmentGetRolesResponse.Principal.role_definition:type_name -> modal.client.EnvironmentRoleDefinition
+	21,   // 693: modal.client.EnvironmentGetRolesResponse.Principal.choosable_roles:type_name -> modal.client.EnvironmentRole
+	295,  // 694: modal.client.EnvironmentGetRolesResponse.Principal.choosable_role_definitions:type_name -> modal.client.EnvironmentRoleDefinition
+	31,   // 695: modal.client.EnvironmentGetRolesResponse.Principal.member_role:type_name -> modal.client.MemberRole
+	795,  // 696: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
+	435,  // 697: modal.client.Function.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	877,  // 698: modal.client.FunctionCallCountResponse.InputBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	877,  // 699: modal.client.FunctionCallFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
+	877,  // 700: modal.client.FunctionCallFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
+	435,  // 701: modal.client.FunctionData.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	312,  // 702: modal.client.FunctionData.RankedFunction.function:type_name -> modal.client.Function
+	634,  // 703: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	634,  // 704: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	364,  // 705: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry.value:type_name -> modal.client.FunctionHandleMetadata
+	435,  // 706: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	881,  // 707: modal.client.NotebookOutput.ExecuteResult.data:type_name -> google.protobuf.Struct
+	881,  // 708: modal.client.NotebookOutput.ExecuteResult.metadata:type_name -> google.protobuf.Struct
+	881,  // 709: modal.client.NotebookOutput.DisplayData.data:type_name -> google.protobuf.Struct
+	881,  // 710: modal.client.NotebookOutput.DisplayData.metadata:type_name -> google.protobuf.Struct
+	64,   // 711: modal.client.OutboundPolicy.IPRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	815,  // 712: modal.client.OutboundPolicy.IPRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	821,  // 713: modal.client.OutboundPolicy.IPRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	64,   // 714: modal.client.OutboundPolicy.TLSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	815,  // 715: modal.client.OutboundPolicy.TLSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	821,  // 716: modal.client.OutboundPolicy.TLSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	64,   // 717: modal.client.OutboundPolicy.HTTPSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	815,  // 718: modal.client.OutboundPolicy.HTTPSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	820,  // 719: modal.client.OutboundPolicy.HTTPSRoute.header_replacements:type_name -> modal.client.OutboundPolicy.HeaderReplacement
+	821,  // 720: modal.client.OutboundPolicy.HTTPSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	821,  // 721: modal.client.OutboundPolicy.AnyRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	824,  // 722: modal.client.OutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
+	825,  // 723: modal.client.OutboundPolicy.Redirect.block:type_name -> modal.client.OutboundPolicy.Redirect.Block
+	826,  // 724: modal.client.OutboundPolicy.Redirect.via_proxy:type_name -> modal.client.OutboundPolicy.Redirect.ViaProxy
+	827,  // 725: modal.client.OutboundPolicy.Redirect.via_sidecar:type_name -> modal.client.OutboundPolicy.Redirect.ViaSidecar
+	816,  // 726: modal.client.OutboundPolicy.Route.ip:type_name -> modal.client.OutboundPolicy.IPRoute
+	817,  // 727: modal.client.OutboundPolicy.Route.tls:type_name -> modal.client.OutboundPolicy.TLSRoute
+	818,  // 728: modal.client.OutboundPolicy.Route.https:type_name -> modal.client.OutboundPolicy.HTTPSRoute
+	819,  // 729: modal.client.OutboundPolicy.Route.any:type_name -> modal.client.OutboundPolicy.AnyRoute
+	503,  // 730: modal.client.QueueListResponse.QueueInfo.metadata:type_name -> modal.client.QueueMetadata
+	635,  // 731: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
+	635,  // 732: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
+	66,   // 733: modal.client.SandboxGetExitSnapshotResponse.Error.error_code:type_name -> modal.client.SandboxGetExitSnapshotResponse.ErrorCode
+	633,  // 734: modal.client.SandboxGetStatsResponse.ResourceStats.percentiles:type_name -> modal.client.StatsPercentile
+	634,  // 735: modal.client.SandboxGetStatsResponse.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	842,  // 736: modal.client.SandboxStatsGroup.TagsEntry.value:type_name -> modal.client.SandboxStatsGroup.TagValue
+	877,  // 737: modal.client.ServerCountRequestsResponse.RequestBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	30,   // 738: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.engine:type_name -> modal.client.LLMEngine
+	41,   // 739: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.status:type_name -> modal.client.ServerInferenceStatsStatus
+	856,  // 740: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
+	857,  // 741: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.scalar_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
+	634,  // 742: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	634,  // 743: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	634,  // 744: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	877,  // 745: modal.client.ServerRequestFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
+	877,  // 746: modal.client.ServerRequestFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
+	21,   // 747: modal.client.ServiceUser.EnvironmentRoleEntry.role:type_name -> modal.client.EnvironmentRole
+	295,  // 748: modal.client.ServiceUser.EnvironmentRoleEntry.environment_role_definition:type_name -> modal.client.EnvironmentRoleDefinition
+	877,  // 749: modal.client.ServiceUser.TokenMetadata.expires_at:type_name -> google.protobuf.Timestamp
+	877,  // 750: modal.client.ServiceUserRotateResponse.RotationInfo.expires_at:type_name -> google.protobuf.Timestamp
+	29,   // 751: modal.client.TokensListResponse.Token.identity_provider_type:type_name -> modal.client.IdentityProviderType
+	868,  // 752: modal.client.VolumePutFiles2Request.File.blocks:type_name -> modal.client.VolumePutFiles2Request.Block
+	73,   // 753: modal.client.ModalClient.AppClientDisconnect:input_type -> modal.client.AppClientDisconnectRequest
+	75,   // 754: modal.client.ModalClient.AppCountLogs:input_type -> modal.client.AppCountLogsRequest
+	77,   // 755: modal.client.ModalClient.AppCreate:input_type -> modal.client.AppCreateRequest
+	79,   // 756: modal.client.ModalClient.AppDeploy:input_type -> modal.client.AppDeployRequest
+	82,   // 757: modal.client.ModalClient.AppDeploymentHistory:input_type -> modal.client.AppDeploymentHistoryRequest
+	84,   // 758: modal.client.ModalClient.AppFetchLogs:input_type -> modal.client.AppFetchLogsRequest
+	89,   // 759: modal.client.ModalClient.AppGetByDeploymentName:input_type -> modal.client.AppGetByDeploymentNameRequest
+	91,   // 760: modal.client.ModalClient.AppGetInfo:input_type -> modal.client.AppGetInfoRequest
+	93,   // 761: modal.client.ModalClient.AppGetLayout:input_type -> modal.client.AppGetLayoutRequest
+	95,   // 762: modal.client.ModalClient.AppGetLifecycle:input_type -> modal.client.AppGetLifecycleRequest
+	97,   // 763: modal.client.ModalClient.AppGetLogs:input_type -> modal.client.AppGetLogsRequest
+	99,   // 764: modal.client.ModalClient.AppGetObjects:input_type -> modal.client.AppGetObjectsRequest
+	101,  // 765: modal.client.ModalClient.AppGetOrCreate:input_type -> modal.client.AppGetOrCreateRequest
+	103,  // 766: modal.client.ModalClient.AppGetTags:input_type -> modal.client.AppGetTagsRequest
+	105,  // 767: modal.client.ModalClient.AppGetTimeRangeStats:input_type -> modal.client.AppGetTimeRangeStatsRequest
+	108,  // 768: modal.client.ModalClient.AppHeartbeat:input_type -> modal.client.AppHeartbeatRequest
+	111,  // 769: modal.client.ModalClient.AppList:input_type -> modal.client.AppListRequest
+	113,  // 770: modal.client.ModalClient.AppLookup:input_type -> modal.client.AppLookupRequest
+	115,  // 771: modal.client.ModalClient.AppPromote:input_type -> modal.client.AppPromoteRequest
+	117,  // 772: modal.client.ModalClient.AppPublish:input_type -> modal.client.AppPublishRequest
+	120,  // 773: modal.client.ModalClient.AppRollback:input_type -> modal.client.AppRollbackRequest
+	122,  // 774: modal.client.ModalClient.AppRollover:input_type -> modal.client.AppRolloverRequest
+	128,  // 775: modal.client.ModalClient.AppSetObjects:input_type -> modal.client.AppSetObjectsRequest
+	129,  // 776: modal.client.ModalClient.AppSetTags:input_type -> modal.client.AppSetTagsRequest
+	130,  // 777: modal.client.ModalClient.AppStop:input_type -> modal.client.AppStopRequest
+	132,  // 778: modal.client.ModalClient.AttemptAwait:input_type -> modal.client.AttemptAwaitRequest
+	134,  // 779: modal.client.ModalClient.AttemptRetry:input_type -> modal.client.AttemptRetryRequest
+	136,  // 780: modal.client.ModalClient.AttemptStart:input_type -> modal.client.AttemptStartRequest
+	141,  // 781: modal.client.ModalClient.AuditLogCount:input_type -> modal.client.AuditLogCountRequest
+	145,  // 782: modal.client.ModalClient.AuditLogList:input_type -> modal.client.AuditLogListRequest
+	139,  // 783: modal.client.ModalClient.AuditLogPlan:input_type -> modal.client.AuditLogBucketsRequest
+	148,  // 784: modal.client.ModalClient.AuditLogSettingsGet:input_type -> modal.client.AuditLogSettingsGetRequest
+	151,  // 785: modal.client.ModalClient.AuthTokenGet:input_type -> modal.client.AuthTokenGetRequest
+	157,  // 786: modal.client.ModalClient.BlobCreate:input_type -> modal.client.BlobCreateRequest
+	159,  // 787: modal.client.ModalClient.BlobGet:input_type -> modal.client.BlobGetRequest
+	165,  // 788: modal.client.ModalClient.ClassCreate:input_type -> modal.client.ClassCreateRequest
+	167,  // 789: modal.client.ModalClient.ClassGet:input_type -> modal.client.ClassGetRequest
+	175,  // 790: modal.client.ModalClient.CliCommandSuggest:input_type -> modal.client.CliCommandSuggestRequest
+	878,  // 791: modal.client.ModalClient.ClientHello:input_type -> google.protobuf.Empty
+	179,  // 792: modal.client.ModalClient.ClusterGet:input_type -> modal.client.ClusterGetRequest
+	181,  // 793: modal.client.ModalClient.ClusterList:input_type -> modal.client.ClusterListRequest
+	184,  // 794: modal.client.ModalClient.ClusterReservationList:input_type -> modal.client.ClusterReservationListRequest
+	190,  // 795: modal.client.ModalClient.ContainerCheckpoint:input_type -> modal.client.ContainerCheckpointRequest
+	193,  // 796: modal.client.ModalClient.ContainerExec:input_type -> modal.client.ContainerExecRequest
+	191,  // 797: modal.client.ModalClient.ContainerExecGetOutput:input_type -> modal.client.ContainerExecGetOutputRequest
+	192,  // 798: modal.client.ModalClient.ContainerExecPutInput:input_type -> modal.client.ContainerExecPutInputRequest
+	195,  // 799: modal.client.ModalClient.ContainerExecWait:input_type -> modal.client.ContainerExecWaitRequest
+	210,  // 800: modal.client.ModalClient.ContainerFilesystemExec:input_type -> modal.client.ContainerFilesystemExecRequest
+	212,  // 801: modal.client.ModalClient.ContainerHeartbeat:input_type -> modal.client.ContainerHeartbeatRequest
+	878,  // 802: modal.client.ModalClient.ContainerHello:input_type -> google.protobuf.Empty
+	214,  // 803: modal.client.ModalClient.ContainerLog:input_type -> modal.client.ContainerLogRequest
+	215,  // 804: modal.client.ModalClient.ContainerReloadVolumes:input_type -> modal.client.ContainerReloadVolumesRequest
+	217,  // 805: modal.client.ModalClient.ContainerServerLifecycleReady:input_type -> modal.client.ContainerServerLifecycleReadyRequest
+	218,  // 806: modal.client.ModalClient.ContainerStop:input_type -> modal.client.ContainerStopRequest
+	221,  // 807: modal.client.ModalClient.CurlGetAuthToken:input_type -> modal.client.CurlAuthTokenRequest
+	227,  // 808: modal.client.ModalClient.DictClear:input_type -> modal.client.DictClearRequest
+	228,  // 809: modal.client.ModalClient.DictContains:input_type -> modal.client.DictContainsRequest
+	230,  // 810: modal.client.ModalClient.DictContents:input_type -> modal.client.DictContentsRequest
+	231,  // 811: modal.client.ModalClient.DictDelete:input_type -> modal.client.DictDeleteRequest
+	237,  // 812: modal.client.ModalClient.DictGet:input_type -> modal.client.DictGetRequest
+	233,  // 813: modal.client.ModalClient.DictGetById:input_type -> modal.client.DictGetByIdRequest
+	235,  // 814: modal.client.ModalClient.DictGetOrCreate:input_type -> modal.client.DictGetOrCreateRequest
+	239,  // 815: modal.client.ModalClient.DictHeartbeat:input_type -> modal.client.DictHeartbeatRequest
+	240,  // 816: modal.client.ModalClient.DictLen:input_type -> modal.client.DictLenRequest
+	242,  // 817: modal.client.ModalClient.DictList:input_type -> modal.client.DictListRequest
+	245,  // 818: modal.client.ModalClient.DictPop:input_type -> modal.client.DictPopRequest
+	247,  // 819: modal.client.ModalClient.DictUpdate:input_type -> modal.client.DictUpdateRequest
+	250,  // 820: modal.client.ModalClient.DomainCertificateVerify:input_type -> modal.client.DomainCertificateVerifyRequest
+	252,  // 821: modal.client.ModalClient.DomainCreate:input_type -> modal.client.DomainCreateRequest
+	254,  // 822: modal.client.ModalClient.DomainList:input_type -> modal.client.DomainListRequest
+	257,  // 823: modal.client.ModalClient.EndpointCreate:input_type -> modal.client.EndpointCreateRequest
+	260,  // 824: modal.client.ModalClient.EndpointGetByName:input_type -> modal.client.EndpointGetByNameRequest
+	262,  // 825: modal.client.ModalClient.EndpointGetInfo:input_type -> modal.client.EndpointGetInfoRequest
+	264,  // 826: modal.client.ModalClient.EndpointGetLibrary:input_type -> modal.client.EndpointGetLibraryRequest
+	266,  // 827: modal.client.ModalClient.EndpointGetLifecycle:input_type -> modal.client.EndpointGetLifecycleRequest
+	272,  // 828: modal.client.ModalClient.EndpointList:input_type -> modal.client.EndpointListRequest
+	278,  // 829: modal.client.ModalClient.EndpointStop:input_type -> modal.client.EndpointStopRequest
+	280,  // 830: modal.client.ModalClient.EnvironmentBillingSummary:input_type -> modal.client.EnvironmentBillingSummaryRequest
+	282,  // 831: modal.client.ModalClient.EnvironmentCreate:input_type -> modal.client.EnvironmentCreateRequest
+	283,  // 832: modal.client.ModalClient.EnvironmentDelete:input_type -> modal.client.EnvironmentDeleteRequest
+	284,  // 833: modal.client.ModalClient.EnvironmentGetBudget:input_type -> modal.client.EnvironmentGetBudgetRequest
+	286,  // 834: modal.client.ModalClient.EnvironmentGetManaged:input_type -> modal.client.EnvironmentGetManagedRequest
+	288,  // 835: modal.client.ModalClient.EnvironmentGetOrCreate:input_type -> modal.client.EnvironmentGetOrCreateRequest
+	290,  // 836: modal.client.ModalClient.EnvironmentGetRoles:input_type -> modal.client.EnvironmentGetRolesRequest
+	878,  // 837: modal.client.ModalClient.EnvironmentList:input_type -> google.protobuf.Empty
+	296,  // 838: modal.client.ModalClient.EnvironmentRoleSet:input_type -> modal.client.EnvironmentRoleSetRequest
+	297,  // 839: modal.client.ModalClient.EnvironmentSetBudget:input_type -> modal.client.EnvironmentSetBudgetRequest
+	298,  // 840: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:input_type -> modal.client.EnvironmentSetDefaultMemberRoleRequest
+	299,  // 841: modal.client.ModalClient.EnvironmentSetManaged:input_type -> modal.client.EnvironmentSetManagedRequest
+	301,  // 842: modal.client.ModalClient.EnvironmentUpdate:input_type -> modal.client.EnvironmentUpdateRequest
+	304,  // 843: modal.client.ModalClient.FlashContainerDeregister:input_type -> modal.client.FlashContainerDeregisterRequest
+	305,  // 844: modal.client.ModalClient.FlashContainerList:input_type -> modal.client.FlashContainerListRequest
+	307,  // 845: modal.client.ModalClient.FlashContainerRegister:input_type -> modal.client.FlashContainerRegisterRequest
+	310,  // 846: modal.client.ModalClient.FlashSetTargetSlotsMetrics:input_type -> modal.client.FlashSetTargetSlotsMetricsRequest
+	313,  // 847: modal.client.ModalClient.FunctionAsyncInvoke:input_type -> modal.client.FunctionAsyncInvokeRequest
+	315,  // 848: modal.client.ModalClient.FunctionBindParams:input_type -> modal.client.FunctionBindParamsRequest
+	157,  // 849: modal.client.ModalClient.FunctionBlobCreate:input_type -> modal.client.BlobCreateRequest
+	159,  // 850: modal.client.ModalClient.FunctionBlobGet:input_type -> modal.client.BlobGetRequest
+	318,  // 851: modal.client.ModalClient.FunctionCallCancel:input_type -> modal.client.FunctionCallCancelRequest
+	319,  // 852: modal.client.ModalClient.FunctionCallCount:input_type -> modal.client.FunctionCallCountRequest
+	321,  // 853: modal.client.ModalClient.FunctionCallFetch:input_type -> modal.client.FunctionCallFetchRequest
+	323,  // 854: modal.client.ModalClient.FunctionCallFromId:input_type -> modal.client.FunctionCallFromIdRequest
+	325,  // 855: modal.client.ModalClient.FunctionCallGetDataIn:input_type -> modal.client.FunctionCallGetDataRequest
+	325,  // 856: modal.client.ModalClient.FunctionCallGetDataOut:input_type -> modal.client.FunctionCallGetDataRequest
+	326,  // 857: modal.client.ModalClient.FunctionCallGetInfo:input_type -> modal.client.FunctionCallGetInfoRequest
+	331,  // 858: modal.client.ModalClient.FunctionCallList:input_type -> modal.client.FunctionCallListRequest
+	333,  // 859: modal.client.ModalClient.FunctionCallPutDataOut:input_type -> modal.client.FunctionCallPutDataRequest
+	334,  // 860: modal.client.ModalClient.FunctionCreate:input_type -> modal.client.FunctionCreateRequest
+	338,  // 861: modal.client.ModalClient.FunctionFinishInputs:input_type -> modal.client.FunctionFinishInputsRequest
+	356,  // 862: modal.client.ModalClient.FunctionGet:input_type -> modal.client.FunctionGetRequest
+	339,  // 863: modal.client.ModalClient.FunctionGetById:input_type -> modal.client.FunctionGetByIdRequest
+	341,  // 864: modal.client.ModalClient.FunctionGetCallGraph:input_type -> modal.client.FunctionGetCallGraphRequest
+	343,  // 865: modal.client.ModalClient.FunctionGetCurrentStats:input_type -> modal.client.FunctionGetCurrentStatsRequest
+	344,  // 866: modal.client.ModalClient.FunctionGetDynamicConcurrency:input_type -> modal.client.FunctionGetDynamicConcurrencyRequest
+	346,  // 867: modal.client.ModalClient.FunctionGetFlashAuthToken:input_type -> modal.client.FunctionGetFlashAuthTokenRequest
+	349,  // 868: modal.client.ModalClient.FunctionGetInputs:input_type -> modal.client.FunctionGetInputsRequest
+	351,  // 869: modal.client.ModalClient.FunctionGetMetrics:input_type -> modal.client.FunctionGetMetricsRequest
+	354,  // 870: modal.client.ModalClient.FunctionGetOutputs:input_type -> modal.client.FunctionGetOutputsRequest
+	358,  // 871: modal.client.ModalClient.FunctionGetSchedulingParams:input_type -> modal.client.FunctionGetSchedulingParamsRequest
+	360,  // 872: modal.client.ModalClient.FunctionGetSerialized:input_type -> modal.client.FunctionGetSerializedRequest
+	362,  // 873: modal.client.ModalClient.FunctionGetTimeRangeStats:input_type -> modal.client.FunctionGetTimeRangeStatsRequest
+	366,  // 874: modal.client.ModalClient.FunctionListVariants:input_type -> modal.client.FunctionListVariantsRequest
+	369,  // 875: modal.client.ModalClient.FunctionMap:input_type -> modal.client.FunctionMapRequest
+	374,  // 876: modal.client.ModalClient.FunctionPrecreate:input_type -> modal.client.FunctionPrecreateRequest
+	377,  // 877: modal.client.ModalClient.FunctionPutInputs:input_type -> modal.client.FunctionPutInputsRequest
+	381,  // 878: modal.client.ModalClient.FunctionPutOutputs:input_type -> modal.client.FunctionPutOutputsRequest
+	383,  // 879: modal.client.ModalClient.FunctionRetryInputs:input_type -> modal.client.FunctionRetryInputsRequest
+	878,  // 880: modal.client.ModalClient.FunctionStartPtyShell:input_type -> google.protobuf.Empty
+	388,  // 881: modal.client.ModalClient.FunctionUpdateSchedulingParams:input_type -> modal.client.FunctionUpdateSchedulingParamsRequest
+	398,  // 882: modal.client.ModalClient.ImageBuildChainGet:input_type -> modal.client.ImageBuildChainGetRequest
+	402,  // 883: modal.client.ModalClient.ImageDelete:input_type -> modal.client.ImageDeleteRequest
+	403,  // 884: modal.client.ModalClient.ImageFromId:input_type -> modal.client.ImageFromIdRequest
+	405,  // 885: modal.client.ModalClient.ImageGetByTag:input_type -> modal.client.ImageGetByTagRequest
+	407,  // 886: modal.client.ModalClient.ImageGetOrCreate:input_type -> modal.client.ImageGetOrCreateRequest
+	409,  // 887: modal.client.ModalClient.ImageJoinStreaming:input_type -> modal.client.ImageJoinStreamingRequest
+	412,  // 888: modal.client.ModalClient.ImageListTags:input_type -> modal.client.ImageListTagsRequest
+	415,  // 889: modal.client.ModalClient.ImageNameDelete:input_type -> modal.client.ImageNameDeleteRequest
+	416,  // 890: modal.client.ModalClient.ImagePublish:input_type -> modal.client.ImagePublishRequest
+	420,  // 891: modal.client.ModalClient.ImageTagRevisions:input_type -> modal.client.ImageTagRevisionsRequest
+	428,  // 892: modal.client.ModalClient.MapAwait:input_type -> modal.client.MapAwaitRequest
+	430,  // 893: modal.client.ModalClient.MapCheckInputs:input_type -> modal.client.MapCheckInputsRequest
+	433,  // 894: modal.client.ModalClient.MapStartOrContinue:input_type -> modal.client.MapStartOrContinueRequest
+	438,  // 895: modal.client.ModalClient.MetricsGetInfo:input_type -> modal.client.MetricsGetInfoRequest
+	440,  // 896: modal.client.ModalClient.MountBatchedCheckExistence:input_type -> modal.client.MountBatchedCheckExistenceRequest
+	443,  // 897: modal.client.ModalClient.MountGetOrCreate:input_type -> modal.client.MountGetOrCreateRequest
+	446,  // 898: modal.client.ModalClient.MountPutFile:input_type -> modal.client.MountPutFileRequest
+	452,  // 899: modal.client.ModalClient.OIDCTokenExchange:input_type -> modal.client.OIDCTokenExchangeRequest
+	456,  // 900: modal.client.ModalClient.ObjectSuggest:input_type -> modal.client.ObjectSuggestRequest
+	463,  // 901: modal.client.ModalClient.PersistentSandboxCreate:input_type -> modal.client.PersistentSandboxCreateRequest
+	461,  // 902: modal.client.ModalClient.PersistentSandboxCreateConnectToken:input_type -> modal.client.PersistentSandboxCreateConnectTokenRequest
+	465,  // 903: modal.client.ModalClient.PersistentSandboxGet:input_type -> modal.client.PersistentSandboxGetRequest
+	468,  // 904: modal.client.ModalClient.PersistentSandboxResume:input_type -> modal.client.PersistentSandboxResumeRequest
+	470,  // 905: modal.client.ModalClient.PersistentSandboxTerminate:input_type -> modal.client.PersistentSandboxTerminateRequest
+	472,  // 906: modal.client.ModalClient.PersistentSandboxTunnelsList:input_type -> modal.client.PersistentSandboxTunnelsListRequest
+	478,  // 907: modal.client.ModalClient.ProxyAddIp:input_type -> modal.client.ProxyAddIpRequest
+	480,  // 908: modal.client.ModalClient.ProxyCreate:input_type -> modal.client.ProxyCreateRequest
+	482,  // 909: modal.client.ModalClient.ProxyDelete:input_type -> modal.client.ProxyDeleteRequest
+	483,  // 910: modal.client.ModalClient.ProxyGet:input_type -> modal.client.ProxyGetRequest
+	878,  // 911: modal.client.ModalClient.ProxyList:input_type -> google.protobuf.Empty
+	488,  // 912: modal.client.ModalClient.ProxyRemoveIp:input_type -> modal.client.ProxyRemoveIpRequest
+	489,  // 913: modal.client.ModalClient.QueueClear:input_type -> modal.client.QueueClearRequest
+	490,  // 914: modal.client.ModalClient.QueueDelete:input_type -> modal.client.QueueDeleteRequest
+	495,  // 915: modal.client.ModalClient.QueueGet:input_type -> modal.client.QueueGetRequest
+	491,  // 916: modal.client.ModalClient.QueueGetById:input_type -> modal.client.QueueGetByIdRequest
+	493,  // 917: modal.client.ModalClient.QueueGetOrCreate:input_type -> modal.client.QueueGetOrCreateRequest
+	497,  // 918: modal.client.ModalClient.QueueHeartbeat:input_type -> modal.client.QueueHeartbeatRequest
+	499,  // 919: modal.client.ModalClient.QueueLen:input_type -> modal.client.QueueLenRequest
+	501,  // 920: modal.client.ModalClient.QueueList:input_type -> modal.client.QueueListRequest
+	504,  // 921: modal.client.ModalClient.QueueNextItems:input_type -> modal.client.QueueNextItemsRequest
+	506,  // 922: modal.client.ModalClient.QueuePut:input_type -> modal.client.QueuePutRequest
+	517,  // 923: modal.client.ModalClient.SandboxContainerCreateV2:input_type -> modal.client.SandboxContainerCreateV2Request
+	521,  // 924: modal.client.ModalClient.SandboxCreate:input_type -> modal.client.SandboxCreateRequest
+	519,  // 925: modal.client.ModalClient.SandboxCreateConnectToken:input_type -> modal.client.SandboxCreateConnectTokenRequest
+	519,  // 926: modal.client.ModalClient.SandboxCreateConnectTokenV2:input_type -> modal.client.SandboxCreateConnectTokenRequest
+	523,  // 927: modal.client.ModalClient.SandboxCreateV2:input_type -> modal.client.SandboxCreateV2Request
+	525,  // 928: modal.client.ModalClient.SandboxGetCommandRouterAccess:input_type -> modal.client.SandboxGetCommandRouterAccessRequest
+	527,  // 929: modal.client.ModalClient.SandboxGetExitSnapshot:input_type -> modal.client.SandboxGetExitSnapshotRequest
+	527,  // 930: modal.client.ModalClient.SandboxGetExitSnapshotV2:input_type -> modal.client.SandboxGetExitSnapshotRequest
+	529,  // 931: modal.client.ModalClient.SandboxGetFromName:input_type -> modal.client.SandboxGetFromNameRequest
+	529,  // 932: modal.client.ModalClient.SandboxGetFromNameV2:input_type -> modal.client.SandboxGetFromNameRequest
+	531,  // 933: modal.client.ModalClient.SandboxGetLogs:input_type -> modal.client.SandboxGetLogsRequest
+	532,  // 934: modal.client.ModalClient.SandboxGetResourceUsage:input_type -> modal.client.SandboxGetResourceUsageRequest
+	534,  // 935: modal.client.ModalClient.SandboxGetStats:input_type -> modal.client.SandboxGetStatsRequest
+	534,  // 936: modal.client.ModalClient.SandboxGetStatsV2:input_type -> modal.client.SandboxGetStatsRequest
+	536,  // 937: modal.client.ModalClient.SandboxGetStatus:input_type -> modal.client.SandboxGetStatusRequest
+	538,  // 938: modal.client.ModalClient.SandboxGetTaskId:input_type -> modal.client.SandboxGetTaskIdRequest
+	538,  // 939: modal.client.ModalClient.SandboxGetTaskIdV2:input_type -> modal.client.SandboxGetTaskIdRequest
+	540,  // 940: modal.client.ModalClient.SandboxGetTimeRangeStats:input_type -> modal.client.SandboxGetTimeRangeStatsRequest
+	542,  // 941: modal.client.ModalClient.SandboxGetTunnels:input_type -> modal.client.SandboxGetTunnelsRequest
+	542,  // 942: modal.client.ModalClient.SandboxGetTunnelsV2:input_type -> modal.client.SandboxGetTunnelsRequest
+	546,  // 943: modal.client.ModalClient.SandboxList:input_type -> modal.client.SandboxListRequest
+	546,  // 944: modal.client.ModalClient.SandboxListV2:input_type -> modal.client.SandboxListRequest
+	548,  // 945: modal.client.ModalClient.SandboxRestore:input_type -> modal.client.SandboxRestoreRequest
+	550,  // 946: modal.client.ModalClient.SandboxRestoreV2:input_type -> modal.client.SandboxRestoreV2Request
+	552,  // 947: modal.client.ModalClient.SandboxSetName:input_type -> modal.client.SandboxSetNameRequest
+	554,  // 948: modal.client.ModalClient.SandboxSetOutboundPolicy:input_type -> modal.client.SandboxSetOutboundPolicyRequest
+	554,  // 949: modal.client.ModalClient.SandboxSetOutboundPolicyV2:input_type -> modal.client.SandboxSetOutboundPolicyRequest
+	565,  // 950: modal.client.ModalClient.SandboxSnapshot:input_type -> modal.client.SandboxSnapshotRequest
+	556,  // 951: modal.client.ModalClient.SandboxSnapshotDelete:input_type -> modal.client.SandboxSnapshotDeleteRequest
+	560,  // 952: modal.client.ModalClient.SandboxSnapshotFs:input_type -> modal.client.SandboxSnapshotFsRequest
+	558,  // 953: modal.client.ModalClient.SandboxSnapshotFsAsync:input_type -> modal.client.SandboxSnapshotFsAsyncRequest
+	557,  // 954: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:input_type -> modal.client.SandboxSnapshotFsAsyncGetRequest
+	562,  // 955: modal.client.ModalClient.SandboxSnapshotGet:input_type -> modal.client.SandboxSnapshotGetRequest
+	567,  // 956: modal.client.ModalClient.SandboxSnapshotWait:input_type -> modal.client.SandboxSnapshotWaitRequest
+	571,  // 957: modal.client.ModalClient.SandboxStdinWrite:input_type -> modal.client.SandboxStdinWriteRequest
+	574,  // 958: modal.client.ModalClient.SandboxTagsGet:input_type -> modal.client.SandboxTagsGetRequest
+	574,  // 959: modal.client.ModalClient.SandboxTagsGetV2:input_type -> modal.client.SandboxTagsGetRequest
+	576,  // 960: modal.client.ModalClient.SandboxTagsSet:input_type -> modal.client.SandboxTagsSetRequest
+	576,  // 961: modal.client.ModalClient.SandboxTagsSetV2:input_type -> modal.client.SandboxTagsSetRequest
+	577,  // 962: modal.client.ModalClient.SandboxTerminate:input_type -> modal.client.SandboxTerminateRequest
+	577,  // 963: modal.client.ModalClient.SandboxTerminateV2:input_type -> modal.client.SandboxTerminateRequest
+	579,  // 964: modal.client.ModalClient.SandboxWait:input_type -> modal.client.SandboxWaitRequest
+	581,  // 965: modal.client.ModalClient.SandboxWaitUntilReady:input_type -> modal.client.SandboxWaitUntilReadyRequest
+	579,  // 966: modal.client.ModalClient.SandboxWaitV2:input_type -> modal.client.SandboxWaitRequest
+	587,  // 967: modal.client.ModalClient.SecretDelete:input_type -> modal.client.SecretDeleteRequest
+	588,  // 968: modal.client.ModalClient.SecretGetInfo:input_type -> modal.client.SecretGetInfoRequest
+	590,  // 969: modal.client.ModalClient.SecretGetOrCreate:input_type -> modal.client.SecretGetOrCreateRequest
+	593,  // 970: modal.client.ModalClient.SecretList:input_type -> modal.client.SecretListRequest
+	597,  // 971: modal.client.ModalClient.SecretUpdate:input_type -> modal.client.SecretUpdateRequest
+	598,  // 972: modal.client.ModalClient.ServerCountRequests:input_type -> modal.client.ServerCountRequestsRequest
+	600,  // 973: modal.client.ModalClient.ServerGetMetrics:input_type -> modal.client.ServerGetMetricsRequest
+	602,  // 974: modal.client.ModalClient.ServerGetTimeRangeStats:input_type -> modal.client.ServerGetTimeRangeStatsRequest
+	604,  // 975: modal.client.ModalClient.ServerRequestFetch:input_type -> modal.client.ServerRequestFetchRequest
+	608,  // 976: modal.client.ModalClient.ServiceUserCreate:input_type -> modal.client.ServiceUserCreateRequest
+	610,  // 977: modal.client.ModalClient.ServiceUserDelete:input_type -> modal.client.ServiceUserDeleteRequest
+	612,  // 978: modal.client.ModalClient.ServiceUserInfo:input_type -> modal.client.ServiceUserInfoRequest
+	878,  // 979: modal.client.ModalClient.ServiceUserList:input_type -> google.protobuf.Empty
+	615,  // 980: modal.client.ModalClient.ServiceUserRotate:input_type -> modal.client.ServiceUserRotateRequest
+	617,  // 981: modal.client.ModalClient.SharedVolumeDelete:input_type -> modal.client.SharedVolumeDeleteRequest
+	618,  // 982: modal.client.ModalClient.SharedVolumeGetFile:input_type -> modal.client.SharedVolumeGetFileRequest
+	620,  // 983: modal.client.ModalClient.SharedVolumeGetOrCreate:input_type -> modal.client.SharedVolumeGetOrCreateRequest
+	622,  // 984: modal.client.ModalClient.SharedVolumeHeartbeat:input_type -> modal.client.SharedVolumeHeartbeatRequest
+	626,  // 985: modal.client.ModalClient.SharedVolumeList:input_type -> modal.client.SharedVolumeListRequest
+	623,  // 986: modal.client.ModalClient.SharedVolumeListFiles:input_type -> modal.client.SharedVolumeListFilesRequest
+	623,  // 987: modal.client.ModalClient.SharedVolumeListFilesStream:input_type -> modal.client.SharedVolumeListFilesRequest
+	629,  // 988: modal.client.ModalClient.SharedVolumePutFile:input_type -> modal.client.SharedVolumePutFileRequest
+	631,  // 989: modal.client.ModalClient.SharedVolumeRemoveFile:input_type -> modal.client.SharedVolumeRemoveFileRequest
+	632,  // 990: modal.client.ModalClient.SpindleTokenMetricsLog:input_type -> modal.client.SpindleTokenMetricsLogRequest
+	638,  // 991: modal.client.ModalClient.SxSandboxCreate:input_type -> modal.client.SxSandboxCreateRequest
+	636,  // 992: modal.client.ModalClient.SxSandboxCreateConnectToken:input_type -> modal.client.SxSandboxCreateConnectTokenRequest
+	640,  // 993: modal.client.ModalClient.SxSandboxGet:input_type -> modal.client.SxSandboxGetRequest
+	644,  // 994: modal.client.ModalClient.SxSandboxPause:input_type -> modal.client.SxSandboxPauseRequest
+	646,  // 995: modal.client.ModalClient.SxSandboxResume:input_type -> modal.client.SxSandboxResumeRequest
+	648,  // 996: modal.client.ModalClient.SxSandboxTerminate:input_type -> modal.client.SxSandboxTerminateRequest
+	650,  // 997: modal.client.ModalClient.SxSandboxTunnelsList:input_type -> modal.client.SxSandboxTunnelsListRequest
+	652,  // 998: modal.client.ModalClient.TaskClusterHello:input_type -> modal.client.TaskClusterHelloRequest
+	878,  // 999: modal.client.ModalClient.TaskCurrentInputs:input_type -> google.protobuf.Empty
+	655,  // 1000: modal.client.ModalClient.TaskGetCommandRouterAccess:input_type -> modal.client.TaskGetCommandRouterAccessRequest
+	657,  // 1001: modal.client.ModalClient.TaskGetInfo:input_type -> modal.client.TaskGetInfoRequest
+	660,  // 1002: modal.client.ModalClient.TaskList:input_type -> modal.client.TaskListRequest
+	665,  // 1003: modal.client.ModalClient.TaskResult:input_type -> modal.client.TaskResultRequest
+	668,  // 1004: modal.client.ModalClient.TemplateList:input_type -> modal.client.TemplateListRequest
+	671,  // 1005: modal.client.ModalClient.TokenDelete:input_type -> modal.client.TokenDeleteRequest
+	673,  // 1006: modal.client.ModalClient.TokenDisable:input_type -> modal.client.TokenDisableRequest
+	674,  // 1007: modal.client.ModalClient.TokenEnable:input_type -> modal.client.TokenEnableRequest
+	675,  // 1008: modal.client.ModalClient.TokenFlowCreate:input_type -> modal.client.TokenFlowCreateRequest
+	677,  // 1009: modal.client.ModalClient.TokenFlowWait:input_type -> modal.client.TokenFlowWaitRequest
+	679,  // 1010: modal.client.ModalClient.TokenInfoGet:input_type -> modal.client.TokenInfoGetRequest
+	878,  // 1011: modal.client.ModalClient.TokensList:input_type -> google.protobuf.Empty
+	683,  // 1012: modal.client.ModalClient.TunnelStart:input_type -> modal.client.TunnelStartRequest
+	685,  // 1013: modal.client.ModalClient.TunnelStop:input_type -> modal.client.TunnelStopRequest
+	689,  // 1014: modal.client.ModalClient.UserGroupEnvironmentSet:input_type -> modal.client.UserGroupEnvironmentSetRequest
+	691,  // 1015: modal.client.ModalClient.VolumeCommit:input_type -> modal.client.VolumeCommitRequest
+	694,  // 1016: modal.client.ModalClient.VolumeCopyFiles:input_type -> modal.client.VolumeCopyFilesRequest
+	693,  // 1017: modal.client.ModalClient.VolumeCopyFiles2:input_type -> modal.client.VolumeCopyFiles2Request
+	696,  // 1018: modal.client.ModalClient.VolumeDelete:input_type -> modal.client.VolumeDeleteRequest
+	697,  // 1019: modal.client.ModalClient.VolumeGetById:input_type -> modal.client.VolumeGetByIdRequest
+	701,  // 1020: modal.client.ModalClient.VolumeGetFile:input_type -> modal.client.VolumeGetFileRequest
+	699,  // 1021: modal.client.ModalClient.VolumeGetFile2:input_type -> modal.client.VolumeGetFile2Request
+	703,  // 1022: modal.client.ModalClient.VolumeGetOrCreate:input_type -> modal.client.VolumeGetOrCreateRequest
+	705,  // 1023: modal.client.ModalClient.VolumeHeartbeat:input_type -> modal.client.VolumeHeartbeatRequest
+	711,  // 1024: modal.client.ModalClient.VolumeList:input_type -> modal.client.VolumeListRequest
+	708,  // 1025: modal.client.ModalClient.VolumeListFiles:input_type -> modal.client.VolumeListFilesRequest
+	706,  // 1026: modal.client.ModalClient.VolumeListFiles2:input_type -> modal.client.VolumeListFiles2Request
+	717,  // 1027: modal.client.ModalClient.VolumePutFiles:input_type -> modal.client.VolumePutFilesRequest
+	715,  // 1028: modal.client.ModalClient.VolumePutFiles2:input_type -> modal.client.VolumePutFiles2Request
+	718,  // 1029: modal.client.ModalClient.VolumeReload:input_type -> modal.client.VolumeReloadRequest
+	720,  // 1030: modal.client.ModalClient.VolumeRemoveFile:input_type -> modal.client.VolumeRemoveFileRequest
+	719,  // 1031: modal.client.ModalClient.VolumeRemoveFile2:input_type -> modal.client.VolumeRemoveFile2Request
+	721,  // 1032: modal.client.ModalClient.VolumeRename:input_type -> modal.client.VolumeRenameRequest
+	726,  // 1033: modal.client.ModalClient.WebhookTokenCreate:input_type -> modal.client.WebhookTokenCreateRequest
+	671,  // 1034: modal.client.ModalClient.WebhookTokenDelete:input_type -> modal.client.TokenDeleteRequest
+	727,  // 1035: modal.client.ModalClient.WebhookTokenEnvironmentAdd:input_type -> modal.client.WebhookTokenEnvironmentAddRequest
+	728,  // 1036: modal.client.ModalClient.WebhookTokenEnvironmentList:input_type -> modal.client.WebhookTokenEnvironmentListRequest
+	730,  // 1037: modal.client.ModalClient.WebhookTokenEnvironmentRemove:input_type -> modal.client.WebhookTokenEnvironmentRemoveRequest
+	878,  // 1038: modal.client.ModalClient.WebhookTokenList:input_type -> google.protobuf.Empty
+	731,  // 1039: modal.client.ModalClient.WebhookTokenListForEnvironment:input_type -> modal.client.WebhookTokenListForEnvironmentRequest
+	733,  // 1040: modal.client.ModalClient.WebhookTokenUpdate:input_type -> modal.client.WebhookTokenUpdateRequest
+	734,  // 1041: modal.client.ModalClient.WorkspaceBillingRates:input_type -> modal.client.WorkspaceBillingRatesRequest
+	737,  // 1042: modal.client.ModalClient.WorkspaceBillingReport:input_type -> modal.client.WorkspaceBillingReportRequest
+	738,  // 1043: modal.client.ModalClient.WorkspaceBillingSummary:input_type -> modal.client.WorkspaceBillingSummaryRequest
+	740,  // 1044: modal.client.ModalClient.WorkspaceDashboardUrlGet:input_type -> modal.client.WorkspaceDashboardUrlRequest
+	878,  // 1045: modal.client.ModalClient.WorkspaceMembersList:input_type -> google.protobuf.Empty
+	878,  // 1046: modal.client.ModalClient.WorkspaceNameLookup:input_type -> google.protobuf.Empty
+	746,  // 1047: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:input_type -> modal.client.WorkspaceSetDefaultEnvironmentRequest
+	747,  // 1048: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:input_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
+	749,  // 1049: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:input_type -> modal.client.WorkspaceSetImageBuilderVersionRequest
+	878,  // 1050: modal.client.ModalClient.WorkspaceSettings:input_type -> google.protobuf.Empty
+	878,  // 1051: modal.client.ModalClient.AppClientDisconnect:output_type -> google.protobuf.Empty
+	76,   // 1052: modal.client.ModalClient.AppCountLogs:output_type -> modal.client.AppCountLogsResponse
+	78,   // 1053: modal.client.ModalClient.AppCreate:output_type -> modal.client.AppCreateResponse
+	80,   // 1054: modal.client.ModalClient.AppDeploy:output_type -> modal.client.AppDeployResponse
+	83,   // 1055: modal.client.ModalClient.AppDeploymentHistory:output_type -> modal.client.AppDeploymentHistoryResponse
+	85,   // 1056: modal.client.ModalClient.AppFetchLogs:output_type -> modal.client.AppFetchLogsResponse
+	90,   // 1057: modal.client.ModalClient.AppGetByDeploymentName:output_type -> modal.client.AppGetByDeploymentNameResponse
+	92,   // 1058: modal.client.ModalClient.AppGetInfo:output_type -> modal.client.AppGetInfoResponse
+	94,   // 1059: modal.client.ModalClient.AppGetLayout:output_type -> modal.client.AppGetLayoutResponse
+	96,   // 1060: modal.client.ModalClient.AppGetLifecycle:output_type -> modal.client.AppGetLifecycleResponse
+	663,  // 1061: modal.client.ModalClient.AppGetLogs:output_type -> modal.client.TaskLogsBatch
+	100,  // 1062: modal.client.ModalClient.AppGetObjects:output_type -> modal.client.AppGetObjectsResponse
+	102,  // 1063: modal.client.ModalClient.AppGetOrCreate:output_type -> modal.client.AppGetOrCreateResponse
+	104,  // 1064: modal.client.ModalClient.AppGetTags:output_type -> modal.client.AppGetTagsResponse
+	106,  // 1065: modal.client.ModalClient.AppGetTimeRangeStats:output_type -> modal.client.AppGetTimeRangeStatsResponse
+	878,  // 1066: modal.client.ModalClient.AppHeartbeat:output_type -> google.protobuf.Empty
+	112,  // 1067: modal.client.ModalClient.AppList:output_type -> modal.client.AppListResponse
+	114,  // 1068: modal.client.ModalClient.AppLookup:output_type -> modal.client.AppLookupResponse
+	116,  // 1069: modal.client.ModalClient.AppPromote:output_type -> modal.client.AppPromoteResponse
+	118,  // 1070: modal.client.ModalClient.AppPublish:output_type -> modal.client.AppPublishResponse
+	121,  // 1071: modal.client.ModalClient.AppRollback:output_type -> modal.client.AppRollbackResponse
+	123,  // 1072: modal.client.ModalClient.AppRollover:output_type -> modal.client.AppRolloverResponse
+	878,  // 1073: modal.client.ModalClient.AppSetObjects:output_type -> google.protobuf.Empty
+	878,  // 1074: modal.client.ModalClient.AppSetTags:output_type -> google.protobuf.Empty
+	878,  // 1075: modal.client.ModalClient.AppStop:output_type -> google.protobuf.Empty
+	133,  // 1076: modal.client.ModalClient.AttemptAwait:output_type -> modal.client.AttemptAwaitResponse
+	135,  // 1077: modal.client.ModalClient.AttemptRetry:output_type -> modal.client.AttemptRetryResponse
+	137,  // 1078: modal.client.ModalClient.AttemptStart:output_type -> modal.client.AttemptStartResponse
+	142,  // 1079: modal.client.ModalClient.AuditLogCount:output_type -> modal.client.AuditLogCountResponse
+	146,  // 1080: modal.client.ModalClient.AuditLogList:output_type -> modal.client.AuditLogListResponse
+	147,  // 1081: modal.client.ModalClient.AuditLogPlan:output_type -> modal.client.AuditLogPlanResponse
+	149,  // 1082: modal.client.ModalClient.AuditLogSettingsGet:output_type -> modal.client.AuditLogSettingsGetResponse
+	152,  // 1083: modal.client.ModalClient.AuthTokenGet:output_type -> modal.client.AuthTokenGetResponse
+	158,  // 1084: modal.client.ModalClient.BlobCreate:output_type -> modal.client.BlobCreateResponse
+	160,  // 1085: modal.client.ModalClient.BlobGet:output_type -> modal.client.BlobGetResponse
+	166,  // 1086: modal.client.ModalClient.ClassCreate:output_type -> modal.client.ClassCreateResponse
+	168,  // 1087: modal.client.ModalClient.ClassGet:output_type -> modal.client.ClassGetResponse
+	176,  // 1088: modal.client.ModalClient.CliCommandSuggest:output_type -> modal.client.CliCommandSuggestResponse
+	177,  // 1089: modal.client.ModalClient.ClientHello:output_type -> modal.client.ClientHelloResponse
+	180,  // 1090: modal.client.ModalClient.ClusterGet:output_type -> modal.client.ClusterGetResponse
+	182,  // 1091: modal.client.ModalClient.ClusterList:output_type -> modal.client.ClusterListResponse
+	185,  // 1092: modal.client.ModalClient.ClusterReservationList:output_type -> modal.client.ClusterReservationListResponse
+	878,  // 1093: modal.client.ModalClient.ContainerCheckpoint:output_type -> google.protobuf.Empty
+	194,  // 1094: modal.client.ModalClient.ContainerExec:output_type -> modal.client.ContainerExecResponse
+	513,  // 1095: modal.client.ModalClient.ContainerExecGetOutput:output_type -> modal.client.RuntimeOutputBatch
+	878,  // 1096: modal.client.ModalClient.ContainerExecPutInput:output_type -> google.protobuf.Empty
+	196,  // 1097: modal.client.ModalClient.ContainerExecWait:output_type -> modal.client.ContainerExecWaitResponse
+	211,  // 1098: modal.client.ModalClient.ContainerFilesystemExec:output_type -> modal.client.ContainerFilesystemExecResponse
+	213,  // 1099: modal.client.ModalClient.ContainerHeartbeat:output_type -> modal.client.ContainerHeartbeatResponse
+	878,  // 1100: modal.client.ModalClient.ContainerHello:output_type -> google.protobuf.Empty
+	878,  // 1101: modal.client.ModalClient.ContainerLog:output_type -> google.protobuf.Empty
+	216,  // 1102: modal.client.ModalClient.ContainerReloadVolumes:output_type -> modal.client.ContainerReloadVolumesResponse
+	878,  // 1103: modal.client.ModalClient.ContainerServerLifecycleReady:output_type -> google.protobuf.Empty
+	219,  // 1104: modal.client.ModalClient.ContainerStop:output_type -> modal.client.ContainerStopResponse
+	222,  // 1105: modal.client.ModalClient.CurlGetAuthToken:output_type -> modal.client.CurlAuthTokenResponse
+	878,  // 1106: modal.client.ModalClient.DictClear:output_type -> google.protobuf.Empty
+	229,  // 1107: modal.client.ModalClient.DictContains:output_type -> modal.client.DictContainsResponse
+	232,  // 1108: modal.client.ModalClient.DictContents:output_type -> modal.client.DictEntry
+	878,  // 1109: modal.client.ModalClient.DictDelete:output_type -> google.protobuf.Empty
+	238,  // 1110: modal.client.ModalClient.DictGet:output_type -> modal.client.DictGetResponse
+	234,  // 1111: modal.client.ModalClient.DictGetById:output_type -> modal.client.DictGetByIdResponse
+	236,  // 1112: modal.client.ModalClient.DictGetOrCreate:output_type -> modal.client.DictGetOrCreateResponse
+	878,  // 1113: modal.client.ModalClient.DictHeartbeat:output_type -> google.protobuf.Empty
+	241,  // 1114: modal.client.ModalClient.DictLen:output_type -> modal.client.DictLenResponse
+	243,  // 1115: modal.client.ModalClient.DictList:output_type -> modal.client.DictListResponse
+	246,  // 1116: modal.client.ModalClient.DictPop:output_type -> modal.client.DictPopResponse
+	248,  // 1117: modal.client.ModalClient.DictUpdate:output_type -> modal.client.DictUpdateResponse
+	251,  // 1118: modal.client.ModalClient.DomainCertificateVerify:output_type -> modal.client.DomainCertificateVerifyResponse
+	253,  // 1119: modal.client.ModalClient.DomainCreate:output_type -> modal.client.DomainCreateResponse
+	255,  // 1120: modal.client.ModalClient.DomainList:output_type -> modal.client.DomainListResponse
+	258,  // 1121: modal.client.ModalClient.EndpointCreate:output_type -> modal.client.EndpointCreateResponse
+	261,  // 1122: modal.client.ModalClient.EndpointGetByName:output_type -> modal.client.EndpointGetByNameResponse
+	263,  // 1123: modal.client.ModalClient.EndpointGetInfo:output_type -> modal.client.EndpointGetInfoResponse
+	265,  // 1124: modal.client.ModalClient.EndpointGetLibrary:output_type -> modal.client.EndpointGetLibraryResponse
+	267,  // 1125: modal.client.ModalClient.EndpointGetLifecycle:output_type -> modal.client.EndpointGetLifecycleResponse
+	273,  // 1126: modal.client.ModalClient.EndpointList:output_type -> modal.client.EndpointListResponse
+	279,  // 1127: modal.client.ModalClient.EndpointStop:output_type -> modal.client.EndpointStopResponse
+	281,  // 1128: modal.client.ModalClient.EnvironmentBillingSummary:output_type -> modal.client.EnvironmentBillingSummaryResponse
+	878,  // 1129: modal.client.ModalClient.EnvironmentCreate:output_type -> google.protobuf.Empty
+	878,  // 1130: modal.client.ModalClient.EnvironmentDelete:output_type -> google.protobuf.Empty
+	285,  // 1131: modal.client.ModalClient.EnvironmentGetBudget:output_type -> modal.client.EnvironmentGetBudgetResponse
+	287,  // 1132: modal.client.ModalClient.EnvironmentGetManaged:output_type -> modal.client.EnvironmentGetManagedResponse
+	289,  // 1133: modal.client.ModalClient.EnvironmentGetOrCreate:output_type -> modal.client.EnvironmentGetOrCreateResponse
+	291,  // 1134: modal.client.ModalClient.EnvironmentGetRoles:output_type -> modal.client.EnvironmentGetRolesResponse
+	293,  // 1135: modal.client.ModalClient.EnvironmentList:output_type -> modal.client.EnvironmentListResponse
+	878,  // 1136: modal.client.ModalClient.EnvironmentRoleSet:output_type -> google.protobuf.Empty
+	878,  // 1137: modal.client.ModalClient.EnvironmentSetBudget:output_type -> google.protobuf.Empty
+	878,  // 1138: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:output_type -> google.protobuf.Empty
+	878,  // 1139: modal.client.ModalClient.EnvironmentSetManaged:output_type -> google.protobuf.Empty
+	292,  // 1140: modal.client.ModalClient.EnvironmentUpdate:output_type -> modal.client.EnvironmentListItem
+	878,  // 1141: modal.client.ModalClient.FlashContainerDeregister:output_type -> google.protobuf.Empty
+	306,  // 1142: modal.client.ModalClient.FlashContainerList:output_type -> modal.client.FlashContainerListResponse
+	308,  // 1143: modal.client.ModalClient.FlashContainerRegister:output_type -> modal.client.FlashContainerRegisterResponse
+	311,  // 1144: modal.client.ModalClient.FlashSetTargetSlotsMetrics:output_type -> modal.client.FlashSetTargetSlotsMetricsResponse
+	314,  // 1145: modal.client.ModalClient.FunctionAsyncInvoke:output_type -> modal.client.FunctionAsyncInvokeResponse
+	316,  // 1146: modal.client.ModalClient.FunctionBindParams:output_type -> modal.client.FunctionBindParamsResponse
+	158,  // 1147: modal.client.ModalClient.FunctionBlobCreate:output_type -> modal.client.BlobCreateResponse
+	160,  // 1148: modal.client.ModalClient.FunctionBlobGet:output_type -> modal.client.BlobGetResponse
+	878,  // 1149: modal.client.ModalClient.FunctionCallCancel:output_type -> google.protobuf.Empty
+	320,  // 1150: modal.client.ModalClient.FunctionCallCount:output_type -> modal.client.FunctionCallCountResponse
+	322,  // 1151: modal.client.ModalClient.FunctionCallFetch:output_type -> modal.client.FunctionCallFetchResponse
+	324,  // 1152: modal.client.ModalClient.FunctionCallFromId:output_type -> modal.client.FunctionCallFromIdResponse
+	226,  // 1153: modal.client.ModalClient.FunctionCallGetDataIn:output_type -> modal.client.DataChunk
+	226,  // 1154: modal.client.ModalClient.FunctionCallGetDataOut:output_type -> modal.client.DataChunk
+	327,  // 1155: modal.client.ModalClient.FunctionCallGetInfo:output_type -> modal.client.FunctionCallGetInfoResponse
+	332,  // 1156: modal.client.ModalClient.FunctionCallList:output_type -> modal.client.FunctionCallListResponse
+	878,  // 1157: modal.client.ModalClient.FunctionCallPutDataOut:output_type -> google.protobuf.Empty
+	335,  // 1158: modal.client.ModalClient.FunctionCreate:output_type -> modal.client.FunctionCreateResponse
+	878,  // 1159: modal.client.ModalClient.FunctionFinishInputs:output_type -> google.protobuf.Empty
+	357,  // 1160: modal.client.ModalClient.FunctionGet:output_type -> modal.client.FunctionGetResponse
+	340,  // 1161: modal.client.ModalClient.FunctionGetById:output_type -> modal.client.FunctionGetByIdResponse
+	342,  // 1162: modal.client.ModalClient.FunctionGetCallGraph:output_type -> modal.client.FunctionGetCallGraphResponse
+	387,  // 1163: modal.client.ModalClient.FunctionGetCurrentStats:output_type -> modal.client.FunctionStats
+	345,  // 1164: modal.client.ModalClient.FunctionGetDynamicConcurrency:output_type -> modal.client.FunctionGetDynamicConcurrencyResponse
+	347,  // 1165: modal.client.ModalClient.FunctionGetFlashAuthToken:output_type -> modal.client.FunctionGetFlashAuthTokenResponse
+	350,  // 1166: modal.client.ModalClient.FunctionGetInputs:output_type -> modal.client.FunctionGetInputsResponse
+	352,  // 1167: modal.client.ModalClient.FunctionGetMetrics:output_type -> modal.client.FunctionGetMetricsResponse
+	355,  // 1168: modal.client.ModalClient.FunctionGetOutputs:output_type -> modal.client.FunctionGetOutputsResponse
+	359,  // 1169: modal.client.ModalClient.FunctionGetSchedulingParams:output_type -> modal.client.FunctionGetSchedulingParamsResponse
+	361,  // 1170: modal.client.ModalClient.FunctionGetSerialized:output_type -> modal.client.FunctionGetSerializedResponse
+	363,  // 1171: modal.client.ModalClient.FunctionGetTimeRangeStats:output_type -> modal.client.FunctionGetTimeRangeStatsResponse
+	367,  // 1172: modal.client.ModalClient.FunctionListVariants:output_type -> modal.client.FunctionListVariantsResponse
+	370,  // 1173: modal.client.ModalClient.FunctionMap:output_type -> modal.client.FunctionMapResponse
+	375,  // 1174: modal.client.ModalClient.FunctionPrecreate:output_type -> modal.client.FunctionPrecreateResponse
+	378,  // 1175: modal.client.ModalClient.FunctionPutInputs:output_type -> modal.client.FunctionPutInputsResponse
+	878,  // 1176: modal.client.ModalClient.FunctionPutOutputs:output_type -> google.protobuf.Empty
+	384,  // 1177: modal.client.ModalClient.FunctionRetryInputs:output_type -> modal.client.FunctionRetryInputsResponse
+	878,  // 1178: modal.client.ModalClient.FunctionStartPtyShell:output_type -> google.protobuf.Empty
+	389,  // 1179: modal.client.ModalClient.FunctionUpdateSchedulingParams:output_type -> modal.client.FunctionUpdateSchedulingParamsResponse
+	399,  // 1180: modal.client.ModalClient.ImageBuildChainGet:output_type -> modal.client.ImageBuildChainGetResponse
+	878,  // 1181: modal.client.ModalClient.ImageDelete:output_type -> google.protobuf.Empty
+	404,  // 1182: modal.client.ModalClient.ImageFromId:output_type -> modal.client.ImageFromIdResponse
+	406,  // 1183: modal.client.ModalClient.ImageGetByTag:output_type -> modal.client.ImageGetByTagResponse
+	408,  // 1184: modal.client.ModalClient.ImageGetOrCreate:output_type -> modal.client.ImageGetOrCreateResponse
+	410,  // 1185: modal.client.ModalClient.ImageJoinStreaming:output_type -> modal.client.ImageJoinStreamingResponse
+	413,  // 1186: modal.client.ModalClient.ImageListTags:output_type -> modal.client.ImageListTagsResponse
+	878,  // 1187: modal.client.ModalClient.ImageNameDelete:output_type -> google.protobuf.Empty
+	417,  // 1188: modal.client.ModalClient.ImagePublish:output_type -> modal.client.ImagePublishResponse
+	421,  // 1189: modal.client.ModalClient.ImageTagRevisions:output_type -> modal.client.ImageTagRevisionsResponse
+	429,  // 1190: modal.client.ModalClient.MapAwait:output_type -> modal.client.MapAwaitResponse
+	431,  // 1191: modal.client.ModalClient.MapCheckInputs:output_type -> modal.client.MapCheckInputsResponse
+	434,  // 1192: modal.client.ModalClient.MapStartOrContinue:output_type -> modal.client.MapStartOrContinueResponse
+	439,  // 1193: modal.client.ModalClient.MetricsGetInfo:output_type -> modal.client.MetricsGetInfoResponse
+	441,  // 1194: modal.client.ModalClient.MountBatchedCheckExistence:output_type -> modal.client.MountBatchedCheckExistenceResponse
+	444,  // 1195: modal.client.ModalClient.MountGetOrCreate:output_type -> modal.client.MountGetOrCreateResponse
+	447,  // 1196: modal.client.ModalClient.MountPutFile:output_type -> modal.client.MountPutFileResponse
+	453,  // 1197: modal.client.ModalClient.OIDCTokenExchange:output_type -> modal.client.OIDCTokenExchangeResponse
+	457,  // 1198: modal.client.ModalClient.ObjectSuggest:output_type -> modal.client.ObjectSuggestResponse
+	464,  // 1199: modal.client.ModalClient.PersistentSandboxCreate:output_type -> modal.client.PersistentSandboxCreateResponse
+	462,  // 1200: modal.client.ModalClient.PersistentSandboxCreateConnectToken:output_type -> modal.client.PersistentSandboxCreateConnectTokenResponse
+	466,  // 1201: modal.client.ModalClient.PersistentSandboxGet:output_type -> modal.client.PersistentSandboxGetResponse
+	469,  // 1202: modal.client.ModalClient.PersistentSandboxResume:output_type -> modal.client.PersistentSandboxResumeResponse
+	471,  // 1203: modal.client.ModalClient.PersistentSandboxTerminate:output_type -> modal.client.PersistentSandboxTerminateResponse
+	473,  // 1204: modal.client.ModalClient.PersistentSandboxTunnelsList:output_type -> modal.client.PersistentSandboxTunnelsListResponse
+	479,  // 1205: modal.client.ModalClient.ProxyAddIp:output_type -> modal.client.ProxyAddIpResponse
+	481,  // 1206: modal.client.ModalClient.ProxyCreate:output_type -> modal.client.ProxyCreateResponse
+	878,  // 1207: modal.client.ModalClient.ProxyDelete:output_type -> google.protobuf.Empty
+	484,  // 1208: modal.client.ModalClient.ProxyGet:output_type -> modal.client.ProxyGetResponse
+	487,  // 1209: modal.client.ModalClient.ProxyList:output_type -> modal.client.ProxyListResponse
+	878,  // 1210: modal.client.ModalClient.ProxyRemoveIp:output_type -> google.protobuf.Empty
+	878,  // 1211: modal.client.ModalClient.QueueClear:output_type -> google.protobuf.Empty
+	878,  // 1212: modal.client.ModalClient.QueueDelete:output_type -> google.protobuf.Empty
+	496,  // 1213: modal.client.ModalClient.QueueGet:output_type -> modal.client.QueueGetResponse
+	492,  // 1214: modal.client.ModalClient.QueueGetById:output_type -> modal.client.QueueGetByIdResponse
+	494,  // 1215: modal.client.ModalClient.QueueGetOrCreate:output_type -> modal.client.QueueGetOrCreateResponse
+	878,  // 1216: modal.client.ModalClient.QueueHeartbeat:output_type -> google.protobuf.Empty
+	500,  // 1217: modal.client.ModalClient.QueueLen:output_type -> modal.client.QueueLenResponse
+	502,  // 1218: modal.client.ModalClient.QueueList:output_type -> modal.client.QueueListResponse
+	505,  // 1219: modal.client.ModalClient.QueueNextItems:output_type -> modal.client.QueueNextItemsResponse
+	878,  // 1220: modal.client.ModalClient.QueuePut:output_type -> google.protobuf.Empty
+	518,  // 1221: modal.client.ModalClient.SandboxContainerCreateV2:output_type -> modal.client.SandboxContainerCreateV2Response
+	522,  // 1222: modal.client.ModalClient.SandboxCreate:output_type -> modal.client.SandboxCreateResponse
+	520,  // 1223: modal.client.ModalClient.SandboxCreateConnectToken:output_type -> modal.client.SandboxCreateConnectTokenResponse
+	520,  // 1224: modal.client.ModalClient.SandboxCreateConnectTokenV2:output_type -> modal.client.SandboxCreateConnectTokenResponse
+	524,  // 1225: modal.client.ModalClient.SandboxCreateV2:output_type -> modal.client.SandboxCreateV2Response
+	526,  // 1226: modal.client.ModalClient.SandboxGetCommandRouterAccess:output_type -> modal.client.SandboxGetCommandRouterAccessResponse
+	528,  // 1227: modal.client.ModalClient.SandboxGetExitSnapshot:output_type -> modal.client.SandboxGetExitSnapshotResponse
+	528,  // 1228: modal.client.ModalClient.SandboxGetExitSnapshotV2:output_type -> modal.client.SandboxGetExitSnapshotResponse
+	530,  // 1229: modal.client.ModalClient.SandboxGetFromName:output_type -> modal.client.SandboxGetFromNameResponse
+	530,  // 1230: modal.client.ModalClient.SandboxGetFromNameV2:output_type -> modal.client.SandboxGetFromNameResponse
+	663,  // 1231: modal.client.ModalClient.SandboxGetLogs:output_type -> modal.client.TaskLogsBatch
+	533,  // 1232: modal.client.ModalClient.SandboxGetResourceUsage:output_type -> modal.client.SandboxGetResourceUsageResponse
+	535,  // 1233: modal.client.ModalClient.SandboxGetStats:output_type -> modal.client.SandboxGetStatsResponse
+	535,  // 1234: modal.client.ModalClient.SandboxGetStatsV2:output_type -> modal.client.SandboxGetStatsResponse
+	537,  // 1235: modal.client.ModalClient.SandboxGetStatus:output_type -> modal.client.SandboxGetStatusResponse
+	539,  // 1236: modal.client.ModalClient.SandboxGetTaskId:output_type -> modal.client.SandboxGetTaskIdResponse
+	539,  // 1237: modal.client.ModalClient.SandboxGetTaskIdV2:output_type -> modal.client.SandboxGetTaskIdResponse
+	541,  // 1238: modal.client.ModalClient.SandboxGetTimeRangeStats:output_type -> modal.client.SandboxGetTimeRangeStatsResponse
+	543,  // 1239: modal.client.ModalClient.SandboxGetTunnels:output_type -> modal.client.SandboxGetTunnelsResponse
+	543,  // 1240: modal.client.ModalClient.SandboxGetTunnelsV2:output_type -> modal.client.SandboxGetTunnelsResponse
+	547,  // 1241: modal.client.ModalClient.SandboxList:output_type -> modal.client.SandboxListResponse
+	547,  // 1242: modal.client.ModalClient.SandboxListV2:output_type -> modal.client.SandboxListResponse
+	549,  // 1243: modal.client.ModalClient.SandboxRestore:output_type -> modal.client.SandboxRestoreResponse
+	551,  // 1244: modal.client.ModalClient.SandboxRestoreV2:output_type -> modal.client.SandboxRestoreV2Response
+	553,  // 1245: modal.client.ModalClient.SandboxSetName:output_type -> modal.client.SandboxSetNameResponse
+	555,  // 1246: modal.client.ModalClient.SandboxSetOutboundPolicy:output_type -> modal.client.SandboxSetOutboundPolicyResponse
+	555,  // 1247: modal.client.ModalClient.SandboxSetOutboundPolicyV2:output_type -> modal.client.SandboxSetOutboundPolicyResponse
+	566,  // 1248: modal.client.ModalClient.SandboxSnapshot:output_type -> modal.client.SandboxSnapshotResponse
+	878,  // 1249: modal.client.ModalClient.SandboxSnapshotDelete:output_type -> google.protobuf.Empty
+	561,  // 1250: modal.client.ModalClient.SandboxSnapshotFs:output_type -> modal.client.SandboxSnapshotFsResponse
+	559,  // 1251: modal.client.ModalClient.SandboxSnapshotFsAsync:output_type -> modal.client.SandboxSnapshotFsAsyncResponse
+	561,  // 1252: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:output_type -> modal.client.SandboxSnapshotFsResponse
+	563,  // 1253: modal.client.ModalClient.SandboxSnapshotGet:output_type -> modal.client.SandboxSnapshotGetResponse
+	568,  // 1254: modal.client.ModalClient.SandboxSnapshotWait:output_type -> modal.client.SandboxSnapshotWaitResponse
+	572,  // 1255: modal.client.ModalClient.SandboxStdinWrite:output_type -> modal.client.SandboxStdinWriteResponse
+	575,  // 1256: modal.client.ModalClient.SandboxTagsGet:output_type -> modal.client.SandboxTagsGetResponse
+	575,  // 1257: modal.client.ModalClient.SandboxTagsGetV2:output_type -> modal.client.SandboxTagsGetResponse
+	878,  // 1258: modal.client.ModalClient.SandboxTagsSet:output_type -> google.protobuf.Empty
+	878,  // 1259: modal.client.ModalClient.SandboxTagsSetV2:output_type -> google.protobuf.Empty
+	578,  // 1260: modal.client.ModalClient.SandboxTerminate:output_type -> modal.client.SandboxTerminateResponse
+	578,  // 1261: modal.client.ModalClient.SandboxTerminateV2:output_type -> modal.client.SandboxTerminateResponse
+	580,  // 1262: modal.client.ModalClient.SandboxWait:output_type -> modal.client.SandboxWaitResponse
+	582,  // 1263: modal.client.ModalClient.SandboxWaitUntilReady:output_type -> modal.client.SandboxWaitUntilReadyResponse
+	580,  // 1264: modal.client.ModalClient.SandboxWaitV2:output_type -> modal.client.SandboxWaitResponse
+	878,  // 1265: modal.client.ModalClient.SecretDelete:output_type -> google.protobuf.Empty
+	589,  // 1266: modal.client.ModalClient.SecretGetInfo:output_type -> modal.client.SecretGetInfoResponse
+	591,  // 1267: modal.client.ModalClient.SecretGetOrCreate:output_type -> modal.client.SecretGetOrCreateResponse
+	594,  // 1268: modal.client.ModalClient.SecretList:output_type -> modal.client.SecretListResponse
+	878,  // 1269: modal.client.ModalClient.SecretUpdate:output_type -> google.protobuf.Empty
+	599,  // 1270: modal.client.ModalClient.ServerCountRequests:output_type -> modal.client.ServerCountRequestsResponse
+	601,  // 1271: modal.client.ModalClient.ServerGetMetrics:output_type -> modal.client.ServerGetMetricsResponse
+	603,  // 1272: modal.client.ModalClient.ServerGetTimeRangeStats:output_type -> modal.client.ServerGetTimeRangeStatsResponse
+	605,  // 1273: modal.client.ModalClient.ServerRequestFetch:output_type -> modal.client.ServerRequestFetchResponse
+	609,  // 1274: modal.client.ModalClient.ServiceUserCreate:output_type -> modal.client.ServiceUserCreateResponse
+	878,  // 1275: modal.client.ModalClient.ServiceUserDelete:output_type -> google.protobuf.Empty
+	613,  // 1276: modal.client.ModalClient.ServiceUserInfo:output_type -> modal.client.ServiceUserInfoResponse
+	614,  // 1277: modal.client.ModalClient.ServiceUserList:output_type -> modal.client.ServiceUserListResponse
+	616,  // 1278: modal.client.ModalClient.ServiceUserRotate:output_type -> modal.client.ServiceUserRotateResponse
+	878,  // 1279: modal.client.ModalClient.SharedVolumeDelete:output_type -> google.protobuf.Empty
+	619,  // 1280: modal.client.ModalClient.SharedVolumeGetFile:output_type -> modal.client.SharedVolumeGetFileResponse
+	621,  // 1281: modal.client.ModalClient.SharedVolumeGetOrCreate:output_type -> modal.client.SharedVolumeGetOrCreateResponse
+	878,  // 1282: modal.client.ModalClient.SharedVolumeHeartbeat:output_type -> google.protobuf.Empty
+	627,  // 1283: modal.client.ModalClient.SharedVolumeList:output_type -> modal.client.SharedVolumeListResponse
+	624,  // 1284: modal.client.ModalClient.SharedVolumeListFiles:output_type -> modal.client.SharedVolumeListFilesResponse
+	624,  // 1285: modal.client.ModalClient.SharedVolumeListFilesStream:output_type -> modal.client.SharedVolumeListFilesResponse
+	630,  // 1286: modal.client.ModalClient.SharedVolumePutFile:output_type -> modal.client.SharedVolumePutFileResponse
+	878,  // 1287: modal.client.ModalClient.SharedVolumeRemoveFile:output_type -> google.protobuf.Empty
+	878,  // 1288: modal.client.ModalClient.SpindleTokenMetricsLog:output_type -> google.protobuf.Empty
+	639,  // 1289: modal.client.ModalClient.SxSandboxCreate:output_type -> modal.client.SxSandboxCreateResponse
+	637,  // 1290: modal.client.ModalClient.SxSandboxCreateConnectToken:output_type -> modal.client.SxSandboxCreateConnectTokenResponse
+	641,  // 1291: modal.client.ModalClient.SxSandboxGet:output_type -> modal.client.SxSandboxGetResponse
+	645,  // 1292: modal.client.ModalClient.SxSandboxPause:output_type -> modal.client.SxSandboxPauseResponse
+	647,  // 1293: modal.client.ModalClient.SxSandboxResume:output_type -> modal.client.SxSandboxResumeResponse
+	649,  // 1294: modal.client.ModalClient.SxSandboxTerminate:output_type -> modal.client.SxSandboxTerminateResponse
+	651,  // 1295: modal.client.ModalClient.SxSandboxTunnelsList:output_type -> modal.client.SxSandboxTunnelsListResponse
+	653,  // 1296: modal.client.ModalClient.TaskClusterHello:output_type -> modal.client.TaskClusterHelloResponse
+	654,  // 1297: modal.client.ModalClient.TaskCurrentInputs:output_type -> modal.client.TaskCurrentInputsResponse
+	656,  // 1298: modal.client.ModalClient.TaskGetCommandRouterAccess:output_type -> modal.client.TaskGetCommandRouterAccessResponse
+	658,  // 1299: modal.client.ModalClient.TaskGetInfo:output_type -> modal.client.TaskGetInfoResponse
+	661,  // 1300: modal.client.ModalClient.TaskList:output_type -> modal.client.TaskListResponse
+	878,  // 1301: modal.client.ModalClient.TaskResult:output_type -> google.protobuf.Empty
+	669,  // 1302: modal.client.ModalClient.TemplateList:output_type -> modal.client.TemplateListResponse
+	672,  // 1303: modal.client.ModalClient.TokenDelete:output_type -> modal.client.TokenDeleteResponse
+	878,  // 1304: modal.client.ModalClient.TokenDisable:output_type -> google.protobuf.Empty
+	878,  // 1305: modal.client.ModalClient.TokenEnable:output_type -> google.protobuf.Empty
+	676,  // 1306: modal.client.ModalClient.TokenFlowCreate:output_type -> modal.client.TokenFlowCreateResponse
+	678,  // 1307: modal.client.ModalClient.TokenFlowWait:output_type -> modal.client.TokenFlowWaitResponse
+	680,  // 1308: modal.client.ModalClient.TokenInfoGet:output_type -> modal.client.TokenInfoGetResponse
+	681,  // 1309: modal.client.ModalClient.TokensList:output_type -> modal.client.TokensListResponse
+	684,  // 1310: modal.client.ModalClient.TunnelStart:output_type -> modal.client.TunnelStartResponse
+	686,  // 1311: modal.client.ModalClient.TunnelStop:output_type -> modal.client.TunnelStopResponse
+	878,  // 1312: modal.client.ModalClient.UserGroupEnvironmentSet:output_type -> google.protobuf.Empty
+	692,  // 1313: modal.client.ModalClient.VolumeCommit:output_type -> modal.client.VolumeCommitResponse
+	878,  // 1314: modal.client.ModalClient.VolumeCopyFiles:output_type -> google.protobuf.Empty
+	878,  // 1315: modal.client.ModalClient.VolumeCopyFiles2:output_type -> google.protobuf.Empty
+	878,  // 1316: modal.client.ModalClient.VolumeDelete:output_type -> google.protobuf.Empty
+	698,  // 1317: modal.client.ModalClient.VolumeGetById:output_type -> modal.client.VolumeGetByIdResponse
+	702,  // 1318: modal.client.ModalClient.VolumeGetFile:output_type -> modal.client.VolumeGetFileResponse
+	700,  // 1319: modal.client.ModalClient.VolumeGetFile2:output_type -> modal.client.VolumeGetFile2Response
+	704,  // 1320: modal.client.ModalClient.VolumeGetOrCreate:output_type -> modal.client.VolumeGetOrCreateResponse
+	878,  // 1321: modal.client.ModalClient.VolumeHeartbeat:output_type -> google.protobuf.Empty
+	712,  // 1322: modal.client.ModalClient.VolumeList:output_type -> modal.client.VolumeListResponse
+	709,  // 1323: modal.client.ModalClient.VolumeListFiles:output_type -> modal.client.VolumeListFilesResponse
+	707,  // 1324: modal.client.ModalClient.VolumeListFiles2:output_type -> modal.client.VolumeListFiles2Response
+	878,  // 1325: modal.client.ModalClient.VolumePutFiles:output_type -> google.protobuf.Empty
+	716,  // 1326: modal.client.ModalClient.VolumePutFiles2:output_type -> modal.client.VolumePutFiles2Response
+	878,  // 1327: modal.client.ModalClient.VolumeReload:output_type -> google.protobuf.Empty
+	878,  // 1328: modal.client.ModalClient.VolumeRemoveFile:output_type -> google.protobuf.Empty
+	878,  // 1329: modal.client.ModalClient.VolumeRemoveFile2:output_type -> google.protobuf.Empty
+	878,  // 1330: modal.client.ModalClient.VolumeRename:output_type -> google.protobuf.Empty
+	670,  // 1331: modal.client.ModalClient.WebhookTokenCreate:output_type -> modal.client.TokenCreateResponse
+	878,  // 1332: modal.client.ModalClient.WebhookTokenDelete:output_type -> google.protobuf.Empty
+	878,  // 1333: modal.client.ModalClient.WebhookTokenEnvironmentAdd:output_type -> google.protobuf.Empty
+	729,  // 1334: modal.client.ModalClient.WebhookTokenEnvironmentList:output_type -> modal.client.WebhookTokenEnvironmentListResponse
+	878,  // 1335: modal.client.ModalClient.WebhookTokenEnvironmentRemove:output_type -> google.protobuf.Empty
+	732,  // 1336: modal.client.ModalClient.WebhookTokenList:output_type -> modal.client.WebhookTokenListResponse
+	732,  // 1337: modal.client.ModalClient.WebhookTokenListForEnvironment:output_type -> modal.client.WebhookTokenListResponse
+	725,  // 1338: modal.client.ModalClient.WebhookTokenUpdate:output_type -> modal.client.WebhookToken
+	735,  // 1339: modal.client.ModalClient.WorkspaceBillingRates:output_type -> modal.client.WorkspaceBillingRatesResponse
+	736,  // 1340: modal.client.ModalClient.WorkspaceBillingReport:output_type -> modal.client.WorkspaceBillingReportItem
+	739,  // 1341: modal.client.ModalClient.WorkspaceBillingSummary:output_type -> modal.client.WorkspaceBillingSummaryResponse
+	741,  // 1342: modal.client.ModalClient.WorkspaceDashboardUrlGet:output_type -> modal.client.WorkspaceDashboardUrlResponse
+	743,  // 1343: modal.client.ModalClient.WorkspaceMembersList:output_type -> modal.client.WorkspaceMembersListResponse
+	744,  // 1344: modal.client.ModalClient.WorkspaceNameLookup:output_type -> modal.client.WorkspaceNameLookupResponse
+	878,  // 1345: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:output_type -> google.protobuf.Empty
+	748,  // 1346: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:output_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
+	750,  // 1347: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:output_type -> modal.client.WorkspaceSetImageBuilderVersionResponse
+	751,  // 1348: modal.client.ModalClient.WorkspaceSettings:output_type -> modal.client.WorkspaceSettingsResponse
+	1051, // [1051:1349] is the sub-list for method output_type
+	753,  // [753:1051] is the sub-list for method input_type
+	753,  // [753:753] is the sub-list for extension type_name
+	753,  // [753:753] is the sub-list for extension extendee
+	0,    // [0:753] is the sub-list for field type_name
 }
 
 func init() { file_modal_proto_api_proto_init() }

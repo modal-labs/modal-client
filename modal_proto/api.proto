@@ -5461,6 +5461,8 @@ message SxSandboxCreateResponse {
   string sx_id = 1;
   // The Sandbox running the first session.
   string sandbox_id = 2;
+  // The SX Sandbox as SxSandboxGet reports it once this call is done.
+  SxSandboxInfo sandbox = 3;
 }
 
 message SxSandboxGetRequest {
@@ -5514,6 +5516,8 @@ message SxSandboxPauseResponse {
   // The Sandbox of the session being paused, which is stopped unless it has already finished. Unset if the SX Sandbox
   // was already paused.
   optional string sandbox_id = 1;
+  // The SX Sandbox as SxSandboxGet reports it once this call is done.
+  SxSandboxInfo sandbox = 2;
 }
 
 message SxSandboxResumeRequest {
@@ -5523,6 +5527,8 @@ message SxSandboxResumeRequest {
 message SxSandboxResumeResponse {
   // The Sandbox running the new session.
   string sandbox_id = 1;
+  // The SX Sandbox as SxSandboxGet reports it once this call is done.
+  SxSandboxInfo sandbox = 2;
 }
 
 message SxSandboxTerminateRequest {
@@ -5532,6 +5538,9 @@ message SxSandboxTerminateRequest {
 message SxSandboxTerminateResponse {
   // The Sandbox of the last session that started. Unset if no session started.
   optional string last_session_sandbox_id = 1;
+  // The SX Sandbox as SxSandboxGet reports it once this call is done. Unset if the last session could not be
+  // looked up; SxSandboxGet then returns it.
+  SxSandboxInfo sandbox = 2;
 }
 
 message SxSandboxTunnelsListRequest {
