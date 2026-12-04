@@ -14201,9 +14201,8 @@ type ClassParameterSet_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// NOTE: adding additional *fields* here can invalidate function lookups
-	//
-	//	since we use the serialized message as the bound function identifier
-	//	for parameter-bound classes. Modify with *caution*
+	//  since we use the serialized message as the bound function identifier
+	//  for parameter-bound classes. Modify with *caution*
 	Parameters []*ClassParameterValue
 }
 
@@ -14812,9 +14811,8 @@ type ClassParameterValue_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// NOTE: adding additional *fields* here can invalidate function lookups
-	//
-	//	since we use the serialized message as the bound function identifier
-	//	for parameter-bound classes. Modify with *caution*
+	//  since we use the serialized message as the bound function identifier
+	//  for parameter-bound classes. Modify with *caution*
 	Name string
 	Type ParameterType
 	// Fields of oneof xxx_hidden_ValueOneof:
