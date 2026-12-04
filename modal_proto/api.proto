@@ -4412,6 +4412,13 @@ message Sandbox {
   // encrypted tunnels. Only persistent Sandboxes accept it, and only with an
   // encrypted port, network access that isn't blocked, and no custom domain.
   bool resume_on_connect = 48;
+
+  // Lifetime in seconds of the Sandbox's identity token, counted from when the
+  // token is minted, as the Sandbox's container starts. This is the token
+  // exposed as MODAL_IDENTITY_TOKEN when `include_oidc_identity_token` is set,
+  // and the one the Sandbox's cloud bucket mounts authenticate with. Must be
+  // at least the Sandbox's timeout and at most 2 days (the default).
+  optional uint32 oidc_identity_token_ttl_secs = 49;
 }
 
 message SandboxContainerCreateV2Request {
