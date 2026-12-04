@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from google.protobuf import json_format
+
 from modal_proto import api_pb2
 
 from .._cluster import (
@@ -304,3 +306,16 @@ async def image_delete(
         "`modal.experimental.image_delete` is deprecated; use `modal.Image.objects.delete(image_id)` instead.",
     )
     await _Image.objects.delete(image_id, client=client)
+
+
+@synchronizer.create_blocking
+async def _query(name: str, *, client: _Client | None = None, **params: Any) -> dict[str, Any]:
+    """Run an experimental query. Unsupported: queries, parameters and results may change or be removed at any time.
+
+    Numbers in the result are floats.
+    """
+    client = client or await _Client.from_env()
+    request = api_pb2.ExperimentalQueryRequest()
+    request.params.update({"name": name, **params})
+    response = await client._stub.ExperimentalQuery(request)
+    return json_format.MessageToDict(response.result)

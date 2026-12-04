@@ -3,6 +3,9 @@ import pytest
 from datetime import UTC, datetime
 from typing import Any
 
+from google.protobuf import json_format
+from google.protobuf.struct_pb2 import Struct
+
 import modal
 import modal.experimental
 from modal.exception import DeprecationError, InvalidError, NotFoundError
@@ -346,3 +349,15 @@ def test_localized_concurrent_web_function(client, servicer, localized_first):
         assert definition.HasField("localized_config")
         assert definition.max_concurrent_inputs == 10
         assert definition.webhook_config.type == api_pb2.WEBHOOK_TYPE_FUNCTION
+
+
+def test_query(client, servicer):
+    result = Struct()
+    result.update({"sandboxes": {"sb-1": {"samples": 3}}})
+    with servicer.intercept() as ctx:
+        ctx.add_response("ExperimentalQuery", api_pb2.ExperimentalQueryResponse(result=result))
+        response = modal.experimental._query("some_query", app_id="ap-1", sandbox_ids=["sb-1"], client=client)
+
+    params = json_format.MessageToDict(ctx.pop_request("ExperimentalQuery").params)
+    assert params == {"name": "some_query", "app_id": "ap-1", "sandbox_ids": ["sb-1"]}
+    assert response == {"sandboxes": {"sb-1": {"samples": 3.0}}}

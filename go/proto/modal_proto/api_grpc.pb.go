@@ -116,6 +116,7 @@ const (
 	ModalClient_EnvironmentSetDefaultMemberRole_FullMethodName        = "/modal.client.ModalClient/EnvironmentSetDefaultMemberRole"
 	ModalClient_EnvironmentSetManaged_FullMethodName                  = "/modal.client.ModalClient/EnvironmentSetManaged"
 	ModalClient_EnvironmentUpdate_FullMethodName                      = "/modal.client.ModalClient/EnvironmentUpdate"
+	ModalClient_ExperimentalQuery_FullMethodName                      = "/modal.client.ModalClient/ExperimentalQuery"
 	ModalClient_FlashContainerDeregister_FullMethodName               = "/modal.client.ModalClient/FlashContainerDeregister"
 	ModalClient_FlashContainerList_FullMethodName                     = "/modal.client.ModalClient/FlashContainerList"
 	ModalClient_FlashContainerRegister_FullMethodName                 = "/modal.client.ModalClient/FlashContainerRegister"
@@ -432,6 +433,7 @@ type ModalClientClient interface {
 	EnvironmentSetDefaultMemberRole(ctx context.Context, in *EnvironmentSetDefaultMemberRoleRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	EnvironmentSetManaged(ctx context.Context, in *EnvironmentSetManagedRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	EnvironmentUpdate(ctx context.Context, in *EnvironmentUpdateRequest, opts ...grpc.CallOption) (*EnvironmentListItem, error)
+	ExperimentalQuery(ctx context.Context, in *ExperimentalQueryRequest, opts ...grpc.CallOption) (*ExperimentalQueryResponse, error)
 	// Modal Flash (experimental)
 	FlashContainerDeregister(ctx context.Context, in *FlashContainerDeregisterRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	FlashContainerList(ctx context.Context, in *FlashContainerListRequest, opts ...grpc.CallOption) (*FlashContainerListResponse, error)
@@ -1595,6 +1597,16 @@ func (c *modalClientClient) EnvironmentUpdate(ctx context.Context, in *Environme
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EnvironmentListItem)
 	err := c.cc.Invoke(ctx, ModalClient_EnvironmentUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) ExperimentalQuery(ctx context.Context, in *ExperimentalQueryRequest, opts ...grpc.CallOption) (*ExperimentalQueryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExperimentalQueryResponse)
+	err := c.cc.Invoke(ctx, ModalClient_ExperimentalQuery_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3832,6 +3844,7 @@ type ModalClientServer interface {
 	EnvironmentSetDefaultMemberRole(context.Context, *EnvironmentSetDefaultMemberRoleRequest) (*emptypb.Empty, error)
 	EnvironmentSetManaged(context.Context, *EnvironmentSetManagedRequest) (*emptypb.Empty, error)
 	EnvironmentUpdate(context.Context, *EnvironmentUpdateRequest) (*EnvironmentListItem, error)
+	ExperimentalQuery(context.Context, *ExperimentalQueryRequest) (*ExperimentalQueryResponse, error)
 	// Modal Flash (experimental)
 	FlashContainerDeregister(context.Context, *FlashContainerDeregisterRequest) (*emptypb.Empty, error)
 	FlashContainerList(context.Context, *FlashContainerListRequest) (*FlashContainerListResponse, error)
@@ -4343,6 +4356,9 @@ func (UnimplementedModalClientServer) EnvironmentSetManaged(context.Context, *En
 }
 func (UnimplementedModalClientServer) EnvironmentUpdate(context.Context, *EnvironmentUpdateRequest) (*EnvironmentListItem, error) {
 	return nil, status.Error(codes.Unimplemented, "method EnvironmentUpdate not implemented")
+}
+func (UnimplementedModalClientServer) ExperimentalQuery(context.Context, *ExperimentalQueryRequest) (*ExperimentalQueryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExperimentalQuery not implemented")
 }
 func (UnimplementedModalClientServer) FlashContainerDeregister(context.Context, *FlashContainerDeregisterRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method FlashContainerDeregister not implemented")
@@ -6575,6 +6591,24 @@ func _ModalClient_EnvironmentUpdate_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).EnvironmentUpdate(ctx, req.(*EnvironmentUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_ExperimentalQuery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExperimentalQueryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).ExperimentalQuery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_ExperimentalQuery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).ExperimentalQuery(ctx, req.(*ExperimentalQueryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10567,6 +10601,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EnvironmentUpdate",
 			Handler:    _ModalClient_EnvironmentUpdate_Handler,
+		},
+		{
+			MethodName: "ExperimentalQuery",
+			Handler:    _ModalClient_ExperimentalQuery_Handler,
 		},
 		{
 			MethodName: "FlashContainerDeregister",

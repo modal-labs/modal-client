@@ -2273,6 +2273,15 @@ message ExperimentalOutboundPolicy {
   }
 }
 
+// Experimental, unsupported queries. Parameters and results may change or be removed at any time.
+message ExperimentalQueryRequest {
+  google.protobuf.Struct params = 1;
+}
+
+message ExperimentalQueryResponse {
+  google.protobuf.Struct result = 1;
+}
+
 // A file entry when listing files in a volume or network file system.
 message FileEntry {
   enum FileType {
@@ -6389,6 +6398,7 @@ service ModalClient {
   rpc EnvironmentSetDefaultMemberRole(EnvironmentSetDefaultMemberRoleRequest) returns (google.protobuf.Empty);
   rpc EnvironmentSetManaged(EnvironmentSetManagedRequest) returns (google.protobuf.Empty);
   rpc EnvironmentUpdate(EnvironmentUpdateRequest) returns (EnvironmentListItem);
+  rpc ExperimentalQuery(ExperimentalQueryRequest) returns (ExperimentalQueryResponse);
 
   // Modal Flash (experimental)
   rpc FlashContainerDeregister(FlashContainerDeregisterRequest) returns (google.protobuf.Empty);
