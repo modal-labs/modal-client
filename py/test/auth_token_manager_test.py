@@ -6,7 +6,7 @@ import time
 import jwt
 
 from modal._utils.async_utils import synchronize_api
-from modal._utils.auth_token_manager import _AuthTokenManager
+from modal._utils.auth_token_manager import _AuthTokenManager, auth_token_fetcher
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
 from modal.exception import AuthError, ExecutionError, PermissionDeniedError
 from modal_proto import api_pb2
@@ -17,7 +17,7 @@ SECRET_KEY = "your-super-flexible-and-long-shared-secret-key"
 @pytest.fixture
 def auth_token_manager(client):
     """Create an AuthTokenManager instance for testing."""
-    return _AuthTokenManager(client._stub)
+    return _AuthTokenManager(auth_token_fetcher(client._stub))
 
 
 @pytest.fixture
@@ -80,7 +80,7 @@ async def test_reset(client, valid_jwt_token, another_valid_jwt_token, state):
             await asyncio.Event().wait()
         return valid_jwt_token if calls == 1 else another_valid_jwt_token
 
-    manager = _AuthTokenManager(client._stub, fetch=fetch)
+    manager = _AuthTokenManager(fetch)
     caller = None
     if state in {"cached", "refreshing"}:
         assert await manager.get_token() == valid_jwt_token
@@ -188,7 +188,7 @@ def set_due_for_refresh(auth_token_manager, token: str):
 
 @pytest.mark.asyncio
 async def test_get_token_refresh_failure_falls_back_to_valid_token(
-    auth_token_manager, token_due_for_refresh, monkeypatch
+    auth_token_manager, token_due_for_refresh, monkeypatch, client
 ):
     """A failed refresh falls back to the cached token while it is still valid."""
     set_due_for_refresh(auth_token_manager, token_due_for_refresh)
@@ -196,7 +196,7 @@ async def test_get_token_refresh_failure_falls_back_to_valid_token(
     async def fail_auth_token_get(*args, **kwargs):
         raise RuntimeError("auth server unavailable")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -208,7 +208,7 @@ async def test_get_token_refresh_failure_falls_back_to_valid_token(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["exception", "empty_response", "undecodable_response"])
 async def test_get_token_expired_refresh_failure_falls_back(
-    auth_token_manager, expired_jwt_token, monkeypatch, failure
+    auth_token_manager, expired_jwt_token, monkeypatch, failure, client
 ):
     """A failed refresh preserves the expired cached token so the server can decide whether to accept it."""
     auth_token_manager._token = expired_jwt_token
@@ -223,7 +223,7 @@ async def test_get_token_expired_refresh_failure_falls_back(
             return api_pb2.AuthTokenGetResponse(token="not-a-jwt")
         raise RuntimeError("auth server unavailable")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -235,13 +235,13 @@ async def test_get_token_expired_refresh_failure_falls_back(
 
 
 @pytest.mark.asyncio
-async def test_get_token_without_cached_token_refresh_failure_raises(auth_token_manager, monkeypatch):
+async def test_get_token_without_cached_token_refresh_failure_raises(auth_token_manager, monkeypatch, client):
     """Test that a failed initial fetch still raises without a cached token."""
 
     async def fail_auth_token_get(*args, **kwargs):
         raise RuntimeError("auth server unavailable")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -253,7 +253,7 @@ async def test_get_token_without_cached_token_refresh_failure_raises(auth_token_
 
 @pytest.mark.asyncio
 async def test_get_token_fetch_only_retries_without_valid_cached_token(
-    auth_token_manager, valid_jwt_token, expired_jwt_token, monkeypatch
+    auth_token_manager, valid_jwt_token, expired_jwt_token, monkeypatch, client
 ):
     """Fetches retry when the cached token is missing or expired; a valid token permits a single attempt."""
     captured: dict = {}
@@ -262,7 +262,7 @@ async def test_get_token_fetch_only_retries_without_valid_cached_token(
         captured.update(kwargs)
         return api_pb2.AuthTokenGetResponse(token=valid_jwt_token)
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", recording_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", recording_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -284,7 +284,7 @@ async def test_get_token_fetch_only_retries_without_valid_cached_token(
 
 
 @pytest.mark.asyncio
-async def test_get_token_refresh_failure_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch):
+async def test_get_token_refresh_failure_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch, client):
     """After a failed refresh, the cached token is reused without re-hitting the server during the backoff window."""
     set_due_for_refresh(auth_token_manager, token_due_for_refresh)
 
@@ -295,7 +295,7 @@ async def test_get_token_refresh_failure_backs_off(auth_token_manager, token_due
         calls += 1
         raise RuntimeError("auth server unavailable")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -330,7 +330,7 @@ async def test_get_token_expired_ignores_backoff(auth_token_manager, expired_jwt
 
 
 @pytest.mark.asyncio
-async def test_get_token_empty_response_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch):
+async def test_get_token_empty_response_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch, client):
     """An empty refresh response falls back to the cached token and enters backoff."""
     set_due_for_refresh(auth_token_manager, token_due_for_refresh)
     calls = 0
@@ -340,7 +340,7 @@ async def test_get_token_empty_response_backs_off(auth_token_manager, token_due_
         calls += 1
         return api_pb2.AuthTokenGetResponse()
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", empty_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", empty_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -354,7 +354,7 @@ async def test_get_token_empty_response_backs_off(auth_token_manager, token_due_
 
 
 @pytest.mark.asyncio
-async def test_get_token_undecodable_response_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch):
+async def test_get_token_undecodable_response_backs_off(auth_token_manager, token_due_for_refresh, monkeypatch, client):
     """An undecodable refresh response falls back to the cached token and enters backoff."""
     set_due_for_refresh(auth_token_manager, token_due_for_refresh)
     calls = 0
@@ -364,7 +364,7 @@ async def test_get_token_undecodable_response_backs_off(auth_token_manager, toke
         calls += 1
         return api_pb2.AuthTokenGetResponse(token="not-a-jwt")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", undecodable_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", undecodable_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -402,7 +402,9 @@ async def test_get_token_refresh_retried_after_backoff(
 
 @pytest.mark.parametrize("error_type", [AuthError, PermissionDeniedError])
 @pytest.mark.asyncio
-async def test_get_token_auth_denied_does_not_fall_back(auth_token_manager, expired_jwt_token, error_type, monkeypatch):
+async def test_get_token_auth_denied_does_not_fall_back(
+    auth_token_manager, expired_jwt_token, error_type, monkeypatch, client
+):
     """Auth-denial errors are surfaced instead of falling back to an expired cached token."""
     auth_token_manager._token = expired_jwt_token
     auth_token_manager._expiry = exp_time(expired_jwt_token)
@@ -413,7 +415,7 @@ async def test_get_token_auth_denied_does_not_fall_back(auth_token_manager, expi
     async def fail_auth_token_get(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -429,7 +431,7 @@ async def test_get_token_auth_denied_does_not_fall_back(auth_token_manager, expi
 
 @pytest.mark.asyncio
 async def test_get_token_failure_backoff_grows_exponentially(
-    auth_token_manager, expired_jwt_token, valid_jwt_token, monkeypatch
+    auth_token_manager, expired_jwt_token, valid_jwt_token, monkeypatch, client
 ):
     """Consecutive refresh failures increase the cooldown, which resets after success."""
     now = 1_000.0
@@ -443,7 +445,7 @@ async def test_get_token_failure_backoff_grows_exponentially(
             raise RuntimeError("auth server unavailable")
         return api_pb2.AuthTokenGetResponse(token=valid_jwt_token)
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", auth_token_get)
 
     expected_cooldowns = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
     for expected_cooldown in expected_cooldowns:
@@ -559,7 +561,7 @@ async def test_concurrent_refresh(auth_token_manager, token_due_for_refresh, val
 
 
 @pytest.mark.asyncio
-async def test_concurrent_fetch_failure_makes_one_request(auth_token_manager, monkeypatch):
+async def test_concurrent_fetch_failure_makes_one_request(auth_token_manager, monkeypatch, client):
     """Concurrent callers with no cached token share one failing request instead of one request each."""
     num_callers = 5
     calls = 0
@@ -574,7 +576,7 @@ async def test_concurrent_fetch_failure_makes_one_request(auth_token_manager, mo
             await asyncio.sleep(0.01)
         raise RuntimeError("auth server unavailable")
 
-    monkeypatch.setattr(auth_token_manager._stub, "AuthTokenGet", fail_auth_token_get)
+    monkeypatch.setattr(client._stub, "AuthTokenGet", fail_auth_token_get)
 
     @synchronize_api
     async def wrapped_get_token():
@@ -717,7 +719,7 @@ async def test_close_cancels_refresh(client):
         finally:
             cancelled.set()
 
-    manager = _AuthTokenManager(client._stub, fetch=fetch)
+    manager = _AuthTokenManager(fetch)
     request = asyncio.create_task(manager.get_token())
     await started.wait()
     await manager.close()
@@ -736,7 +738,7 @@ async def test_custom_fetch(client, valid_jwt_token):
         calls.append(retry)
         return valid_jwt_token
 
-    manager = _AuthTokenManager(client._stub, fetch=fetch)
+    manager = _AuthTokenManager(fetch)
 
     @synchronize_api
     async def wrapped_get_token():

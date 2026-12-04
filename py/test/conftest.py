@@ -1178,6 +1178,9 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.auth_tokens_generated = 0
         self.auth_token_per_request = False
         self.snapshot_auth_events: list[tuple[str, str | bytes | None]] = []
+        # OIDCTokenExchange records its requests and issues a distinct access token for each.
+        self.oidc_exchange_requests: list[api_pb2.OIDCTokenExchangeRequest] = []
+        self.oidc_exchange_error: GRPCError | None = None
         self.flash_endpoint_auth_token = "flash-endpoint-auth-token"
         self.cli_get_flash_endpoint_auth_token_requests: list[api_pb2.CurlAuthTokenRequest] = []
         self.function_id_to_app_id: dict[str, str] = {}
@@ -1263,6 +1266,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
 
         if event.metadata["x-modal-client-type"] == str(api_pb2.CLIENT_TYPE_CLIENT):
             if event.method_name in [
+                "/modal.client.ModalClient/OIDCTokenExchange",
                 "/modal.client.ModalClient/TokenFlowCreate",
                 "/modal.client.ModalClient/TokenFlowWait",
                 "/modal.client.ModalClient/CliCommandSuggest",
@@ -4425,6 +4429,20 @@ class MockClientServicer(api_grpc.ModalClientBase):
         if self.task_result is None:
             self.task_result = request.result
         await stream.send_message(Empty())
+
+    ### OIDC workload identity
+
+    async def OIDCTokenExchange(self, stream):
+        request: api_pb2.OIDCTokenExchangeRequest = await stream.recv_message()
+        self.oidc_exchange_requests.append(request)
+        if self.oidc_exchange_error is not None:
+            raise self.oidc_exchange_error
+        token = jwt.encode(
+            {"exp": int(time.time()) + 3600, "n": len(self.oidc_exchange_requests)},
+            "your-super-flexible-and-long-shared-secret-key",
+            algorithm="HS256",
+        )
+        await stream.send_message(api_pb2.OIDCTokenExchangeResponse(access_token=token, expires_in_seconds=3600))
 
     ### Token flow
 

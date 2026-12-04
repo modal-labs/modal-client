@@ -22,8 +22,8 @@ from . import config as config_module
 from ._traceback import print_server_warnings
 from ._utils import async_utils
 from ._utils.async_utils import TaskContext, synchronize_api
-from ._utils.auth_token_manager import _AuthTokenManager
-from ._utils.grpc_utils import ConnectionManager
+from ._utils.auth_token_manager import _AuthTokenManager, auth_token_fetcher
+from ._utils.grpc_utils import ConnectionManager, MetadataProvider
 from .config import _agent_environment, _check_config, _check_single_credential_type, _is_remote, config, logger
 from .exception import AuthError, ClientClosed, InternalAPIWarning, InvalidError
 
@@ -36,6 +36,14 @@ class _OAuthCredentials:
     refresh_token: str = field(repr=False)
     client_id: str
     jwt_key: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _OIDCCredentials:
+    """An OIDC identity token file, and the trust that exchanges its token for a Modal access token."""
+
+    token_file: str
+    trust_id: str
 
 
 def _get_metadata(
@@ -129,6 +137,7 @@ class _Client:
         *,
         oauth_credentials: _OAuthCredentials | None = None,
         access_token: str | None = None,
+        oidc_credentials: _OIDCCredentials | None = None,
     ):
         """mdmd:hidden
         The Modal client object is not intended to be instantiated directly by users.
@@ -138,6 +147,7 @@ class _Client:
         self._credentials = credentials
         self._oauth_credentials = oauth_credentials
         self._access_token = access_token
+        self._oidc_credentials = oidc_credentials
         self.version = version
         # Closed: terminal state after `close()`; resources are released and any use raises ClientClosed.
         self._closed = False
@@ -146,6 +156,7 @@ class _Client:
         self._control_plane_stub = None
         self._stubs: dict[str, modal_api_grpc.ModalClientModal] = {}
         self._auth_token_manager = None
+        self._oidc_token_manager: _AuthTokenManager | None = None
         self._connection_manager: ConnectionManager | None = None
         self._cancellation_context: TaskContext | None = None
         self._cancellation_context_event_loop: asyncio.AbstractEventLoop | None = None
@@ -225,8 +236,16 @@ class _Client:
         self._cancellation_context = TaskContext(grace=0.5)  # allow running rpcs to finish in 0.5s when closing client
         self._cancellation_context_event_loop = asyncio.get_running_loop()
         await self._cancellation_context.__aenter__()
-        metadata_provider = None
-        if self._oauth_credentials:
+        metadata_provider: MetadataProvider | None = None
+        if self._oidc_credentials:
+            from ._utils.oidc_token_fetcher import OIDCMetadataProvider, oidc_token_fetcher
+
+            token_manager = _AuthTokenManager(
+                oidc_token_fetcher(self._oidc_credentials.token_file, self._oidc_credentials.trust_id, self.server_url)
+            )
+            self._oidc_token_manager = token_manager
+            metadata_provider = OIDCMetadataProvider(token_manager)
+        elif self._oauth_credentials:
             from ._utils.oauth import OAuthAssertionProvider
 
             metadata_provider = OAuthAssertionProvider(
@@ -239,7 +258,7 @@ class _Client:
             metadata_provider=metadata_provider,
         )
         self._control_plane_stub = await self._get_stub(self.server_url)
-        self._auth_token_manager = _AuthTokenManager(self._stub)
+        self._auth_token_manager = _AuthTokenManager(auth_token_fetcher(self._stub))
         self._owner_pid = os.getpid()
         self._opened = True
         if self._shutdown_unregister is None:
@@ -250,6 +269,8 @@ class _Client:
             raise ClientClosed(id(self))
         if self._auth_token_manager:
             await self._auth_token_manager.reset()
+        if self._oidc_token_manager:
+            await self._oidc_token_manager.reset()
         await self._release_connections()
         self._snapshotted = True
 
@@ -279,10 +300,13 @@ class _Client:
             self._shutdown_unregister = None
         if self._auth_token_manager:
             await self._auth_token_manager.close()
+        if self._oidc_token_manager:
+            await self._oidc_token_manager.close()
         await self._release_connections()
         self._stubs.clear()
         self._control_plane_stub = None
         self._auth_token_manager = None
+        self._oidc_token_manager = None
 
     async def hello(self):
         """Connect to server and retrieve version information; raise appropriate error for various failures.
@@ -350,6 +374,9 @@ class _Client:
             oauth_client_id = c.get("oauth_client_id")
             oauth_jwt_key = c.get("oauth_jwt_key")
             access_token = c.get("access_token")
+            oidc_token_file = c.get("oidc_token_file")
+            oidc_trust_id = c.get("oidc_trust_id")
+            oidc_credentials = None
             if _is_remote():
                 ignored_credential_settings = [
                     name
@@ -357,6 +384,8 @@ class _Client:
                         ("MODAL_TOKEN_ID", token_id),
                         ("MODAL_TOKEN_SECRET", token_secret),
                         ("MODAL_ACCESS_TOKEN", access_token),
+                        ("MODAL_OIDC_TOKEN_FILE", oidc_token_file),
+                        ("MODAL_OIDC_TRUST_ID", oidc_trust_id),
                         ("MODAL_OAUTH_REFRESH_TOKEN", oauth_refresh_token),
                         ("MODAL_OAUTH_CLIENT_ID", oauth_client_id),
                         ("MODAL_OAUTH_JWT_KEY", oauth_jwt_key),
@@ -372,19 +401,30 @@ class _Client:
                 credentials = None
                 oauth_credentials = None
                 access_token = None
+                oidc_token_file = None
+                oidc_trust_id = None
             else:
                 has_token_config = bool(token_id or token_secret)
                 has_oauth_config = bool(oauth_refresh_token or oauth_client_id or oauth_jwt_key)
                 has_access_token = bool(access_token)
+                has_oidc_config = bool(oidc_token_file or oidc_trust_id)
                 _check_single_credential_type(
                     has_access_token=has_access_token,
                     has_token_config=has_token_config,
                     has_oauth_config=has_oauth_config,
+                    has_oidc_config=has_oidc_config,
                 )
                 if has_access_token:
                     client_type = api_pb2.CLIENT_TYPE_CLIENT
                     credentials = None
                     oauth_credentials = None
+                elif has_oidc_config:
+                    if not oidc_token_file or not oidc_trust_id:
+                        raise InvalidError("OIDC token file and trust ID must both be configured.")
+                    client_type = api_pb2.CLIENT_TYPE_CLIENT
+                    credentials = None
+                    oauth_credentials = None
+                    oidc_credentials = _OIDCCredentials(oidc_token_file, oidc_trust_id)
                 elif has_oauth_config:
                     if not oauth_refresh_token or not oauth_client_id or not oauth_jwt_key:
                         raise InvalidError("OAuth refresh token, client ID, and JWT key must be configured.")
@@ -421,6 +461,7 @@ class _Client:
                 credentials,
                 oauth_credentials=oauth_credentials,
                 access_token=access_token,
+                oidc_credentials=oidc_credentials,
             )
             await client._open()
             cls._client_from_env = client

@@ -34,6 +34,8 @@ async def info():
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
         "MODAL_ACCESS_TOKEN",
+        "MODAL_OIDC_TOKEN_FILE",
+        "MODAL_OIDC_TRUST_ID",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
         "MODAL_OAUTH_JWT_KEY",

@@ -4,13 +4,17 @@ r"""Modal client configuration.
 Configuration values are read from the active profile in `.modal.toml`. Each
 setting can be overridden by an environment variable named `MODAL_<SETTING>`.
 
-Client processes can authenticate in three ways:
+Client processes can authenticate in four ways:
 
 1. Modal API tokens use `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`. The
    `modal token set` command stores these values in `.modal.toml`.
 2. An access token uses `MODAL_ACCESS_TOKEN`. The client sends it
    as-is and does not renew it.
-3. Third-party OAuth integrations typically inject `MODAL_OAUTH_REFRESH_TOKEN`,
+3. A workload with an OIDC identity token uses `MODAL_OIDC_TOKEN_FILE`, the
+   path of a file holding the token, and `MODAL_OIDC_TRUST_ID`, the OIDC trust
+   that accepts it. The client exchanges the token for a short-lived access token
+   and renews it before it expires.
+4. Third-party OAuth integrations typically inject `MODAL_OAUTH_REFRESH_TOKEN`,
    `MODAL_OAUTH_CLIENT_ID`, and `MODAL_OAUTH_JWT_KEY` (an unencrypted RSA private
    key in PEM) into the process.
 
@@ -233,12 +237,19 @@ def _read_user_config():
 _user_config = _read_user_config()
 
 
-def _check_single_credential_type(*, has_access_token: bool, has_token_config: bool, has_oauth_config: bool) -> None:
+def _check_single_credential_type(
+    *,
+    has_access_token: bool,
+    has_token_config: bool,
+    has_oauth_config: bool,
+    has_oidc_config: bool,
+) -> None:
     configured = [
         name
         for name, present in (
             ("Modal token", has_token_config),
             ("access token", has_access_token),
+            ("OIDC", has_oidc_config),
             ("OAuth", has_oauth_config),
         )
         if present
@@ -256,18 +267,31 @@ async def _lookup_workspace(
     oauth_client_id: str | None = None,
     oauth_jwt_key: str | None = None,
     access_token: str | None = None,
+    oidc_token_file: str | None = None,
+    oidc_trust_id: str | None = None,
 ) -> api_pb2.WorkspaceNameLookupResponse:
-    from .client import _Client, _OAuthCredentials
+    from .client import _Client, _OAuthCredentials, _OIDCCredentials
 
     has_token_config = bool(token_id or token_secret)
     has_oauth_config = bool(oauth_refresh_token or oauth_client_id or oauth_jwt_key)
     has_access_token = bool(access_token)
+    has_oidc_config = bool(oidc_token_file or oidc_trust_id)
     _check_single_credential_type(
-        has_access_token=has_access_token, has_token_config=has_token_config, has_oauth_config=has_oauth_config
+        has_access_token=has_access_token,
+        has_token_config=has_token_config,
+        has_oauth_config=has_oauth_config,
+        has_oidc_config=has_oidc_config,
     )
+    oidc_credentials = None
     if has_access_token:
         credentials = None
         oauth_credentials = None
+    elif has_oidc_config:
+        if not oidc_token_file or not oidc_trust_id:
+            raise InvalidError("OIDC token file and trust ID must both be configured.")
+        credentials = None
+        oauth_credentials = None
+        oidc_credentials = _OIDCCredentials(oidc_token_file, oidc_trust_id)
     elif has_oauth_config:
         missing_oauth_credentials = [
             name
@@ -298,6 +322,7 @@ async def _lookup_workspace(
         credentials,
         oauth_credentials=oauth_credentials,
         access_token=access_token,
+        oidc_credentials=oidc_credentials,
     ) as client:
         return await client._stub.WorkspaceNameLookup(Empty(), retry=None, timeout=3)
 
@@ -436,6 +461,8 @@ _SETTINGS = {
     "token_id": _Setting(),
     "token_secret": _Setting(),
     "access_token": _Setting(),
+    "oidc_token_file": _Setting(),
+    "oidc_trust_id": _Setting(),
     "oauth_refresh_token": _Setting(),
     "oauth_client_id": _Setting(),
     "oauth_jwt_key": _Setting(),

@@ -1,4 +1,5 @@
 # Copyright Modal Labs 2026
+import asyncio
 import base64
 import hashlib
 import json
@@ -48,7 +49,11 @@ class OAuthAssertionProvider:
         self._kid = base64.urlsafe_b64encode(hashlib.sha256(canonical_jwk).digest()).rstrip(b"=").decode()
         self._jwt = jwt
 
-    def __call__(self) -> Mapping[str, str]:
+    async def __call__(self) -> Mapping[str, str]:
+        # Signing is blocking work, so it runs off the event loop.
+        return await asyncio.to_thread(self._sign)
+
+    def _sign(self) -> Mapping[str, str]:
         issued_at = int(time.time())
         assertion = self._jwt.encode(
             {

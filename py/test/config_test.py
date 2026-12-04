@@ -80,6 +80,12 @@ def test_config_oauth_jwt_key_env_override():
     assert config["oauth_jwt_key"] == "private-key"
 
 
+def test_config_oidc_env_override():
+    config = _get_config(env={"MODAL_OIDC_TOKEN_FILE": "/var/run/oidc/token", "MODAL_OIDC_TRUST_ID": "ot-123"})
+    assert config["oidc_token_file"] == "/var/run/oidc/token"
+    assert config["oidc_trust_id"] == "ot-123"
+
+
 def test_config_access_token_env_override():
     config = _get_config(env={"MODAL_ACCESS_TOKEN": "federated-token"})
     assert config["access_token"] == "federated-token"
@@ -211,6 +217,19 @@ async def test_workspace_lookup_oauth(servicer, credentials):
     assert "x-modal-token-secret" not in servicer.last_metadata
     assert servicer.last_metadata["x-modal-oauth-client-id"] == "oc-client-id"
     assert servicer.last_metadata["x-modal-oauth-client-assertion"]
+
+
+@pytest.mark.asyncio
+async def test_workspace_lookup_oidc(servicer, tmp_path):
+    token_file = tmp_path / "oidc-token"
+    token_file.write_text("identity-token\n")
+    resp = await synchronize_api(_lookup_workspace).aio(
+        servicer.client_addr, oidc_token_file=str(token_file), oidc_trust_id="ot-123"
+    )
+    assert resp.username == "test-username"
+    assert [r.identity_token for r in servicer.oidc_exchange_requests] == ["identity-token"]
+    assert servicer.last_metadata["x-modal-access-token"]
+    assert "x-modal-token-id" not in servicer.last_metadata
 
 
 @pytest.mark.asyncio

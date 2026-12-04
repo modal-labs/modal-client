@@ -19,12 +19,18 @@ AUTH_DENIED_EXCEPTIONS = (AuthError, PermissionDeniedError)
 TokenFetcher = Callable[[Retry], Awaitable[str]]
 
 
-class _AuthTokenManager:
-    """Handles fetching and refreshing of a short-lived JWT.
+def auth_token_fetcher(stub: "modal_api_grpc.ModalClientModal") -> TokenFetcher:
+    """A fetcher for the input plane auth token (`AuthTokenGet`)."""
 
-    Defaults to the input plane auth token (`AuthTokenGet`); pass `fetch` to manage a different token with the
-    same caching and refresh behavior.
-    """
+    async def fetch(retry: Retry) -> str:
+        resp: api_pb2.AuthTokenGetResponse = await stub.AuthTokenGet(api_pb2.AuthTokenGetRequest(), retry=retry)
+        return resp.token
+
+    return fetch
+
+
+class _AuthTokenManager:
+    """Handles fetching and refreshing of a short-lived JWT obtained from `fetch`."""
 
     # Fraction of the token's lifetime to use before refreshing.
     REFRESH_FRACTION = 0.5
@@ -44,9 +50,8 @@ class _AuthTokenManager:
     # If the token doesn't have an expiry field, default to current time plus this value (not expected).
     DEFAULT_EXPIRY_OFFSET = 20 * 60
 
-    def __init__(self, stub: "modal_api_grpc.ModalClientModal", fetch: TokenFetcher | None = None):
-        self._stub = stub
-        self._fetch = fetch or self._fetch_auth_token
+    def __init__(self, fetch: TokenFetcher):
+        self._fetch = fetch
         self._token = ""
         self._expiry = 0.0
         self._refresh_at = 0.0
@@ -131,10 +136,6 @@ class _AuthTokenManager:
         if not task.cancelled():
             # Retrieve the exception, if any, so a failure isn't logged as unhandled when no caller is waiting.
             task.exception()
-
-    async def _fetch_auth_token(self, retry: Retry) -> str:
-        resp: api_pb2.AuthTokenGetResponse = await self._stub.AuthTokenGet(api_pb2.AuthTokenGetRequest(), retry=retry)
-        return resp.token
 
     async def _fetch_token(self):
         """Fetch a new token and cache it, or arm the failure backoff."""

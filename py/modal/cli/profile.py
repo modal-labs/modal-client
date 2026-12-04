@@ -41,6 +41,8 @@ async def list_(json: bool = False):
             oauth_client_id=config.get("oauth_client_id", profile=profile, use_env=False),
             oauth_jwt_key=config.get("oauth_jwt_key", profile=profile, use_env=False),
             access_token=config.get("access_token", profile=profile, use_env=False),
+            oidc_token_file=config.get("oidc_token_file", profile=profile, use_env=False),
+            oidc_trust_id=config.get("oidc_trust_id", profile=profile, use_env=False),
         )
         for profile in profiles
     ]
@@ -51,6 +53,8 @@ async def list_(json: bool = False):
         "MODAL_TOKEN_ID",
         "MODAL_TOKEN_SECRET",
         "MODAL_ACCESS_TOKEN",
+        "MODAL_OIDC_TOKEN_FILE",
+        "MODAL_OIDC_TRUST_ID",
         "MODAL_OAUTH_REFRESH_TOKEN",
         "MODAL_OAUTH_CLIENT_ID",
         "MODAL_OAUTH_JWT_KEY",
@@ -65,6 +69,8 @@ async def list_(json: bool = False):
                 oauth_client_id=config.get("oauth_client_id", profile=config_module._profile),
                 oauth_jwt_key=config.get("oauth_jwt_key", profile=config_module._profile),
                 access_token=config.get("access_token", profile=config_module._profile),
+                oidc_token_file=config.get("oidc_token_file", profile=config_module._profile),
+                oidc_trust_id=config.get("oidc_trust_id", profile=config_module._profile),
             )
             env_based_workspace = env_based_resp.username
         except AuthError:

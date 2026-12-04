@@ -9,7 +9,7 @@ import time
 import typing
 import urllib.parse
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, Optional, TypeVar, Union
@@ -42,7 +42,7 @@ from .logger import logger
 
 RequestType = TypeVar("RequestType", bound=Message)
 ResponseType = TypeVar("ResponseType", bound=Message)
-MetadataProvider = Callable[[], Mapping[str, str]]
+MetadataProvider = Callable[[], Awaitable[Mapping[str, str]]]
 
 if typing.TYPE_CHECKING:
     import modal._grpc_client
@@ -429,7 +429,7 @@ def create_channel(
         for k, v in metadata.items():
             event.metadata[k] = v
         if metadata_provider is not None:
-            provided_metadata = await asyncio.to_thread(metadata_provider)
+            provided_metadata = await metadata_provider()
             for k, v in provided_metadata.items():
                 event.metadata[k] = v
 
