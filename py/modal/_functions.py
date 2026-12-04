@@ -1357,7 +1357,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             min_containers: Minimum number of containers to keep running.
             max_containers: Maximum concurrent containers.
             buffer_containers: Extra containers to keep warm beyond current demand.
-            scaledown_window: Maximum duration (in seconds) idle containers wait before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
 
         Returns:
             A `FunctionAutoscalerSettings` dataclass which contains the current autoscaler settings
@@ -1373,7 +1373,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             # Limit this Function to avoid spinning up more than 5 containers
             f.update_autoscaler(max_containers=5)
 
-            # Extend the scaledown window to increase the amount of time that idle containers stay alive
+            # Consider a longer period of recent demand before scaling down containers
             f.update_autoscaler(scaledown_window=300)
             ```
 
@@ -2669,7 +2669,7 @@ class _FunctionAutoscalerManager:
             buffer_containers: Extra containers to keep warm beyond current demand. Must be a
                 nonnegative integer, or `None`. Passing `None` is equivalent to setting the buffer to
                 0.
-            scaledown_window: Maximum duration (in seconds) idle containers wait before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
                 Must be a positive integer between 2 and 3600, inclusive.
 
         Returns:

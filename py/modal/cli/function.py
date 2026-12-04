@@ -1460,7 +1460,7 @@ async def autoscaler_info(function_identifier: str, json: bool = False, env: str
     "--scaledown-window",
     "scaledown_window",
     default=None,
-    help="Maximum duration (in seconds) idle containers wait before scaling down.",
+    help="Seconds of recent demand considered when deciding whether to scale down containers.",
 )
 @env_option
 @synchronizer.create_blocking

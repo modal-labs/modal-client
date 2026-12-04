@@ -347,7 +347,7 @@ async def list_(*, json: bool = False, env: Optional[str] = None):
     "--scaledown-window",
     type=click.IntRange(min=2, max=3600),
     default=None,
-    help="Seconds an idle container waits before scaling down.",
+    help="Seconds of recent demand considered when deciding whether to scale down containers.",
 )
 @synchronizer.create_blocking
 async def create(

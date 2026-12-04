@@ -431,7 +431,10 @@ async def _resolve_volumes(
     "--scaleup-window", default=None, type=int, help="Seconds of sustained demand before scaling up containers."
 )
 @click.option(
-    "--scaledown-window", default=None, type=int, help="Maximum seconds idle containers wait before scaling down."
+    "--scaledown-window",
+    default=None,
+    type=int,
+    help="Seconds of recent demand considered when deciding whether to scale down containers.",
 )
 @click.option(
     "--startup-timeout",
@@ -1822,7 +1825,7 @@ async def autoscaler_info(server_identifier: str, json: bool = False, env: str |
     "--scaledown-window",
     "scaledown_window",
     default=None,
-    help="Maximum duration (in seconds) idle containers wait before scaling down.",
+    help="Seconds of recent demand considered when deciding whether to scale down containers.",
 )
 @click.option(
     "--scaleup-window",

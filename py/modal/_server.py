@@ -233,7 +233,7 @@ class _Server:
             max_containers: Limit on the number of containers that can be concurrently running.
             buffer_containers: Extra containers to scale up beyond current demand.
             scaleup_window: Seconds of sustained demand required before scaling up new containers.
-            scaledown_window: Maximum duration (in seconds) idle containers wait before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
 
         Returns:
             A `ServerAutoscalerSettings` dataclass which contains the current autoscaler settings of
@@ -728,7 +728,7 @@ class _ServerAutoscalerManager:
             buffer_containers: Extra containers to keep warm beyond current demand. Must be a
                 nonnegative integer, or `None`. Passing `None` is equivalent to setting the buffer to
                 0.
-            scaledown_window: Maximum duration (in seconds) idle containers wait before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
                 Must be a positive integer between 2 and 3600, inclusive.
             scaleup_window: Seconds of sustained demand required before scaling up new containers.
                 Must be a positive integer.

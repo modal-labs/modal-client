@@ -353,7 +353,8 @@ class _Obj:
         Args:
             min_containers: Minimum containers to keep warm; omit to leave unchanged.
             max_containers: Maximum concurrent containers; omit to leave unchanged.
-            scaledown_window: Idle seconds before scaling down a container; omit to leave unchanged.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers;
+                omit to leave unchanged.
             buffer_containers: Extra idle containers under load; omit to leave unchanged.
 
         Returns:
@@ -808,7 +809,7 @@ More information on class parameterization can be found here: https://modal.com/
             retries: Retry policy or count for invocations.
             max_containers: Cap on concurrently running containers for this Cls configuration.
             buffer_containers: Extra idle containers kept warm while the Function is active.
-            scaledown_window: Seconds a container may stay idle before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
             timeout: Function timeout in seconds.
             region: One region or a list of regions to schedule on.
             cloud: Cloud provider (for example ``aws``, ``gcp``, ``oci``, or ``auto``).

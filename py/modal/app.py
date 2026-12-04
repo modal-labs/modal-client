@@ -956,7 +956,7 @@ class _App:
             min_containers: Minimum number of containers to keep warm, even when Function is idle.
             max_containers: Limit on the number of containers that can be concurrently running.
             buffer_containers: Number of additional idle containers to maintain under active load.
-            scaledown_window: Max time (in seconds) a container can remain idle while scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
             proxy: Reference to a Modal Proxy to use in front of this function.
             retries: Number of times to retry each input in case of failure.
             timeout: Maximum execution time for inputs and startup time in seconds.
@@ -1223,7 +1223,7 @@ class _App:
             min_containers: Minimum number of containers to keep warm, even when Function is idle.
             max_containers: Limit on the number of containers that can be concurrently running.
             buffer_containers: Number of additional idle containers to maintain under active load.
-            scaledown_window: Max time (in seconds) a container can remain idle while scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
             proxy: Reference to a Modal Proxy to use in front of this function.
             retries: Number of times to retry each input in case of failure.
             timeout: Maximum execution time for inputs and startup time in seconds.
@@ -1444,7 +1444,8 @@ class _App:
         max_containers: int | None = None,  # Maximum number of containers
         buffer_containers: int | None = None,  # Additional idle containers under active load
         scaleup_window: int | None = None,  # Stabilization window (seconds) of sustained demand before scaling up
-        scaledown_window: int | None = None,  # Max idle time before scaling down (seconds)
+        # Seconds of recent demand considered when deciding whether to scale down containers
+        scaledown_window: int | None = None,
         startup_timeout: int = 30,  # Maximum container startup time in seconds
         name: str | None = None,  # Name of the server
         port: int = 8000,  # Port the HTTP server listens on
@@ -1496,7 +1497,7 @@ class _App:
             max_containers: Limit on the number of containers that can be concurrently running.
             buffer_containers: Extra containers to scale up beyond current demand.
             scaleup_window: Seconds of sustained demand required before scaling up new containers.
-            scaledown_window: Maximum duration (in seconds) idle containers wait before scaling down.
+            scaledown_window: Seconds of recent demand considered when deciding whether to scale down containers.
             startup_timeout: Maximum container startup time in seconds.
             name: Sets the Modal name of the function within the app, defaults to class name.
             port: Port the HTTP server listens on.
