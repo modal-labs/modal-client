@@ -302,7 +302,7 @@ export class OutboundRoute {
             headerReplacements: match.headerReplacements.map(
               ({ secret, headers }) =>
                 OutboundPolicy_HeaderReplacement.create({
-                  secretId: secret?.secretId ?? "",
+                  secretId: secret?.secretId,
                   headers: { ...headers },
                 }),
             ),

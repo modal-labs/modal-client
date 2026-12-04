@@ -384,17 +384,18 @@ class _OutboundPolicy:
         """Convert to the wire format. Referenced secrets must be hydrated first."""
         P = api_pb2.OutboundPolicy
 
+        def secret_ref(secret: _Secret | None) -> dict[str, str]:
+            if secret is None:
+                return {}
+            return {"secret_id": secret.object_id}
+
         # A local helper keeps nested proto types out of the module's generated type stub.
         def route_proto(route: _OutboundRoute) -> api_pb2.OutboundPolicy.Route:
             if route._kind == "tls":
                 return P.Route(tls=P.TLSRoute(domains=route._domains))
             if route._kind == "https":
                 header_replacements = [
-                    P.HeaderReplacement(
-                        secret_id=r.secret.object_id if r.secret is not None else "",
-                        headers=r.headers,
-                    )
-                    for r in route._header_replacements
+                    P.HeaderReplacement(headers=r.headers, **secret_ref(r.secret)) for r in route._header_replacements
                 ]
                 return P.Route(https=P.HTTPSRoute(domains=route._domains, header_replacements=header_replacements))
             if route._kind == "ip":

@@ -3943,9 +3943,13 @@ message OutboundPolicy {
   }
 
   message HeaderReplacement {
-    // Secret whose keys the header value templates may reference. Empty for
+    // Secret whose keys the header value templates may reference. Unset for
     // static values.
-    string secret_id = 1;
+    oneof secret {
+      string secret_id = 1;
+      // Names an entry in the request's `outbound_policy_ephemeral_secrets`.
+      string ephemeral_secret_ref = 3;
+    }
     // Header name -> value template. A $-prefixed key name in the secret is
     // replaced with the secret value; `$$` is a literal `$`.
     map<string, string> headers = 2;
@@ -4472,6 +4476,9 @@ message SandboxCreateV2Request {
   map<string, StringMap> cloud_bucket_mount_credentials = 5;
   // Applied in order. Cannot be combined with ephemeral_secrets. If definition.secret_ids is set, it must match the secret_id entries here.
   repeated SecretSource secret_sources = 6;
+  // Values of the outbound policy's ephemeral secrets, keyed by
+  // `ephemeral_secret_ref`. Never stored.
+  map<string, StringMap> outbound_policy_ephemeral_secrets = 7;
 }
 
 message SandboxCreateV2Response {
@@ -4735,6 +4742,9 @@ message SandboxSetOutboundPolicyRequest {
   string sandbox_id = 1;
   // Replaces the Sandbox's route-based outbound policy.
   OutboundPolicy outbound_policy = 2;
+  // Values of the policy's ephemeral secrets, keyed by `ephemeral_secret_ref`.
+  // Never stored.
+  map<string, StringMap> outbound_policy_ephemeral_secrets = 3;
 }
 
 message SandboxSetOutboundPolicyResponse {}

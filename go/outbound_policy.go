@@ -327,14 +327,11 @@ func (p *OutboundPolicy) toProto() *pb.OutboundPolicy {
 		case OutboundRouteHTTPS:
 			replacements := make([]*pb.OutboundPolicy_HeaderReplacement, 0, len(r.HeaderReplacements))
 			for _, h := range r.HeaderReplacements {
-				secretID := ""
+				replacement := pb.OutboundPolicy_HeaderReplacement_builder{Headers: maps.Clone(h.Headers)}.Build()
 				if h.Secret != nil {
-					secretID = h.Secret.SecretID
+					replacement.SetSecretId(h.Secret.SecretID)
 				}
-				replacements = append(replacements, pb.OutboundPolicy_HeaderReplacement_builder{
-					SecretId: secretID,
-					Headers:  maps.Clone(h.Headers),
-				}.Build())
+				replacements = append(replacements, replacement)
 			}
 			b.Https = pb.OutboundPolicy_HTTPSRoute_builder{
 				Domains:            r.Domains,

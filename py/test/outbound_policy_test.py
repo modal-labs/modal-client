@@ -277,7 +277,7 @@ def test_to_proto():
                     domains=["*.mydomain.com", "mydomain.org"],
                     header_replacements=[
                         P.HeaderReplacement(secret_id="st-123", headers={"Authorization": "Bearer $API_TOKEN"}),
-                        P.HeaderReplacement(secret_id="", headers={"X-Static": "plain"}),
+                        P.HeaderReplacement(headers={"X-Static": "plain"}),
                     ],
                 )
             ),

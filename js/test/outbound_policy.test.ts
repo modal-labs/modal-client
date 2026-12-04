@@ -312,7 +312,7 @@ test("_toProto converts every route type", () => {
     domains: ["*.mydomain.com", "mydomain.org"],
     headerReplacements: [
       { secretId: "st-1", headers: { Authorization: "Bearer $API_TOKEN" } },
-      { secretId: "", headers: { "X-Static": "v" } },
+      { headers: { "X-Static": "v" } },
     ],
     redirect: undefined,
     transport: OutboundPolicy_Transport.TRANSPORT_UNSPECIFIED,
