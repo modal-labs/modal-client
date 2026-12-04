@@ -14,11 +14,18 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Lifetime limits of each session of a persistent Sandbox. A session that hits
-// one is paused.
+// Default lifetime limits of each session of a persistent Sandbox. A session
+// that hits one is paused.
 const (
 	persistentSandboxSessionTimeout     = 60 * time.Minute
 	persistentSandboxSessionIdleTimeout = 5 * time.Minute
+)
+
+// The experimental options that set the session timeout and session idle
+// timeout of a persistent Sandbox, in whole seconds.
+const (
+	sessionTimeoutOption     = "persistent_sandbox_session_timeout"
+	sessionIdleTimeoutOption = "persistent_sandbox_session_idle_timeout"
 )
 
 // How long a session lets running commands finish before it stops, by
@@ -39,19 +46,31 @@ const resumeOnConnectOption = "resume_on_connect"
 // persistentDrainTimeout returns the drain timeout the "drain_timeout_secs"
 // experimental option sets, or the default when it is unset.
 func persistentDrainTimeout(options map[string]any) (time.Duration, error) {
-	value, set := options[drainTimeoutSecsOption]
+	drainTimeout, err := persistentOptionDuration(options, drainTimeoutSecsOption, persistentSandboxDrainTimeout)
+	if err != nil {
+		return 0, err
+	}
+	if drainTimeout > persistentSandboxMaxDrainTimeout {
+		return 0, InvalidError{Exception: fmt.Sprintf(`Experimental option "drain_timeout_secs" must be between 1 and %d, got %d.`, int(persistentSandboxMaxDrainTimeout/time.Second), int(drainTimeout/time.Second))}
+	}
+	return drainTimeout, nil
+}
+
+// persistentOptionDuration returns the duration the experimental option name
+// sets, a positive whole number of seconds, or def when it is unset.
+func persistentOptionDuration(options map[string]any, name string, def time.Duration) (time.Duration, error) {
+	value, set := options[name]
 	if !set {
-		return persistentSandboxDrainTimeout, nil
+		return def, nil
 	}
 	secs, ok := value.(int)
 	if !ok {
-		return 0, InvalidError{Exception: fmt.Sprintf(`Experimental option "drain_timeout_secs" must be an int, got %T.`, value)}
+		return 0, InvalidError{Exception: fmt.Sprintf(`Experimental option %q must be an int, got %T.`, name, value)}
 	}
-	drainTimeout := time.Duration(secs) * time.Second
-	if drainTimeout <= 0 || drainTimeout > persistentSandboxMaxDrainTimeout {
-		return 0, InvalidError{Exception: fmt.Sprintf(`Experimental option "drain_timeout_secs" must be between 1 and %d, got %d.`, int(persistentSandboxMaxDrainTimeout/time.Second), secs)}
+	if secs <= 0 {
+		return 0, InvalidError{Exception: fmt.Sprintf(`Experimental option %q must be positive, got %d.`, name, secs)}
 	}
-	return drainTimeout, nil
+	return time.Duration(secs) * time.Second, nil
 }
 
 // Resuming is unavailable while the previous session drains and saves its
@@ -223,6 +242,14 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	if err != nil {
 		return nil, err
 	}
+	sessionTimeout, err := persistentOptionDuration(params.ExperimentalOptions, sessionTimeoutOption, persistentSandboxSessionTimeout)
+	if err != nil {
+		return nil, err
+	}
+	sessionIdleTimeout, err := persistentOptionDuration(params.ExperimentalOptions, sessionIdleTimeoutOption, persistentSandboxSessionIdleTimeout)
+	if err != nil {
+		return nil, err
+	}
 
 	image, err = image.Build(ctx, app, nil)
 	if err != nil {
@@ -247,8 +274,8 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 
 	definitionParams := *params
 	definitionParams.Secrets = resolvable
-	definitionParams.Timeout = persistentSandboxSessionTimeout
-	definitionParams.IdleTimeout = persistentSandboxSessionIdleTimeout
+	definitionParams.Timeout = sessionTimeout
+	definitionParams.IdleTimeout = sessionIdleTimeout
 	definitionParams.drainTimeout = drainTimeout
 	v2Req, err := buildSandboxCreateV2RequestProto(app.AppID, image.ImageID, definitionParams, sources)
 	if err != nil {

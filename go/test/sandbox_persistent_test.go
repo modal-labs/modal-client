@@ -214,6 +214,48 @@ func TestPersistentSandboxCreateResumeOnConnectMock(t *testing.T) {
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
+func TestPersistentSandboxCreateSessionTimeoutsMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	var createReq *pb.SxSandboxCreateRequest
+	mockPersistentSandboxCreate(t, g, mock, &modal.SandboxCreateParams{
+		ExperimentalOptions: map[string]any{
+			"persistent_sandbox_session_timeout":      7200,
+			"persistent_sandbox_session_idle_timeout": 600,
+			"enable_exit_snapshot":                    true,
+		},
+	}, &createReq)
+
+	def := createReq.GetDefinition()
+	g.Expect(def.GetTimeoutSecs()).To(gomega.Equal(uint32(7200)))
+	g.Expect(def.GetIdleTimeoutSecs()).To(gomega.Equal(uint32(600)))
+	g.Expect(def.GetExperimentalOptionsV2()).To(gomega.Equal(map[string]string{"enable_exit_snapshot": "true"}))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestPersistentSandboxCreateRejectsInvalidSessionTimeoutsMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	ctx := t.Context()
+
+	app := &modal.App{AppID: "ap-1"}
+	image := mock.Images.FromRegistry("alpine:3.21", nil)
+	for _, params := range []*modal.SandboxCreateParams{
+		{ExperimentalPersistent: true, ExperimentalOptions: map[string]any{"persistent_sandbox_session_timeout": "3600"}},
+		{ExperimentalPersistent: true, ExperimentalOptions: map[string]any{"persistent_sandbox_session_timeout": 0}},
+		{ExperimentalPersistent: true, ExperimentalOptions: map[string]any{"persistent_sandbox_session_idle_timeout": time.Minute}},
+		{ExperimentalPersistent: true, ExperimentalOptions: map[string]any{"persistent_sandbox_session_idle_timeout": -1}},
+	} {
+		_, err := mock.Sandboxes.Create(ctx, app, image, params)
+		var invalid modal.InvalidError
+		g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue(), "params %+v: %v", params, err)
+	}
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
 func TestPersistentSandboxCreateRequestsV2OidcSubjectMock(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

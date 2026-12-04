@@ -428,14 +428,7 @@ export type SandboxCreateParams = {
   tags?: Record<string, string>;
 
   /**
-   * Optional experimental options. Values must be booleans or strings, except
-   * as noted. For persistent Sandboxes, set `drain_timeout_secs` to a whole
-   * number to choose how many seconds running exec commands may finish when
-   * the Sandbox pauses at its session or idle timeout. New exec commands are
-   * refused meanwhile. It defaults to 60. For persistent Sandboxes, set
-   * `resume_on_connect` to `true` to resume the paused Sandbox when a client
-   * connects to one of its `encryptedPorts`; it can't be combined with
-   * `blockNetwork` or `customDomain`.
+   * Optional experimental options.
    */
   experimentalOptions?: Record<string, any>;
 
@@ -459,6 +452,23 @@ export type SandboxCreateParams = {
  * @hidden
  */
 export const DRAIN_TIMEOUT_SECS_OPTION = "drain_timeout_secs";
+
+/**
+ * The experimental options that set a persistent Sandbox's session timeout
+ * and session idle timeout, in whole seconds.
+ * @internal
+ * @hidden
+ */
+export const SESSION_TIMEOUT_OPTION = "persistent_sandbox_session_timeout";
+/** @internal @hidden */
+export const SESSION_IDLE_TIMEOUT_OPTION =
+  "persistent_sandbox_session_idle_timeout";
+
+const PERSISTENT_ONLY_INT_OPTIONS = [
+  DRAIN_TIMEOUT_SECS_OPTION,
+  SESSION_TIMEOUT_OPTION,
+  SESSION_IDLE_TIMEOUT_OPTION,
+];
 
 /**
  * The experimental option that resumes a paused persistent Sandbox when a
@@ -652,13 +662,15 @@ export async function buildSandboxCreateRequestProto(
     );
   }
 
-  if (
-    params.experimentalOptions?.[DRAIN_TIMEOUT_SECS_OPTION] !== undefined &&
-    !params.experimentalPersistent
-  ) {
-    throw new InvalidError(
-      'Experimental option "drain_timeout_secs" is only supported for experimental persistent Sandboxes.',
-    );
+  for (const name of PERSISTENT_ONLY_INT_OPTIONS) {
+    if (
+      params.experimentalOptions?.[name] !== undefined &&
+      !params.experimentalPersistent
+    ) {
+      throw new InvalidError(
+        `Experimental option "${name}" is only supported for experimental persistent Sandboxes.`,
+      );
+    }
   }
   const resumeOnConnect: unknown =
     params.experimentalOptions?.[RESUME_ON_CONNECT_OPTION];
@@ -832,7 +844,7 @@ export async function buildSandboxCreateRequestProto(
       ? Object.entries(params.experimentalOptions).reduce(
           (acc, [name, value]) => {
             if (
-              name === DRAIN_TIMEOUT_SECS_OPTION ||
+              PERSISTENT_ONLY_INT_OPTIONS.includes(name) ||
               name === RESUME_ON_CONNECT_OPTION
             ) {
               return acc;

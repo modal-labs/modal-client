@@ -38,6 +38,8 @@ import {
   buildSandboxCreateV2RequestProto,
   DRAIN_TIMEOUT_SECS_OPTION,
   getReturnCode,
+  SESSION_IDLE_TIMEOUT_OPTION,
+  SESSION_TIMEOUT_OPTION,
   hydrateSandboxSecrets,
   warnDeprecatedNetworkParams,
 } from "./sandbox";
@@ -68,8 +70,8 @@ import {
 } from "./task_command_router_client";
 
 /**
- * Lifetime limits of each session of a persistent Sandbox. A session that hits
- * one is paused.
+ * Default lifetime limits of each session of a persistent Sandbox. A session
+ * that hits one is paused.
  *
  * @internal
  * @hidden
@@ -89,28 +91,35 @@ export const PERSISTENT_SANDBOX_DRAIN_TIMEOUT_MS = 60 * 1000;
 export const PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
- * The drain timeout the `drain_timeout_secs` experimental option sets, in
- * seconds, or the default when it is unset.
+ * The duration the experimental option `name` sets, in milliseconds, or
+ * `defaultMs` when it is unset. The option is a positive whole number of
+ * seconds, at most `maxMs` when given.
  */
-function persistentDrainTimeoutSecs(
+function persistentOptionMs(
   options: Record<string, any> | undefined,
+  name: string,
+  defaultMs: number,
+  maxMs = Infinity,
 ): number {
-  const value: unknown = options?.[DRAIN_TIMEOUT_SECS_OPTION];
+  const value: unknown = options?.[name];
   if (value === undefined) {
-    return PERSISTENT_SANDBOX_DRAIN_TIMEOUT_MS / 1000;
+    return defaultMs;
   }
-  const maxSecs = PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS / 1000;
   if (
     typeof value !== "number" ||
     !Number.isInteger(value) ||
     value <= 0 ||
-    value > maxSecs
+    value * 1000 > maxMs
   ) {
+    const range =
+      maxMs === Infinity
+        ? "a positive whole number"
+        : `a whole number between 1 and ${maxMs / 1000}`;
     throw new InvalidError(
-      `Experimental option "drain_timeout_secs" must be a whole number between 1 and ${maxSecs}, got ${String(value)}.`,
+      `Experimental option "${name}" must be ${range}, got ${String(value)}.`,
     );
   }
-  return value;
+  return value * 1000;
 }
 
 // Resuming is UNAVAILABLE while the previous session drains and saves its
@@ -238,8 +247,23 @@ export class SandboxImplPersistent implements SandboxImpl {
         "Named persistent Sandboxes are not supported yet.",
       );
     }
-    const drainTimeoutSecs = persistentDrainTimeoutSecs(
-      params.experimentalOptions,
+    const options = params.experimentalOptions;
+    const drainTimeoutSecs =
+      persistentOptionMs(
+        options,
+        DRAIN_TIMEOUT_SECS_OPTION,
+        PERSISTENT_SANDBOX_DRAIN_TIMEOUT_MS,
+        PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS,
+      ) / 1000;
+    const sessionTimeoutMs = persistentOptionMs(
+      options,
+      SESSION_TIMEOUT_OPTION,
+      PERSISTENT_SANDBOX_SESSION_TIMEOUT_MS,
+    );
+    const sessionIdleTimeoutMs = persistentOptionMs(
+      options,
+      SESSION_IDLE_TIMEOUT_OPTION,
+      PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT_MS,
     );
     if (params.gpu || params.pty) {
       throw new InvalidError(
@@ -289,8 +313,8 @@ export class SandboxImplPersistent implements SandboxImpl {
       {
         ...params,
         secrets: resolvable,
-        timeoutMs: PERSISTENT_SANDBOX_SESSION_TIMEOUT_MS,
-        idleTimeoutMs: PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT_MS,
+        timeoutMs: sessionTimeoutMs,
+        idleTimeoutMs: sessionIdleTimeoutMs,
         experimentalPersistent: true,
         drainTimeoutSecs,
       },

@@ -52,12 +52,24 @@ _T = TypeVar("_T")
 # Errors caused by the caller rather than by the session, which a new session can't fix.
 _NON_RECOVERABLE_ERRORS = (InvalidError, ClientClosed)
 
-# Lifetime limits of each session. A session that hits one is paused.
+# Default lifetime limits of each session. A session that hits one is paused.
 PERSISTENT_SANDBOX_SESSION_TIMEOUT = 60 * 60
 PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT = 5 * 60
 # How long a session lets running commands finish before it stops, by default and at most.
 PERSISTENT_SANDBOX_DRAIN_TIMEOUT = 60
 PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT = 10 * 60
+
+
+# The duration an experimental option sets, in seconds, or `default` when it is unset.
+def _option_secs(name: str, value: int | None, default: int, max_secs: int | None = None) -> int:
+    if value is None:
+        return default
+    if max_secs is not None and not 0 < value <= max_secs:
+        raise InvalidError(f'`experimental_options["{name}"]` must be between 1 and {max_secs} seconds.')
+    if value <= 0:
+        raise InvalidError(f'`experimental_options["{name}"]` must be positive.')
+    return value
+
 
 # Resuming is UNAVAILABLE while the previous session drains and saves its exit snapshot, or another resume is in
 # progress, so it is retried for the longest drain plus time to save the snapshot.
@@ -188,19 +200,24 @@ class SandboxImplPersistent:
     ) -> "SandboxImpl":
         if create_args.timeout is not None or create_args.idle_timeout is not None:
             raise InvalidError("Persistent Sandboxes require `timeout=None` and don't support `idle_timeout`.")
-        drain_timeout = create_args.drain_timeout
-        if drain_timeout is None:
-            drain_timeout = PERSISTENT_SANDBOX_DRAIN_TIMEOUT
-        elif not 0 < drain_timeout <= PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT:
-            raise InvalidError(
-                '`experimental_options["drain_timeout_secs"]` must be between 1 and '
-                f"{PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT} seconds."
-            )
         create_args = dataclasses.replace(
             create_args,
-            timeout=PERSISTENT_SANDBOX_SESSION_TIMEOUT,
-            idle_timeout=PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT,
-            drain_timeout=drain_timeout,
+            timeout=_option_secs(
+                "persistent_sandbox_session_timeout",
+                create_args.session_timeout,
+                PERSISTENT_SANDBOX_SESSION_TIMEOUT,
+            ),
+            idle_timeout=_option_secs(
+                "persistent_sandbox_session_idle_timeout",
+                create_args.session_idle_timeout,
+                PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT,
+            ),
+            drain_timeout=_option_secs(
+                "drain_timeout_secs",
+                create_args.drain_timeout,
+                PERSISTENT_SANDBOX_DRAIN_TIMEOUT,
+                PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT,
+            ),
         )
         if create_args.name is not None:
             raise InvalidError("Named persistent Sandboxes are not supported yet.")

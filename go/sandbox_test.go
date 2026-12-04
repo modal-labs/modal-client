@@ -3196,6 +3196,19 @@ func TestSandboxCreateDrainTimeout(t *testing.T) {
 	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue(), "ordinary Sandboxes don't drain")
 }
 
+func TestSandboxCreateRejectsSessionTimeouts(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	for _, name := range []string{"persistent_sandbox_session_timeout", "persistent_sandbox_session_idle_timeout"} {
+		_, err := buildSandboxCreateRequestProto("app-123", "img-456", SandboxCreateParams{
+			ExperimentalOptions: map[string]any{name: 600},
+		})
+		var invalidErr InvalidError
+		g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue(), "ordinary Sandboxes reject %s: %v", name, err)
+	}
+}
+
 func TestSandboxCreateResumeOnConnect(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

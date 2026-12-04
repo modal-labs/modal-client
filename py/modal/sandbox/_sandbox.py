@@ -89,6 +89,13 @@ def impl_class_for_create_args(create_args: SandboxCreateArgs) -> type[SandboxIm
     return SandboxImplV2 if config.get("sandbox_v2") else SandboxImplV1
 
 
+def pop_int_option(experimental_options: dict[str, Any], name: str) -> int | None:
+    value = experimental_options.pop(name, None)
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        raise InvalidError(f'`experimental_options["{name}"]` must be an int, got {type(value).__name__}.')
+    return value
+
+
 class DefaultSandboxNameOverride(str):
     """A singleton class that represents the default sandbox name override.
 
@@ -292,11 +299,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
                 Probe used to determine when the Sandbox is ready.
                 If not configured, the Sandbox is ready when it starts.
             verbose: Enable verbose logging for sandbox operations.
-            experimental_options: Experimental options to pass to the sandbox. For persistent Sandboxes,
-                `drain_timeout_secs` sets how long, in seconds, running exec commands may finish when the Sandbox
-                pauses at its session or idle timeout. New exec commands are refused meanwhile. Defaults to 60.
-                `resume_on_connect`, if True, resumes the paused Sandbox when a client connects to one of its
-                `encrypted_ports`. It can't be combined with `block_network` or `custom_domain`.
+            experimental_options: Experimental options to pass to the sandbox.
             _experimental_enable_snapshot: Enable memory snapshots.
             client: Modal Client to use for the sandbox.
             environment_name: *DEPRECATED* Optionally override the default environment
@@ -342,11 +345,9 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             outbound_cidr_allowlist = cidr_allowlist
 
         experimental_options = dict(experimental_options or {})
-        drain_timeout = experimental_options.pop("drain_timeout_secs", None)
-        if drain_timeout is not None and (isinstance(drain_timeout, bool) or not isinstance(drain_timeout, int)):
-            raise InvalidError(
-                f'`experimental_options["drain_timeout_secs"]` must be an int, got {type(drain_timeout).__name__}.'
-            )
+        drain_timeout = pop_int_option(experimental_options, "drain_timeout_secs")
+        session_timeout = pop_int_option(experimental_options, "persistent_sandbox_session_timeout")
+        session_idle_timeout = pop_int_option(experimental_options, "persistent_sandbox_session_idle_timeout")
         resume_on_connect = experimental_options.pop("resume_on_connect", None)
         if resume_on_connect is not None and not isinstance(resume_on_connect, bool):
             raise InvalidError(
@@ -391,6 +392,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             runtime=runtime,
             persistent=_experimental_persistent,
             drain_timeout=drain_timeout,
+            session_timeout=session_timeout,
+            session_idle_timeout=session_idle_timeout,
             resume_on_connect=resume_on_connect,
         )
         impl = await impl_class_for_create_args(create_args).create(create_args, app=app, client=client)

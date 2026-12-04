@@ -471,6 +471,8 @@ class SandboxCreateArgs:
     runtime: SandboxRuntime | None = None
     persistent: bool = False
     drain_timeout: int | None = None
+    session_timeout: int | None = None
+    session_idle_timeout: int | None = None
     resume_on_connect: bool | None = None
 
 
@@ -485,10 +487,15 @@ class SandboxCreateCommon:
         a = create_args
         if a.timeout is None:
             raise InvalidError("`timeout=None` is only supported for experimental persistent Sandboxes.")
-        if a.drain_timeout is not None and not a.persistent:
-            raise InvalidError(
-                '`experimental_options["drain_timeout_secs"]` is only supported for experimental persistent Sandboxes.'
-            )
+        for option, value in (
+            ("drain_timeout_secs", a.drain_timeout),
+            ("persistent_sandbox_session_timeout", a.session_timeout),
+            ("persistent_sandbox_session_idle_timeout", a.session_idle_timeout),
+        ):
+            if value is not None and not a.persistent:
+                raise InvalidError(
+                    f'`experimental_options["{option}"]` is only supported for experimental persistent Sandboxes.'
+                )
         if a.resume_on_connect is not None and not a.persistent:
             raise InvalidError(
                 '`experimental_options["resume_on_connect"]` is only supported for experimental persistent Sandboxes.'

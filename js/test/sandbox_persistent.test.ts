@@ -199,6 +199,33 @@ test("create rejects a drain timeout for an ordinary Sandbox", async () => {
   ).rejects.toThrow(InvalidError);
 });
 
+test("create sends the requested session timeouts", async () => {
+  const { createReq } = await createPersistent({
+    experimentalOptions: {
+      persistent_sandbox_session_timeout: 7200,
+      persistent_sandbox_session_idle_timeout: 600,
+      enable_exit_snapshot: true,
+    },
+  });
+  expect(createReq.definition.timeoutSecs).toBe(7200);
+  expect(createReq.definition.idleTimeoutSecs).toBe(600);
+  expect(createReq.definition.experimentalOptionsV2).toEqual({
+    enable_exit_snapshot: "true",
+  });
+});
+
+test.each([
+  "persistent_sandbox_session_timeout",
+  "persistent_sandbox_session_idle_timeout",
+])("create rejects %s for an ordinary Sandbox", async (option) => {
+  const { mc, app, image } = setup();
+  await expect(
+    mc.sandboxes.create(app, image, {
+      experimentalOptions: { [option]: 600 },
+    }),
+  ).rejects.toThrow(InvalidError);
+});
+
 test("create sends resume_on_connect, off by default", async () => {
   const { createReq: defaultReq } = await createPersistent();
   expect(defaultReq.definition.resumeOnConnect).toBe(false);
@@ -252,6 +279,22 @@ test.each<[string, SandboxCreateParams]>([
   [
     "a drain timeout that isn't a number",
     { experimentalOptions: { drain_timeout_secs: "60" } },
+  ],
+  [
+    "a zero session timeout",
+    { experimentalOptions: { persistent_sandbox_session_timeout: 0 } },
+  ],
+  [
+    "a session timeout that isn't a number",
+    { experimentalOptions: { persistent_sandbox_session_timeout: "3600" } },
+  ],
+  [
+    "a negative session idle timeout",
+    { experimentalOptions: { persistent_sandbox_session_idle_timeout: -1 } },
+  ],
+  [
+    "a fractional session idle timeout",
+    { experimentalOptions: { persistent_sandbox_session_idle_timeout: 1.5 } },
   ],
   [
     "a resume_on_connect that isn't a boolean",

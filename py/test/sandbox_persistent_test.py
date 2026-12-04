@@ -239,6 +239,45 @@ def test_regular_sandbox_rejects_drain_timeout(app, client, servicer):
     assert not servicer.sandbox_create_v2_requests
 
 
+def test_persistent_sandbox_session_timeouts(app, client, servicer):
+    _create(
+        app,
+        client,
+        experimental_options={
+            "persistent_sandbox_session_timeout": 7200,
+            "persistent_sandbox_session_idle_timeout": 600,
+            "enable_exit_snapshot": True,
+        },
+    )
+
+    [req] = servicer.persistent_sandbox_create_requests
+    assert req.definition.timeout_secs == 7200
+    assert req.definition.idle_timeout_secs == 600
+    assert dict(req.definition.experimental_options_v2) == {"enable_exit_snapshot": "True"}
+
+
+@pytest.mark.parametrize(
+    "option, value, match",
+    [
+        ("persistent_sandbox_session_timeout", "3600", "must be an int"),
+        ("persistent_sandbox_session_timeout", 0, "must be positive"),
+        ("persistent_sandbox_session_idle_timeout", 1.5, "must be an int"),
+        ("persistent_sandbox_session_idle_timeout", -1, "must be positive"),
+    ],
+)
+def test_persistent_sandbox_rejects_invalid_session_timeouts(app, client, servicer, option, value, match):
+    with pytest.raises(InvalidError, match=match):
+        _create(app, client, experimental_options={option: value})
+    assert not servicer.persistent_sandbox_create_requests
+
+
+@pytest.mark.parametrize("option", ["persistent_sandbox_session_timeout", "persistent_sandbox_session_idle_timeout"])
+def test_regular_sandbox_rejects_session_timeouts(app, client, servicer, option):
+    with pytest.raises(InvalidError, match="only supported for experimental persistent Sandboxes"):
+        Sandbox.create(app=app, experimental_options={option: 600}, client=client)
+    assert not servicer.sandbox_create_v2_requests
+
+
 def test_persistent_sandbox_resume_on_connect(app, client, servicer):
     _create(app, client)
     _create(app, client, encrypted_ports=[8080], experimental_options={"resume_on_connect": True})
