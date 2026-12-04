@@ -57792,7 +57792,6 @@ type SandboxStatus struct {
 	xxx_hidden_Message                    *string                           `protobuf:"bytes,8,opt,name=message,proto3,oneof"`
 	xxx_hidden_Since                      *timestamppb.Timestamp            `protobuf:"bytes,9,opt,name=since,proto3"`
 	xxx_hidden_Deadline                   *timestamppb.Timestamp            `protobuf:"bytes,10,opt,name=deadline,proto3,oneof"`
-	xxx_hidden_IsTerminal                 bool                              `protobuf:"varint,11,opt,name=is_terminal,json=isTerminal,proto3"`
 	xxx_hidden_IsRunning                  bool                              `protobuf:"varint,12,opt,name=is_running,json=isRunning,proto3"`
 	xxx_hidden_TerminatedWithError        bool                              `protobuf:"varint,13,opt,name=terminated_with_error,json=terminatedWithError,proto3,oneof"`
 	XXX_raceDetectHookData                protoimpl.RaceDetectHookData
@@ -57899,13 +57898,6 @@ func (x *SandboxStatus) GetDeadline() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *SandboxStatus) GetIsTerminal() bool {
-	if x != nil {
-		return x.xxx_hidden_IsTerminal
-	}
-	return false
-}
-
 func (x *SandboxStatus) GetIsRunning() bool {
 	if x != nil {
 		return x.xxx_hidden_IsRunning
@@ -57946,12 +57938,12 @@ func (x *SandboxStatus) SetTerminationReasonFallbacks(v []SandboxStatus_Terminat
 
 func (x *SandboxStatus) SetExitCode(v int32) {
 	x.xxx_hidden_ExitCode = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 12)
 }
 
 func (x *SandboxStatus) SetMessage(v string) {
 	x.xxx_hidden_Message = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 12)
 }
 
 func (x *SandboxStatus) SetSince(v *timestamppb.Timestamp) {
@@ -57962,17 +57954,13 @@ func (x *SandboxStatus) SetDeadline(v *timestamppb.Timestamp) {
 	x.xxx_hidden_Deadline = v
 }
 
-func (x *SandboxStatus) SetIsTerminal(v bool) {
-	x.xxx_hidden_IsTerminal = v
-}
-
 func (x *SandboxStatus) SetIsRunning(v bool) {
 	x.xxx_hidden_IsRunning = v
 }
 
 func (x *SandboxStatus) SetTerminatedWithError(v bool) {
 	x.xxx_hidden_TerminatedWithError = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 12, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 12)
 }
 
 func (x *SandboxStatus) HasExitCode() bool {
@@ -58007,7 +57995,7 @@ func (x *SandboxStatus) HasTerminatedWithError() bool {
 	if x == nil {
 		return false
 	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 12)
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 11)
 }
 
 func (x *SandboxStatus) ClearExitCode() {
@@ -58029,7 +58017,7 @@ func (x *SandboxStatus) ClearDeadline() {
 }
 
 func (x *SandboxStatus) ClearTerminatedWithError() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 12)
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 11)
 	x.xxx_hidden_TerminatedWithError = false
 }
 
@@ -58046,7 +58034,6 @@ type SandboxStatus_builder struct {
 	Message                    *string
 	Since                      *timestamppb.Timestamp
 	Deadline                   *timestamppb.Timestamp
-	IsTerminal                 bool
 	IsRunning                  bool
 	TerminatedWithError        *bool
 }
@@ -58062,19 +58049,18 @@ func (b0 SandboxStatus_builder) Build() *SandboxStatus {
 	x.xxx_hidden_TerminationReasonStr = b.TerminationReasonStr
 	x.xxx_hidden_TerminationReasonFallbacks = b.TerminationReasonFallbacks
 	if b.ExitCode != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 12)
 		x.xxx_hidden_ExitCode = *b.ExitCode
 	}
 	if b.Message != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 12)
 		x.xxx_hidden_Message = b.Message
 	}
 	x.xxx_hidden_Since = b.Since
 	x.xxx_hidden_Deadline = b.Deadline
-	x.xxx_hidden_IsTerminal = b.IsTerminal
 	x.xxx_hidden_IsRunning = b.IsRunning
 	if b.TerminatedWithError != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 12, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 12)
 		x.xxx_hidden_TerminatedWithError = *b.TerminatedWithError
 	}
 	return m0
@@ -86441,7 +86427,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\x1aD\n" +
 	"\x16CostByResourceStrEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa1\f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x86\f\n" +
 	"\rSandboxStatus\x127\n" +
 	"\x05state\x18\x01 \x01(\x0e2!.modal.client.SandboxStatus.StateR\x05state\x12\x1b\n" +
 	"\tstate_str\x18\x02 \x01(\tR\bstateStr\x12J\n" +
@@ -86453,9 +86439,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\amessage\x18\b \x01(\tH\x01R\amessage\x88\x01\x01\x120\n" +
 	"\x05since\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12;\n" +
 	"\bdeadline\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampH\x02R\bdeadline\x88\x01\x01\x12\x1f\n" +
-	"\vis_terminal\x18\v \x01(\bR\n" +
-	"isTerminal\x12\x1d\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampH\x02R\bdeadline\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"is_running\x18\f \x01(\bR\tisRunning\x127\n" +
 	"\x15terminated_with_error\x18\r \x01(\bH\x03R\x13terminatedWithError\x88\x01\x01\"\x98\x01\n" +
@@ -86490,7 +86474,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\n" +
 	"\b_messageB\v\n" +
 	"\t_deadlineB\x18\n" +
-	"\x16_terminated_with_error\"w\n" +
+	"\x16_terminated_with_errorJ\x04\b\v\x10\f\"w\n" +
 	"\x18SandboxStdinWriteRequest\x12\x1d\n" +
 	"\n" +
 	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\x12\x14\n" +

@@ -4870,18 +4870,18 @@ message SandboxStatus {
   }
 
   State state = 1;
-  string state_str = 2; // the state as a string, for clients that predate the enum value
+  string state_str = 2; // the state's lowercase name without its prefix ("ready"), for clients that predate the enum value
   repeated State state_fallbacks = 3; // states older servers would have reported instead, most specific first
 
   TerminationReason termination_reason = 4; // only set for TERMINATING / TERMINATED
-  string termination_reason_str = 5; // see state_str
+  string termination_reason_str = 5; // see state_str ("spend_limit")
   repeated TerminationReason termination_reason_fallbacks = 6; // see state_fallbacks
 
   optional int32 exit_code = 7; // the exit status returned from the process; unset if no exit status was returned; 137 if sigkilled
   optional string message = 8; // user-facing explanation, when there is one
   google.protobuf.Timestamp since = 9; // when the Sandbox entered its current state
   optional google.protobuf.Timestamp deadline = 10; // for TERMINATING, when the Sandbox will be SIGKILLed
-  bool is_terminal = 11;
+  reserved 11; // removed is_terminal
   bool is_running = 12;
   optional bool terminated_with_error = 13;
 }

@@ -68,6 +68,7 @@ import {
   OutboundPolicy,
   OutboundRoute,
   ResourceExhaustedError,
+  type SandboxListParams,
   Secret,
   SnapshotCreationError,
   TimeoutError,
@@ -962,6 +963,18 @@ test("SandboxWithWorkdirValidation", async () => {
   ).rejects.toThrow("workdir must be an absolute path, got: relative/path");
 });
 
+async function listSandboxIds(params: SandboxListParams): Promise<string[]> {
+  const ids: string[] = [];
+  for await (const s of tc.sandboxes.list(params)) {
+    ids.push(s.sandboxId);
+  }
+  return ids;
+}
+
+// Tag reads and tag-filtered lists may briefly return the tags from before a
+// setTags call, so reads that follow one poll until they see it.
+const TAG_READ_POLL = { timeout: 10_000, interval: 100 };
+
 test("SandboxSetTagsAndList", async () => {
   const app = await tc.apps.fromName("libmodal-test", {
     createIfMissing: true,
@@ -971,21 +984,15 @@ test("SandboxSetTagsAndList", async () => {
   const sb = await tc.sandboxes.create(app, image);
   onTestFinished(async () => await sb.terminate());
 
-  const unique = `${Math.random()}`;
+  const tags = { "test-key": `${Math.random()}` };
 
-  const foundBefore: string[] = [];
-  for await (const s of tc.sandboxes.list({ tags: { "test-key": unique } })) {
-    foundBefore.push(s.sandboxId);
-  }
-  expect(foundBefore.length).toBe(0);
+  expect(await listSandboxIds({ appId: app.appId, tags })).toEqual([]);
 
-  await sb.setTags({ "test-key": unique });
+  await sb.setTags(tags);
 
-  const foundAfter: string[] = [];
-  for await (const s of tc.sandboxes.list({ tags: { "test-key": unique } })) {
-    foundAfter.push(s.sandboxId);
-  }
-  expect(foundAfter).toEqual([sb.sandboxId]);
+  await expect
+    .poll(() => listSandboxIds({ appId: app.appId, tags }), TAG_READ_POLL)
+    .toEqual([sb.sandboxId]);
 });
 
 test("SandboxSetMultipleTagsAndList", async () => {
@@ -1005,33 +1012,38 @@ test("SandboxSetMultipleTagsAndList", async () => {
 
   await sb.setTags({ "key-a": tagA, "key-b": tagB, "key-c": tagC });
 
-  expect(await sb.getTags()).toEqual({
-    "key-a": tagA,
-    "key-b": tagB,
-    "key-c": tagC,
-  });
+  await expect
+    .poll(() => sb.getTags(), TAG_READ_POLL)
+    .toEqual({
+      "key-a": tagA,
+      "key-b": tagB,
+      "key-c": tagC,
+    });
 
-  let ids: string[] = [];
-  for await (const s of tc.sandboxes.list({ tags: { "key-a": tagA } })) {
-    ids.push(s.sandboxId);
-  }
-  expect(ids).toEqual([sb.sandboxId]);
+  await expect
+    .poll(
+      () => listSandboxIds({ appId: app.appId, tags: { "key-a": tagA } }),
+      TAG_READ_POLL,
+    )
+    .toEqual([sb.sandboxId]);
 
-  ids = [];
-  for await (const s of tc.sandboxes.list({
-    tags: { "key-a": tagA, "key-b": tagB },
-  })) {
-    ids.push(s.sandboxId);
-  }
-  expect(ids).toEqual([sb.sandboxId]);
+  await expect
+    .poll(
+      () =>
+        listSandboxIds({
+          appId: app.appId,
+          tags: { "key-a": tagA, "key-b": tagB },
+        }),
+      TAG_READ_POLL,
+    )
+    .toEqual([sb.sandboxId]);
 
-  ids = [];
-  for await (const s of tc.sandboxes.list({
-    tags: { "key-a": tagA, "key-b": tagB, "key-d": "not-set" },
-  })) {
-    ids.push(s.sandboxId);
-  }
-  expect(ids.length).toBe(0);
+  expect(
+    await listSandboxIds({
+      appId: app.appId,
+      tags: { "key-a": tagA, "key-b": tagB, "key-d": "not-set" },
+    }),
+  ).toEqual([]);
 });
 
 test("SandboxListByAppId", async () => {

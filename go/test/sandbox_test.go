@@ -1,6 +1,7 @@
 package test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -791,6 +792,28 @@ func TestSandboxWithWorkdir(t *testing.T) {
 	g.Expect(err.Error()).To(gomega.ContainSubstring("workdir must be an absolute path"))
 }
 
+func listSandboxIDs(ctx context.Context, tc *modal.Client, params *modal.SandboxListParams) ([]string, error) {
+	it, err := tc.Sandboxes.List(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for s, err := range it {
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, s.SandboxID)
+	}
+	return ids, nil
+}
+
+// Tag reads and tag-filtered lists may briefly return the tags from before a
+// SetTags call, so reads that follow one poll until they see it.
+const (
+	tagReadTimeout = 10 * time.Second
+	tagReadPolling = 100 * time.Millisecond
+)
+
 func TestSandboxSetTagsAndList(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
@@ -806,28 +829,17 @@ func TestSandboxSetTagsAndList(t *testing.T) {
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	defer terminateSandbox(g, sb)
 
-	unique := fmt.Sprintf("%d", rand.Int())
+	tags := map[string]string{"test-key": fmt.Sprintf("%d", rand.Int())}
+	params := &modal.SandboxListParams{AppID: app.AppID, Tags: tags}
 
-	var before []string
-	it, err := tc.Sandboxes.List(ctx, &modal.SandboxListParams{Tags: map[string]string{"test-key": unique}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	for s, err := range it {
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		before = append(before, s.SandboxID)
-	}
-	g.Expect(before).To(gomega.HaveLen(0))
+	g.Expect(listSandboxIDs(ctx, tc, params)).To(gomega.BeEmpty())
 
-	err = sb.SetTags(ctx, map[string]string{"test-key": unique}, nil)
+	err = sb.SetTags(ctx, tags, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	var after []string
-	it, err = tc.Sandboxes.List(ctx, &modal.SandboxListParams{Tags: map[string]string{"test-key": unique}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	for s, err := range it {
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		after = append(after, s.SandboxID)
-	}
-	g.Expect(after).To(gomega.Equal([]string{sb.SandboxID}))
+	g.Eventually(func() ([]string, error) { return listSandboxIDs(ctx, tc, params) }).
+		WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
+		Should(gomega.Equal([]string{sb.SandboxID}))
 }
 
 func TestSandboxTags(t *testing.T) {
@@ -856,36 +868,22 @@ func TestSandboxTags(t *testing.T) {
 	err = sb.SetTags(ctx, map[string]string{"key-a": tagA, "key-b": tagB, "key-c": tagC}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	retrievedTags, err := sb.GetTags(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(retrievedTags).To(gomega.Equal(map[string]string{"key-a": tagA, "key-b": tagB, "key-c": tagC}))
+	g.Eventually(func() (map[string]string, error) { return sb.GetTags(ctx, nil) }).
+		WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
+		Should(gomega.Equal(map[string]string{"key-a": tagA, "key-b": tagB, "key-c": tagC}))
 
-	var ids []string
-	it, err := tc.Sandboxes.List(ctx, &modal.SandboxListParams{Tags: map[string]string{"key-a": tagA}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	for s, err := range it {
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		ids = append(ids, s.SandboxID)
+	for _, tags := range []map[string]string{
+		{"key-a": tagA},
+		{"key-a": tagA, "key-b": tagB},
+	} {
+		params := &modal.SandboxListParams{AppID: app.AppID, Tags: tags}
+		g.Eventually(func() ([]string, error) { return listSandboxIDs(ctx, tc, params) }).
+			WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
+			Should(gomega.Equal([]string{sb.SandboxID}), "tags %v", tags)
 	}
-	g.Expect(ids).To(gomega.Equal([]string{sb.SandboxID}))
 
-	ids = nil
-	it, err = tc.Sandboxes.List(ctx, &modal.SandboxListParams{Tags: map[string]string{"key-a": tagA, "key-b": tagB}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	for s, err := range it {
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		ids = append(ids, s.SandboxID)
-	}
-	g.Expect(ids).To(gomega.Equal([]string{sb.SandboxID}))
-
-	ids = nil
-	it, err = tc.Sandboxes.List(ctx, &modal.SandboxListParams{Tags: map[string]string{"key-a": tagA, "key-b": tagB, "key-d": "not-set"}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	for s, err := range it {
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		ids = append(ids, s.SandboxID)
-	}
-	g.Expect(ids).To(gomega.HaveLen(0))
+	params := &modal.SandboxListParams{AppID: app.AppID, Tags: map[string]string{"key-a": tagA, "key-b": tagB, "key-d": "not-set"}}
+	g.Expect(listSandboxIDs(ctx, tc, params)).To(gomega.BeEmpty())
 }
 
 func TestSandboxListByAppId(t *testing.T) {
