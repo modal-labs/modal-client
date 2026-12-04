@@ -5394,6 +5394,14 @@ message SnapshotMetadata {
   double created_at = 7;
 }
 
+// What a snapshot of a Sandbox captures.
+message SnapshotSpec {
+  bool root_filesystem = 1;
+  bool memory = 2;
+  // Absolute paths of directories to capture as their own images.
+  repeated string directories = 3;
+}
+
 message SnapshotWaitRequest {
   string snapshot_id = 1;
   // Maximum time in seconds for this long-poll request to wait before

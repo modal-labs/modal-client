@@ -39,6 +39,7 @@ const (
 	TaskCommandRouter_TaskReloadVolumes_FullMethodName        = "/modal.task_command_router.TaskCommandRouter/TaskReloadVolumes"
 	TaskCommandRouter_TaskSetNetworkAccess_FullMethodName     = "/modal.task_command_router.TaskCommandRouter/TaskSetNetworkAccess"
 	TaskCommandRouter_TaskSetOutboundPolicy_FullMethodName    = "/modal.task_command_router.TaskCommandRouter/TaskSetOutboundPolicy"
+	TaskCommandRouter_TaskSnapshot_FullMethodName             = "/modal.task_command_router.TaskCommandRouter/TaskSnapshot"
 	TaskCommandRouter_TaskSnapshotDirectory_FullMethodName    = "/modal.task_command_router.TaskCommandRouter/TaskSnapshotDirectory"
 	TaskCommandRouter_TaskSnapshotFilesystem_FullMethodName   = "/modal.task_command_router.TaskCommandRouter/TaskSnapshotFilesystem"
 	TaskCommandRouter_TaskSnapshotMemory_FullMethodName       = "/modal.task_command_router.TaskCommandRouter/TaskSnapshotMemory"
@@ -89,6 +90,10 @@ type TaskCommandRouterClient interface {
 	// Replace the task's experimental outbound policy. The method keeps its
 	// original name because gRPC sends method names on the wire.
 	TaskSetOutboundPolicy(ctx context.Context, in *TaskSetExperimentalOutboundPolicyRequest, opts ...grpc.CallOption) (*TaskSetExperimentalOutboundPolicyResponse, error)
+	// Start a snapshot of the task and return its ID without waiting for it to
+	// be taken or uploaded. The parts of the spec are snapshotted one after
+	// another. SnapshotWait reports when the snapshot is durable.
+	TaskSnapshot(ctx context.Context, in *TaskSnapshotRequest, opts ...grpc.CallOption) (*TaskSnapshotResponse, error)
 	// Snapshot a directory with a mounted image, including any local changes, into a new image.
 	TaskSnapshotDirectory(ctx context.Context, in *TaskSnapshotDirectoryRequest, opts ...grpc.CallOption) (*TaskSnapshotDirectoryResponse, error)
 	// Snapshot the full task filesystem into a new image.
@@ -321,6 +326,16 @@ func (c *taskCommandRouterClient) TaskSetOutboundPolicy(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *taskCommandRouterClient) TaskSnapshot(ctx context.Context, in *TaskSnapshotRequest, opts ...grpc.CallOption) (*TaskSnapshotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TaskSnapshotResponse)
+	err := c.cc.Invoke(ctx, TaskCommandRouter_TaskSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *taskCommandRouterClient) TaskSnapshotDirectory(ctx context.Context, in *TaskSnapshotDirectoryRequest, opts ...grpc.CallOption) (*TaskSnapshotDirectoryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TaskSnapshotDirectoryResponse)
@@ -405,6 +420,10 @@ type TaskCommandRouterServer interface {
 	// Replace the task's experimental outbound policy. The method keeps its
 	// original name because gRPC sends method names on the wire.
 	TaskSetOutboundPolicy(context.Context, *TaskSetExperimentalOutboundPolicyRequest) (*TaskSetExperimentalOutboundPolicyResponse, error)
+	// Start a snapshot of the task and return its ID without waiting for it to
+	// be taken or uploaded. The parts of the spec are snapshotted one after
+	// another. SnapshotWait reports when the snapshot is durable.
+	TaskSnapshot(context.Context, *TaskSnapshotRequest) (*TaskSnapshotResponse, error)
 	// Snapshot a directory with a mounted image, including any local changes, into a new image.
 	TaskSnapshotDirectory(context.Context, *TaskSnapshotDirectoryRequest) (*TaskSnapshotDirectoryResponse, error)
 	// Snapshot the full task filesystem into a new image.
@@ -482,6 +501,9 @@ func (UnimplementedTaskCommandRouterServer) TaskSetNetworkAccess(context.Context
 }
 func (UnimplementedTaskCommandRouterServer) TaskSetOutboundPolicy(context.Context, *TaskSetExperimentalOutboundPolicyRequest) (*TaskSetExperimentalOutboundPolicyResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TaskSetOutboundPolicy not implemented")
+}
+func (UnimplementedTaskCommandRouterServer) TaskSnapshot(context.Context, *TaskSnapshotRequest) (*TaskSnapshotResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TaskSnapshot not implemented")
 }
 func (UnimplementedTaskCommandRouterServer) TaskSnapshotDirectory(context.Context, *TaskSnapshotDirectoryRequest) (*TaskSnapshotDirectoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TaskSnapshotDirectory not implemented")
@@ -833,6 +855,24 @@ func _TaskCommandRouter_TaskSetOutboundPolicy_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TaskCommandRouter_TaskSnapshot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TaskSnapshotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TaskCommandRouterServer).TaskSnapshot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TaskCommandRouter_TaskSnapshot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TaskCommandRouterServer).TaskSnapshot(ctx, req.(*TaskSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TaskCommandRouter_TaskSnapshotDirectory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(TaskSnapshotDirectoryRequest)
 	if err := dec(in); err != nil {
@@ -975,6 +1015,10 @@ var TaskCommandRouter_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TaskSetOutboundPolicy",
 			Handler:    _TaskCommandRouter_TaskSetOutboundPolicy_Handler,
+		},
+		{
+			MethodName: "TaskSnapshot",
+			Handler:    _TaskCommandRouter_TaskSnapshot_Handler,
 		},
 		{
 			MethodName: "TaskSnapshotDirectory",

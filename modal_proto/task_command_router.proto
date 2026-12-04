@@ -407,6 +407,19 @@ message TaskSnapshotMemoryResponse {
   string snapshot_id = 1;
 }
 
+message TaskSnapshotRequest {
+  string task_id = 1;
+  // Retries with the same key return the same snapshot.
+  string idempotency_key = 2;
+  modal.client.SnapshotSpec spec = 3;
+  // Lifetime of the snapshot. Unset uses the default, and -1 never expires.
+  optional int64 ttl_seconds = 4;
+}
+
+message TaskSnapshotResponse {
+  string snapshot_id = 1;
+}
+
 message TaskUnmountDirectoryRequest {
   string task_id = 1;
   bytes path = 2;
@@ -455,6 +468,10 @@ service TaskCommandRouter {
   // Replace the task's experimental outbound policy. The method keeps its
   // original name because gRPC sends method names on the wire.
   rpc TaskSetOutboundPolicy(TaskSetExperimentalOutboundPolicyRequest) returns (TaskSetExperimentalOutboundPolicyResponse);
+  // Start a snapshot of the task and return its ID without waiting for it to
+  // be taken or uploaded. The parts of the spec are snapshotted one after
+  // another. SnapshotWait reports when the snapshot is durable.
+  rpc TaskSnapshot(TaskSnapshotRequest) returns (TaskSnapshotResponse);
   // Snapshot a directory with a mounted image, including any local changes, into a new image.
   rpc TaskSnapshotDirectory(TaskSnapshotDirectoryRequest) returns (TaskSnapshotDirectoryResponse);
   // Snapshot the full task filesystem into a new image.
