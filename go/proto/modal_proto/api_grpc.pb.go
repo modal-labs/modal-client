@@ -257,6 +257,9 @@ const (
 	ModalClient_SharedVolumeListFilesStream_FullMethodName            = "/modal.client.ModalClient/SharedVolumeListFilesStream"
 	ModalClient_SharedVolumePutFile_FullMethodName                    = "/modal.client.ModalClient/SharedVolumePutFile"
 	ModalClient_SharedVolumeRemoveFile_FullMethodName                 = "/modal.client.ModalClient/SharedVolumeRemoveFile"
+	ModalClient_SnapshotDelete_FullMethodName                         = "/modal.client.ModalClient/SnapshotDelete"
+	ModalClient_SnapshotGet_FullMethodName                            = "/modal.client.ModalClient/SnapshotGet"
+	ModalClient_SnapshotWait_FullMethodName                           = "/modal.client.ModalClient/SnapshotWait"
 	ModalClient_SpindleTokenMetricsLog_FullMethodName                 = "/modal.client.ModalClient/SpindleTokenMetricsLog"
 	ModalClient_SxSandboxCreate_FullMethodName                        = "/modal.client.ModalClient/SxSandboxCreate"
 	ModalClient_SxSandboxCreateConnectToken_FullMethodName            = "/modal.client.ModalClient/SxSandboxCreateConnectToken"
@@ -586,6 +589,10 @@ type ModalClientClient interface {
 	SharedVolumeListFilesStream(ctx context.Context, in *SharedVolumeListFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SharedVolumeListFilesResponse], error)
 	SharedVolumePutFile(ctx context.Context, in *SharedVolumePutFileRequest, opts ...grpc.CallOption) (*SharedVolumePutFileResponse, error)
 	SharedVolumeRemoveFile(ctx context.Context, in *SharedVolumeRemoveFileRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Snapshots
+	SnapshotDelete(ctx context.Context, in *SnapshotDeleteRequest, opts ...grpc.CallOption) (*SnapshotDeleteResponse, error)
+	SnapshotGet(ctx context.Context, in *SnapshotGetRequest, opts ...grpc.CallOption) (*SnapshotGetResponse, error)
+	SnapshotWait(ctx context.Context, in *SnapshotWaitRequest, opts ...grpc.CallOption) (*SnapshotWaitResponse, error)
 	// Spindle
 	SpindleTokenMetricsLog(ctx context.Context, in *SpindleTokenMetricsLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// SX Sandboxes
@@ -3049,6 +3056,36 @@ func (c *modalClientClient) SharedVolumeRemoveFile(ctx context.Context, in *Shar
 	return out, nil
 }
 
+func (c *modalClientClient) SnapshotDelete(ctx context.Context, in *SnapshotDeleteRequest, opts ...grpc.CallOption) (*SnapshotDeleteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SnapshotDeleteResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SnapshotDelete_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) SnapshotGet(ctx context.Context, in *SnapshotGetRequest, opts ...grpc.CallOption) (*SnapshotGetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SnapshotGetResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SnapshotGet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) SnapshotWait(ctx context.Context, in *SnapshotWaitRequest, opts ...grpc.CallOption) (*SnapshotWaitResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SnapshotWaitResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SnapshotWait_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *modalClientClient) SpindleTokenMetricsLog(ctx context.Context, in *SpindleTokenMetricsLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(emptypb.Empty)
@@ -3952,6 +3989,10 @@ type ModalClientServer interface {
 	SharedVolumeListFilesStream(*SharedVolumeListFilesRequest, grpc.ServerStreamingServer[SharedVolumeListFilesResponse]) error
 	SharedVolumePutFile(context.Context, *SharedVolumePutFileRequest) (*SharedVolumePutFileResponse, error)
 	SharedVolumeRemoveFile(context.Context, *SharedVolumeRemoveFileRequest) (*emptypb.Empty, error)
+	// Snapshots
+	SnapshotDelete(context.Context, *SnapshotDeleteRequest) (*SnapshotDeleteResponse, error)
+	SnapshotGet(context.Context, *SnapshotGetRequest) (*SnapshotGetResponse, error)
+	SnapshotWait(context.Context, *SnapshotWaitRequest) (*SnapshotWaitResponse, error)
 	// Spindle
 	SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error)
 	// SX Sandboxes
@@ -4725,6 +4766,15 @@ func (UnimplementedModalClientServer) SharedVolumePutFile(context.Context, *Shar
 }
 func (UnimplementedModalClientServer) SharedVolumeRemoveFile(context.Context, *SharedVolumeRemoveFileRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SharedVolumeRemoveFile not implemented")
+}
+func (UnimplementedModalClientServer) SnapshotDelete(context.Context, *SnapshotDeleteRequest) (*SnapshotDeleteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SnapshotDelete not implemented")
+}
+func (UnimplementedModalClientServer) SnapshotGet(context.Context, *SnapshotGetRequest) (*SnapshotGetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SnapshotGet not implemented")
+}
+func (UnimplementedModalClientServer) SnapshotWait(context.Context, *SnapshotWaitRequest) (*SnapshotWaitResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SnapshotWait not implemented")
 }
 func (UnimplementedModalClientServer) SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SpindleTokenMetricsLog not implemented")
@@ -9032,6 +9082,60 @@ func _ModalClient_SharedVolumeRemoveFile_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ModalClient_SnapshotDelete_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotDeleteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SnapshotDelete(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SnapshotDelete_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SnapshotDelete(ctx, req.(*SnapshotDeleteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_SnapshotGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotGetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SnapshotGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SnapshotGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SnapshotGet(ctx, req.(*SnapshotGetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_SnapshotWait_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SnapshotWaitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SnapshotWait(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SnapshotWait_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SnapshotWait(ctx, req.(*SnapshotWaitRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ModalClient_SpindleTokenMetricsLog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SpindleTokenMetricsLogRequest)
 	if err := dec(in); err != nil {
@@ -11007,6 +11111,18 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SharedVolumeRemoveFile",
 			Handler:    _ModalClient_SharedVolumeRemoveFile_Handler,
+		},
+		{
+			MethodName: "SnapshotDelete",
+			Handler:    _ModalClient_SnapshotDelete_Handler,
+		},
+		{
+			MethodName: "SnapshotGet",
+			Handler:    _ModalClient_SnapshotGet_Handler,
+		},
+		{
+			MethodName: "SnapshotWait",
+			Handler:    _ModalClient_SnapshotWait_Handler,
 		},
 		{
 			MethodName: "SpindleTokenMetricsLog",

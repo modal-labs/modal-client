@@ -380,6 +380,13 @@ enum ServerInferenceStatsStatus {
   SERVER_INFERENCE_STATS_STATUS_UNAVAILABLE = 3;
 }
 
+enum SnapshotStatus {
+  SNAPSHOT_STATUS_UNSPECIFIED = 0;
+  SNAPSHOT_STATUS_PENDING = 1;
+  SNAPSHOT_STATUS_COMPLETE = 2;
+  SNAPSHOT_STATUS_FAILED = 3;
+}
+
 enum TaskSnapshotBehavior {
   TASK_SNAPSHOT_BEHAVIOR_UNSPECIFIED = 0;
   TASK_SNAPSHOT_BEHAVIOR_SNAPSHOT = 1;
@@ -5351,6 +5358,44 @@ message SharedVolumeRemoveFileRequest {
   bool recursive = 3;
 }
 
+message SnapshotDeleteRequest {
+  string snapshot_id = 1;
+}
+
+message SnapshotDeleteResponse {}
+
+message SnapshotGetRequest {
+  string snapshot_id = 1;
+}
+
+message SnapshotGetResponse {
+  SnapshotMetadata metadata = 1;
+}
+
+message SnapshotMetadata {
+  string snapshot_id = 1;
+  SnapshotStatus status = 2;
+  // Root filesystem Image ID once durable, when the root filesystem was captured.
+  optional string root_filesystem_image_id = 3;
+  // Captured directory path -> Image ID once durable.
+  map<string, string> directory_image_ids = 8;
+  optional string memory_snapshot_id = 4;
+  optional string error_code = 5;
+  optional string error_message = 6;
+  double created_at = 7;
+}
+
+message SnapshotWaitRequest {
+  string snapshot_id = 1;
+  // Maximum time in seconds for this long-poll request to wait before
+  // returning the current status.
+  float timeout = 2;
+}
+
+message SnapshotWaitResponse {
+  SnapshotMetadata metadata = 1;
+}
+
 message SpindleTokenMetricsLogRequest {
   enum Kind {
     UNSPECIFIED = 0;
@@ -6518,6 +6563,11 @@ service ModalClient {
   rpc SharedVolumeListFilesStream(SharedVolumeListFilesRequest) returns (stream SharedVolumeListFilesResponse);
   rpc SharedVolumePutFile(SharedVolumePutFileRequest) returns (SharedVolumePutFileResponse);
   rpc SharedVolumeRemoveFile(SharedVolumeRemoveFileRequest) returns (google.protobuf.Empty);
+
+  // Snapshots
+  rpc SnapshotDelete(SnapshotDeleteRequest) returns (SnapshotDeleteResponse);
+  rpc SnapshotGet(SnapshotGetRequest) returns (SnapshotGetResponse);
+  rpc SnapshotWait(SnapshotWaitRequest) returns (SnapshotWaitResponse);
 
   // Spindle
   rpc SpindleTokenMetricsLog(SpindleTokenMetricsLogRequest) returns (google.protobuf.Empty);
