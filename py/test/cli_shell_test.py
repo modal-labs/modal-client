@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import click
 from grpclib import GRPCError, Status
 
-from modal import config as config_module
+from modal import App, Image, Sandbox, config as config_module
 from modal.cli.shell import _parse_experimental_options, _parse_sandbox_container_ref, _passed_forbidden_args, shell
 from modal.exception import InteractiveTimeoutError
 from modal_proto import api_pb2
@@ -118,6 +118,76 @@ def test_shell_unsuported_cmds_fails_on_windows(servicer, set_env_client, mock_s
 
 _V1_SANDBOX_ID = "sb-nGEijt9WbBMlGrsPH9FOaC"
 _V2_SANDBOX_ID = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+
+@skip_windows("modal shell is not supported on Windows.")
+@pytest.mark.parametrize("container_name", [None, "main", "sidecar"])
+@pytest.mark.parametrize("pty", [False, True])
+def test_shell_into_persistent_sandbox(servicer, set_env_client, mock_shell_pty, monkeypatch, container_name, pty):
+    monkeypatch.setenv("MODAL_USE_CONTROL_PLANE_SIDECAR_CREATE", "0")
+    app = App.lookup("persistent-app", create_if_missing=True)
+    sandbox = Sandbox.create(app=app, _experimental_persistent=True, timeout=None)
+    if container_name == "sidecar":
+        sandbox._experimental_sidecars.create("sleep", "1000", name=container_name, image=Image.from_id("im-123"))
+    fake_stdin, captured_out = mock_shell_pty
+    fake_stdin.clear()
+    fake_stdin.extend([b"exit\n"])
+    ref = sandbox.object_id + (f":{container_name}" if container_name else "")
+    args = ["shell", ref] if pty else ["shell", "--no-pty", "--cmd", "echo hi", ref]
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        run_cli_command(args)
+
+    assert len(ctx.get_requests("SxSandboxGet")) == 1
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not ctx.get_requests("TaskGetCommandRouterAccess")
+    assert not ctx.get_requests("SandboxWait")
+    (access,) = ctx.get_requests("SandboxGetCommandRouterAccess")
+    assert access.sandbox_id.startswith("sb-")
+    (request,) = tcr_ctx.get_requests("TaskExecStart")
+    assert request.task_id == servicer.sandbox_task_ids[access.sandbox_id]
+    assert list(request.command_args) == (["/bin/bash"] if pty else ["echo", "hi"])
+    assert bool(request.container_id) == (container_name == "sidecar")
+    if pty:
+        assert captured_out == [(1, servicer.shell_prompt)]
+
+
+@skip_windows("modal shell is not supported on Windows.")
+def test_shell_into_paused_persistent_sandbox_does_not_resume(servicer, set_env_client):
+    app = App.lookup("persistent-app", create_if_missing=True)
+    sandbox = Sandbox.create(app=app, _experimental_persistent=True, timeout=None)
+    sandbox._experimental_pause()
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        ctx.add_response("SandboxGetCommandRouterAccess", GRPCError(Status.FAILED_PRECONDITION, "Sandbox has finished"))
+        run_cli_command(
+            ["shell", "--no-pty", "--cmd", "echo hi", sandbox.object_id],
+            expected_exit_code=1,
+            expected_stderr="session has stopped",
+        )
+
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not tcr_ctx.get_requests("TaskExecStart")
+
+
+@skip_windows("modal shell is not supported on Windows.")
+@pytest.mark.parametrize("state", ["missing", "terminated"])
+def test_shell_into_unavailable_persistent_sandbox(servicer, set_env_client, state):
+    if state == "terminated":
+        app = App.lookup("persistent-app", create_if_missing=True)
+        sandbox = Sandbox.create(app=app, _experimental_persistent=True, timeout=None)
+        sandbox.terminate()
+        sandbox_id = sandbox.object_id
+    else:
+        sandbox_id = "sx-000000000000000000000000z"
+    with servicer.intercept() as ctx:
+        run_cli_command(
+            ["shell", "--no-pty", sandbox_id],
+            expected_exit_code=1,
+            expected_stderr="not found" if state == "missing" else "has been terminated",
+        )
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not ctx.get_requests("SandboxGetCommandRouterAccess")
 
 
 @skip_windows("modal shell is not supported on Windows.")
@@ -385,6 +455,8 @@ def test_shell_params_have_concrete_defaults():
         ("sb-abc123", "sb-abc123", None),
         ("sb-abc123:redis", "sb-abc123", "redis"),
         ("sb-abc123:my-container", "sb-abc123", "my-container"),
+        ("sx-0000000000000000000000001", "sx-0000000000000000000000001", None),
+        ("sx-0000000000000000000000001:redis", "sx-0000000000000000000000001", "redis"),
         ("ta-abc123", "ta-abc123", None),
         ("im-abc123", "im-abc123", None),
         ("app.py::my_func", "app.py::my_func", None),
@@ -422,6 +494,8 @@ def mock_shell_routing(monkeypatch):
         "sb-abc123",
         "ta-abc123",
         "sb-abc123:mycontainer",
+        "sx-0000000000000000000000001",
+        "sx-0000000000000000000000001:sidecar",
     ],
 )
 def test_shell_sb_ta_ref_routes_to_running_container(servicer, set_env_client, mock_shell_routing, ref):

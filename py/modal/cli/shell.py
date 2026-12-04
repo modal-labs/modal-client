@@ -18,7 +18,7 @@ from ..image import Image
 from ..mount import _Mount
 from ..runner import interactive_shell
 from ..sandbox import Sandbox
-from ..sandbox._common import SandboxVersion, _get_sandbox_version
+from ..sandbox._sandbox import _Sandbox
 from ..sandbox._sidecar import _MAIN_CONTAINER_NAME
 from ..sandbox.sandbox import _container_exec
 from ..secret import Secret
@@ -78,19 +78,23 @@ def _is_valid_modal_id(ref: str, prefix: str) -> bool:
     return ref.startswith(prefix) and len(ref[len(prefix) :]) > 0 and ref[len(prefix) :].isalnum()
 
 
+def _is_sandbox_id(ref: str) -> bool:
+    return any(_is_valid_modal_id(ref, f"{prefix}-") for prefix in _Sandbox._type_prefixes)
+
+
 def _parse_sandbox_container_ref(ref: str) -> tuple[str, str | None]:
     """Parse a sandbox:container reference into (sandbox_id, container_name).
 
-    Supports the pattern `sb-xyz:container_name` for accessing sandbox sidecars.
+    Supports session and persistent Sandbox IDs with an optional container name.
     Returns (ref, None) if no container name is specified.
     """
-    if _is_valid_modal_id(ref, "sb-"):
+    if _is_sandbox_id(ref):
         return ref, None
 
     if ":" in ref:
         parts = ref.split(":", 1)
         sandbox_id, container_name = parts[0], parts[1]
-        if _is_valid_modal_id(sandbox_id, "sb-") and container_name:
+        if _is_sandbox_id(sandbox_id) and container_name:
             return sandbox_id, container_name
 
     return ref, None
@@ -100,11 +104,11 @@ def _is_running_container_ref(ref: str | None) -> bool:
     if ref is None:
         return False
     sandbox_id, _ = _parse_sandbox_container_ref(ref)
-    return _is_valid_modal_id(sandbox_id, "sb-") or _is_valid_modal_id(ref, "ta-")
+    return _is_sandbox_id(sandbox_id) or _is_valid_modal_id(ref, "ta-")
 
 
-def _start_shell_in_sidecar_container(sandbox_id: str, container_name: str, cmd: str, pty: bool) -> None:
-    """Shell into a sidecar container within a sandbox."""
+def _start_shell_in_sandbox_container(sandbox_id: str, container_name: str | None, cmd: str, pty: bool) -> None:
+    """Shell into a Sandbox's main or sidecar container."""
     try:
         sandbox = Sandbox.from_id(sandbox_id)
     except NotFoundError:
@@ -113,7 +117,9 @@ def _start_shell_in_sidecar_container(sandbox_id: str, container_name: str, cmd:
         raise ClickException(f"Error connecting to Sandbox '{sandbox_id}': {str(e)}")
 
     try:
-        sandbox_container = sandbox._experimental_sidecars.get(name=container_name)
+        sandbox_container = (
+            sandbox if container_name is None else sandbox._experimental_sidecars.get(name=container_name)
+        )
         process: ContainerProcess[bytes] | ContainerProcess[str]
         if pty:
             # PTY output is raw terminal bytes, not text; strict UTF-8 decode
@@ -126,34 +132,25 @@ def _start_shell_in_sidecar_container(sandbox_id: str, container_name: str, cmd:
                 *shlex.split(cmd), pty=False, text=False, stdout=StreamType.STDOUT, stderr=StreamType.STDOUT
             )
             _ = process.wait()
-    except NotFoundError:
-        raise ClickException(f"Container '{container_name}' not found in Sandbox '{sandbox_id}'.")
     except Exception as e:
+        if container_name is None:
+            raise ClickException(f"Error connecting to Sandbox '{sandbox_id}': {str(e)}")
+        if isinstance(e, NotFoundError):
+            raise ClickException(f"Container '{container_name}' not found in Sandbox '{sandbox_id}'.")
         raise ClickException(f"Error exec-ing into container '{container_name}' in Sandbox '{sandbox_id}': {str(e)}")
 
 
 def _start_shell_in_running_container(ref: str, cmd: str, pty: bool) -> None:
     sandbox_id, container_name = _parse_sandbox_container_ref(ref)
 
-    if container_name is not None and container_name != _MAIN_CONTAINER_NAME:
-        return _start_shell_in_sidecar_container(sandbox_id, container_name, cmd, pty)
-
-    sandbox_id_v2: str | None = None
-
-    if _is_valid_modal_id(sandbox_id, "sb-"):
-        try:
-            sandbox = Sandbox.from_id(sandbox_id)
-            ref = sandbox._get_task_id()
-        except NotFoundError:
-            raise ClickException(f"Sandbox '{sandbox_id}' not found (is it still running?)")
-        except Exception as e:
-            raise ClickException(f"Error connecting to Sandbox '{sandbox_id}': {str(e)}")
-        if _get_sandbox_version(sandbox_id) == SandboxVersion.V2:
-            sandbox_id_v2 = sandbox_id
+    if _is_sandbox_id(sandbox_id):
+        if container_name == _MAIN_CONTAINER_NAME:
+            container_name = None
+        return _start_shell_in_sandbox_container(sandbox_id, container_name, cmd, pty)
 
     assert _is_valid_modal_id(ref, "ta-")
     try:
-        _container_exec(pty, container_id=ref, command=tuple(shlex.split(cmd)), sandbox_id_v2=sandbox_id_v2)
+        _container_exec(pty, container_id=ref, command=tuple(shlex.split(cmd)))
     except NotFoundError:
         raise ClickException(f"Container '{ref}' not found (is it still running?)")
     except Exception as e:

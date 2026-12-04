@@ -1453,19 +1453,11 @@ async def _container_exec(
     pty: bool,
     container_id: str = "",
     command: tuple[str, ...] = (),
-    sandbox_id_v2: str | None = None,
 ):
-    """Execute a command in a container.
-
-    For tasks belonging to V2 sandboxes, `sandbox_id_v2` may be set to the
-    sandbox ID; otherwise the V2 backend is used whenever the task ID itself
-    marks a V2 sandbox task.
-    """
+    """Execute a command in a container."""
     client = await _Client.from_env()
 
-    if sandbox_id_v2 is not None:
-        fetch_access = v2_command_router_access_fetcher(client, sandbox_id=sandbox_id_v2)
-    elif _is_v2_task_id(container_id):
+    if _is_v2_task_id(container_id):
         fetch_access = v2_command_router_access_fetcher(client, task_id=container_id)
     else:
         fetch_access = v1_command_router_access_fetcher(client, container_id)
