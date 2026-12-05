@@ -10,7 +10,7 @@ import time
 import typing
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from google.protobuf.message import Message
@@ -34,7 +34,7 @@ from .._utils.async_utils import TaskContext
 from .._utils.deprecation import deprecation_warning
 from .._utils.function_utils import parse_gpu_config
 from .._utils.grpc_utils import Retry
-from .._utils.mount_utils import validate_volumes, validate_volumes_by_object_id
+from .._utils.mount_utils import validate_mounted_objects, validate_volumes_by_object_id
 from .._utils.name_utils import check_object_name
 from .._utils.sandbox_fs_utils import is_absolute_sandbox_path
 from ..client import _Client
@@ -383,7 +383,10 @@ def split_volumes(
     volumes: Mapping[str | PurePosixPath, _Volume | _CloudBucketMount],
 ) -> tuple[list[tuple[str, _Volume]], list[tuple[str, _CloudBucketMount]]]:
     """Validate the volume mapping of a new Sandbox and split it into Volumes and cloud bucket mounts."""
-    mounted_objects = validate_volumes(volumes)
+    if not isinstance(volumes, dict):
+        raise InvalidError(f"`volumes` should be a dict[str | PurePosixPath, Volume], got {type(volumes)} instead")
+    mount_points = [(PurePath(p).as_posix(), v) for p, v in volumes.items()]
+    mounted_objects = validate_mounted_objects(mount_points)
     validated_volumes = [(k, v) for k, v in mounted_objects if isinstance(v, _Volume)]
     cloud_bucket_mounts = [(k, v) for k, v in mounted_objects if isinstance(v, _CloudBucketMount)]
     return validated_volumes, cloud_bucket_mounts

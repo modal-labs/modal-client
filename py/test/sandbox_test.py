@@ -1145,6 +1145,36 @@ def test_sandbox_drive_letter_workdir(app, servicer):
         sb.exec("echo", "hi", workdir="C:relative")
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (r"C:\modal\vol", "C:/modal/vol" if os.name == "nt" else r"C:\modal\vol"),
+        ("C:/data", "C:/data"),
+        ("V:\\", "V:/" if os.name == "nt" else "V:\\"),
+        ("W:", "W:"),
+        (r"\data\child", "/data/child" if os.name == "nt" else r"\data\child"),
+        ("/extra", "/extra"),
+        ("/root", "/root"),
+        ("/tmp", "/tmp"),
+    ],
+)
+def test_sandbox_mount_paths_deferred_to_server(app, servicer, path, expected):
+    volume = Volume.from_name("my-volume", create_if_missing=True)
+    bucket = modal.CloudBucketMount(bucket_name="my-bucket")
+    Sandbox.create(app=app, volumes={path: volume, "S:": bucket})
+    definition = servicer.sandbox_defs[0]
+    assert [mount.mount_path for mount in definition.volume_mounts] == [expected]
+    assert [mount.mount_path for mount in definition.cloud_bucket_mounts] == ["S:"]
+
+
+@pytest.mark.parametrize(("path", "expected"), [("/data/", "/data"), ("/data//x", "/data/x"), ("/./data", "/data")])
+def test_sandbox_mount_paths_collapse_redundant_separators(app, servicer, path, expected):
+    volume = Volume.from_name("my-volume", create_if_missing=True)
+    Sandbox.create(app=app, volumes={path: volume})
+    definition = servicer.sandbox_defs[0]
+    assert [mount.mount_path for mount in definition.volume_mounts] == [expected]
+
+
 @skip_non_subprocess
 def test_sandbox_on_app_lookup(client, servicer, sandbox_subprocess):
     app = App.lookup("my-app", create_if_missing=True, client=client)

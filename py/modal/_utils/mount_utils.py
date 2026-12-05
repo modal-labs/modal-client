@@ -43,7 +43,12 @@ def validate_mount_points(
 def validate_volumes(
     volumes: Mapping[str | PurePosixPath, _Volume | _CloudBucketMount],
 ) -> Sequence[tuple[str, _Volume | _CloudBucketMount]]:
-    validated_volumes = validate_mount_points("Volume", volumes)
+    return validate_mounted_objects(validate_mount_points("Volume", volumes))
+
+
+def validate_mounted_objects(
+    validated_volumes: Sequence[tuple[str, _Volume | _CloudBucketMount]],
+) -> Sequence[tuple[str, _Volume | _CloudBucketMount]]:
     # We don't support mounting a modal.Volume in more than one location,
     # but the same CloudBucketMount object can be used in more than one location.
     volume_to_paths: dict[_Volume, list[str]] = {}
