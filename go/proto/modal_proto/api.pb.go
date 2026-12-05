@@ -22476,6 +22476,7 @@ type EndpointCreateRequest struct {
 	xxx_hidden_SharedEndpointNoticeAcknowledged bool                       `protobuf:"varint,11,opt,name=shared_endpoint_notice_acknowledged,json=sharedEndpointNoticeAcknowledged,proto3"`
 	xxx_hidden_RecipeId                         *string                    `protobuf:"bytes,12,opt,name=recipe_id,json=recipeId,proto3,oneof"`
 	xxx_hidden_AutoscalerSettings               *AutoscalerSettings        `protobuf:"bytes,13,opt,name=autoscaler_settings,json=autoscalerSettings,proto3,oneof"`
+	xxx_hidden_FrontierRecipeJson               *string                    `protobuf:"bytes,14,opt,name=frontier_recipe_json,json=frontierRecipeJson,proto3,oneof"`
 	XXX_raceDetectHookData                      protoimpl.RaceDetectHookData
 	XXX_presence                                [1]uint32
 	unknownFields                               protoimpl.UnknownFields
@@ -22601,6 +22602,16 @@ func (x *EndpointCreateRequest) GetAutoscalerSettings() *AutoscalerSettings {
 	return nil
 }
 
+func (x *EndpointCreateRequest) GetFrontierRecipeJson() string {
+	if x != nil {
+		if x.xxx_hidden_FrontierRecipeJson != nil {
+			return *x.xxx_hidden_FrontierRecipeJson
+		}
+		return ""
+	}
+	return ""
+}
+
 func (x *EndpointCreateRequest) SetName(v string) {
 	x.xxx_hidden_Name = v
 }
@@ -22647,11 +22658,16 @@ func (x *EndpointCreateRequest) SetSharedEndpointNoticeAcknowledged(v bool) {
 
 func (x *EndpointCreateRequest) SetRecipeId(v string) {
 	x.xxx_hidden_RecipeId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 14)
 }
 
 func (x *EndpointCreateRequest) SetAutoscalerSettings(v *AutoscalerSettings) {
 	x.xxx_hidden_AutoscalerSettings = v
+}
+
+func (x *EndpointCreateRequest) SetFrontierRecipeJson(v string) {
+	x.xxx_hidden_FrontierRecipeJson = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 14)
 }
 
 func (x *EndpointCreateRequest) HasComputeRegion() bool {
@@ -22682,6 +22698,13 @@ func (x *EndpointCreateRequest) HasAutoscalerSettings() bool {
 	return x.xxx_hidden_AutoscalerSettings != nil
 }
 
+func (x *EndpointCreateRequest) HasFrontierRecipeJson() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 13)
+}
+
 func (x *EndpointCreateRequest) ClearComputeRegion() {
 	x.xxx_hidden_ComputeRegion = nil
 }
@@ -22697,6 +22720,11 @@ func (x *EndpointCreateRequest) ClearRecipeId() {
 
 func (x *EndpointCreateRequest) ClearAutoscalerSettings() {
 	x.xxx_hidden_AutoscalerSettings = nil
+}
+
+func (x *EndpointCreateRequest) ClearFrontierRecipeJson() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 13)
+	x.xxx_hidden_FrontierRecipeJson = nil
 }
 
 type EndpointCreateRequest_builder struct {
@@ -22718,6 +22746,8 @@ type EndpointCreateRequest_builder struct {
 	// Dedicated endpoints only. Fields that are set override the model's default autoscaling
 	// configuration. Target concurrency and scaledown rate limits are not supported.
 	AutoscalerSettings *AutoscalerSettings
+	// Requires Modal admin access. Dedicated endpoints only; mutually exclusive with recipe_id.
+	FrontierRecipeJson *string
 }
 
 func (b0 EndpointCreateRequest_builder) Build() *EndpointCreateRequest {
@@ -22736,10 +22766,14 @@ func (b0 EndpointCreateRequest_builder) Build() *EndpointCreateRequest {
 	x.xxx_hidden_ServingMode = b.ServingMode
 	x.xxx_hidden_SharedEndpointNoticeAcknowledged = b.SharedEndpointNoticeAcknowledged
 	if b.RecipeId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 11, 14)
 		x.xxx_hidden_RecipeId = b.RecipeId
 	}
 	x.xxx_hidden_AutoscalerSettings = b.AutoscalerSettings
+	if b.FrontierRecipeJson != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 14)
+		x.xxx_hidden_FrontierRecipeJson = b.FrontierRecipeJson
+	}
 	return m0
 }
 
@@ -84262,7 +84296,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\bexplicit\x18\x03 \x01(\v27.modal.client.EndpointComputeRegionSpec.ExplicitRegionsH\x00R\bexplicit\x1a+\n" +
 	"\x0fExplicitRegions\x12\x18\n" +
 	"\aregions\x18\x01 \x03(\tR\aregionsB\v\n" +
-	"\tplacement\"\x9a\x06\n" +
+	"\tplacement\"\xea\x06\n" +
 	"\x15EndpointCreateRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12#\n" +
@@ -84277,10 +84311,12 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	" \x01(\x0e2!.modal.client.EndpointServingModeR\vservingMode\x12M\n" +
 	"#shared_endpoint_notice_acknowledged\x18\v \x01(\bR sharedEndpointNoticeAcknowledged\x12 \n" +
 	"\trecipe_id\x18\f \x01(\tH\x00R\brecipeId\x88\x01\x01\x12V\n" +
-	"\x13autoscaler_settings\x18\r \x01(\v2 .modal.client.AutoscalerSettingsH\x01R\x12autoscalerSettings\x88\x01\x01B\f\n" +
+	"\x13autoscaler_settings\x18\r \x01(\v2 .modal.client.AutoscalerSettingsH\x01R\x12autoscalerSettings\x88\x01\x01\x125\n" +
+	"\x14frontier_recipe_json\x18\x0e \x01(\tH\x02R\x12frontierRecipeJson\x88\x01\x01B\f\n" +
 	"\n" +
 	"_recipe_idB\x16\n" +
-	"\x14_autoscaler_settings\"\x98\x01\n" +
+	"\x14_autoscaler_settingsB\x17\n" +
+	"\x15_frontier_recipe_json\"\x98\x01\n" +
 	"\x16EndpointCreateResponse\x12\x1f\n" +
 	"\vendpoint_id\x18\x01 \x01(\tR\n" +
 	"endpointId\x12*\n" +
