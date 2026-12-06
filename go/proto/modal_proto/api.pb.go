@@ -25940,6 +25940,7 @@ type EnvironmentListItem struct {
 	xxx_hidden_CanManage                     bool                   `protobuf:"varint,20,opt,name=can_manage,json=canManage,proto3,oneof"`
 	xxx_hidden_CreatedBy                     *string                `protobuf:"bytes,21,opt,name=created_by,json=createdBy,proto3,oneof"`
 	xxx_hidden_CreatedByAvatarUrl            *string                `protobuf:"bytes,22,opt,name=created_by_avatar_url,json=createdByAvatarUrl,proto3,oneof"`
+	xxx_hidden_CreatedByUserId               *string                `protobuf:"bytes,23,opt,name=created_by_user_id,json=createdByUserId,proto3,oneof"`
 	XXX_raceDetectHookData                   protoimpl.RaceDetectHookData
 	XXX_presence                             [1]uint32
 	unknownFields                            protoimpl.UnknownFields
@@ -26138,6 +26139,16 @@ func (x *EnvironmentListItem) GetCreatedByAvatarUrl() string {
 	return ""
 }
 
+func (x *EnvironmentListItem) GetCreatedByUserId() string {
+	if x != nil {
+		if x.xxx_hidden_CreatedByUserId != nil {
+			return *x.xxx_hidden_CreatedByUserId
+		}
+		return ""
+	}
+	return ""
+}
+
 func (x *EnvironmentListItem) SetName(v string) {
 	x.xxx_hidden_Name = v
 }
@@ -26164,12 +26175,12 @@ func (x *EnvironmentListItem) SetEnvironmentId(v string) {
 
 func (x *EnvironmentListItem) SetMaxConcurrentTasks(v int32) {
 	x.xxx_hidden_MaxConcurrentTasks = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 23)
 }
 
 func (x *EnvironmentListItem) SetMaxConcurrentGpus(v int32) {
 	x.xxx_hidden_MaxConcurrentGpus = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 23)
 }
 
 func (x *EnvironmentListItem) SetCurrentConcurrentTasks(v int32) {
@@ -26182,7 +26193,7 @@ func (x *EnvironmentListItem) SetCurrentConcurrentGpus(v int32) {
 
 func (x *EnvironmentListItem) SetCycleBudgetDollars(v float64) {
 	x.xxx_hidden_CycleBudgetDollars = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 23)
 }
 
 func (x *EnvironmentListItem) SetEffectiveCycleSpendLimit(v float64) {
@@ -26203,37 +26214,42 @@ func (x *EnvironmentListItem) SetEnvironmentType(v EnvironmentType) {
 
 func (x *EnvironmentListItem) SetDefaultMemberRole(v EnvironmentRole) {
 	x.xxx_hidden_DefaultMemberRole = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 23)
 }
 
 func (x *EnvironmentListItem) SetBlockUnauthenticatedResources(v bool) {
 	x.xxx_hidden_BlockUnauthenticatedResources = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 23)
 }
 
 func (x *EnvironmentListItem) SetEffectiveRole(v EnvironmentRole) {
 	x.xxx_hidden_EffectiveRole = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 17, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 17, 23)
 }
 
 func (x *EnvironmentListItem) SetImageBuilderVersion(v string) {
 	x.xxx_hidden_ImageBuilderVersion = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 18, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 18, 23)
 }
 
 func (x *EnvironmentListItem) SetCanManage(v bool) {
 	x.xxx_hidden_CanManage = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 19, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 19, 23)
 }
 
 func (x *EnvironmentListItem) SetCreatedBy(v string) {
 	x.xxx_hidden_CreatedBy = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 20, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 20, 23)
 }
 
 func (x *EnvironmentListItem) SetCreatedByAvatarUrl(v string) {
 	x.xxx_hidden_CreatedByAvatarUrl = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 21, 22)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 21, 23)
+}
+
+func (x *EnvironmentListItem) SetCreatedByUserId(v string) {
+	x.xxx_hidden_CreatedByUserId = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 22, 23)
 }
 
 func (x *EnvironmentListItem) HasMaxConcurrentTasks() bool {
@@ -26306,6 +26322,13 @@ func (x *EnvironmentListItem) HasCreatedByAvatarUrl() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 21)
 }
 
+func (x *EnvironmentListItem) HasCreatedByUserId() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 22)
+}
+
 func (x *EnvironmentListItem) ClearMaxConcurrentTasks() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
 	x.xxx_hidden_MaxConcurrentTasks = 0
@@ -26356,6 +26379,11 @@ func (x *EnvironmentListItem) ClearCreatedByAvatarUrl() {
 	x.xxx_hidden_CreatedByAvatarUrl = nil
 }
 
+func (x *EnvironmentListItem) ClearCreatedByUserId() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 22)
+	x.xxx_hidden_CreatedByUserId = nil
+}
+
 type EnvironmentListItem_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -26381,6 +26409,7 @@ type EnvironmentListItem_builder struct {
 	CanManage                     *bool
 	CreatedBy                     *string
 	CreatedByAvatarUrl            *string
+	CreatedByUserId               *string
 }
 
 func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
@@ -26394,17 +26423,17 @@ func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
 	x.xxx_hidden_IsManaged = b.IsManaged
 	x.xxx_hidden_EnvironmentId = b.EnvironmentId
 	if b.MaxConcurrentTasks != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 23)
 		x.xxx_hidden_MaxConcurrentTasks = *b.MaxConcurrentTasks
 	}
 	if b.MaxConcurrentGpus != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 23)
 		x.xxx_hidden_MaxConcurrentGpus = *b.MaxConcurrentGpus
 	}
 	x.xxx_hidden_CurrentConcurrentTasks = b.CurrentConcurrentTasks
 	x.xxx_hidden_CurrentConcurrentGpus = b.CurrentConcurrentGpus
 	if b.CycleBudgetDollars != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 23)
 		x.xxx_hidden_CycleBudgetDollars = *b.CycleBudgetDollars
 	}
 	x.xxx_hidden_EffectiveCycleSpendLimit = b.EffectiveCycleSpendLimit
@@ -26412,32 +26441,36 @@ func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
 	x.xxx_hidden_SpendLimitReached = b.SpendLimitReached
 	x.xxx_hidden_EnvironmentType = b.EnvironmentType
 	if b.DefaultMemberRole != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 23)
 		x.xxx_hidden_DefaultMemberRole = *b.DefaultMemberRole
 	}
 	if b.BlockUnauthenticatedResources != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 23)
 		x.xxx_hidden_BlockUnauthenticatedResources = *b.BlockUnauthenticatedResources
 	}
 	if b.EffectiveRole != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 17, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 17, 23)
 		x.xxx_hidden_EffectiveRole = *b.EffectiveRole
 	}
 	if b.ImageBuilderVersion != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 18, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 18, 23)
 		x.xxx_hidden_ImageBuilderVersion = b.ImageBuilderVersion
 	}
 	if b.CanManage != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 19, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 19, 23)
 		x.xxx_hidden_CanManage = *b.CanManage
 	}
 	if b.CreatedBy != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 20, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 20, 23)
 		x.xxx_hidden_CreatedBy = b.CreatedBy
 	}
 	if b.CreatedByAvatarUrl != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 21, 22)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 21, 23)
 		x.xxx_hidden_CreatedByAvatarUrl = b.CreatedByAvatarUrl
+	}
+	if b.CreatedByUserId != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 22, 23)
+		x.xxx_hidden_CreatedByUserId = b.CreatedByUserId
 	}
 	return m0
 }
@@ -73586,14 +73619,15 @@ func (b0 WebhookConfig_builder) Build() *WebhookConfig {
 }
 
 type WebhookToken struct {
-	state                protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_TokenId   string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3"`
-	xxx_hidden_CreatedAt float64                `protobuf:"fixed64,2,opt,name=created_at,json=createdAt,proto3"`
-	xxx_hidden_Scoped    bool                   `protobuf:"varint,3,opt,name=scoped,proto3"`
-	xxx_hidden_Name      string                 `protobuf:"bytes,4,opt,name=name,proto3"`
-	xxx_hidden_CreatedBy *UserIdentity          `protobuf:"bytes,5,opt,name=created_by,json=createdBy,proto3"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state                         protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_TokenId            string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3"`
+	xxx_hidden_CreatedAt          float64                `protobuf:"fixed64,2,opt,name=created_at,json=createdAt,proto3"`
+	xxx_hidden_Scoped             bool                   `protobuf:"varint,3,opt,name=scoped,proto3"`
+	xxx_hidden_Name               string                 `protobuf:"bytes,4,opt,name=name,proto3"`
+	xxx_hidden_CreatedBy          *UserIdentity          `protobuf:"bytes,5,opt,name=created_by,json=createdBy,proto3"`
+	xxx_hidden_CreatedByAvatarUrl string                 `protobuf:"bytes,6,opt,name=created_by_avatar_url,json=createdByAvatarUrl,proto3"`
+	unknownFields                 protoimpl.UnknownFields
+	sizeCache                     protoimpl.SizeCache
 }
 
 func (x *WebhookToken) Reset() {
@@ -73656,6 +73690,13 @@ func (x *WebhookToken) GetCreatedBy() *UserIdentity {
 	return nil
 }
 
+func (x *WebhookToken) GetCreatedByAvatarUrl() string {
+	if x != nil {
+		return x.xxx_hidden_CreatedByAvatarUrl
+	}
+	return ""
+}
+
 func (x *WebhookToken) SetTokenId(v string) {
 	x.xxx_hidden_TokenId = v
 }
@@ -73676,6 +73717,10 @@ func (x *WebhookToken) SetCreatedBy(v *UserIdentity) {
 	x.xxx_hidden_CreatedBy = v
 }
 
+func (x *WebhookToken) SetCreatedByAvatarUrl(v string) {
+	x.xxx_hidden_CreatedByAvatarUrl = v
+}
+
 func (x *WebhookToken) HasCreatedBy() bool {
 	if x == nil {
 		return false
@@ -73690,11 +73735,12 @@ func (x *WebhookToken) ClearCreatedBy() {
 type WebhookToken_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	TokenId   string
-	CreatedAt float64
-	Scoped    bool
-	Name      string
-	CreatedBy *UserIdentity
+	TokenId            string
+	CreatedAt          float64
+	Scoped             bool
+	Name               string
+	CreatedBy          *UserIdentity
+	CreatedByAvatarUrl string
 }
 
 func (b0 WebhookToken_builder) Build() *WebhookToken {
@@ -73706,6 +73752,7 @@ func (b0 WebhookToken_builder) Build() *WebhookToken {
 	x.xxx_hidden_Scoped = b.Scoped
 	x.xxx_hidden_Name = b.Name
 	x.xxx_hidden_CreatedBy = b.CreatedBy
+	x.xxx_hidden_CreatedByAvatarUrl = b.CreatedByAvatarUrl
 	return m0
 }
 
@@ -84536,8 +84583,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x13has_role_assignment\x18\f \x01(\bH\x01R\x11hasRoleAssignment\x88\x01\x01B\x1f\n" +
 	"\x1d_inherits_default_member_roleB\x16\n" +
 	"\x14_has_role_assignmentB\x16\n" +
-	"\x14_default_member_role\"\xdd\n" +
-	"\n" +
+	"\x14_default_member_role\"\xa6\v\n" +
 	"\x13EnvironmentListItem\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\x0ewebhook_suffix\x18\x02 \x01(\tR\rwebhookSuffix\x12\x1d\n" +
@@ -84565,7 +84611,9 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"can_manage\x18\x14 \x01(\bH\aR\tcanManage\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"created_by\x18\x15 \x01(\tH\bR\tcreatedBy\x88\x01\x01\x126\n" +
-	"\x15created_by_avatar_url\x18\x16 \x01(\tH\tR\x12createdByAvatarUrl\x88\x01\x01B\x17\n" +
+	"\x15created_by_avatar_url\x18\x16 \x01(\tH\tR\x12createdByAvatarUrl\x88\x01\x01\x120\n" +
+	"\x12created_by_user_id\x18\x17 \x01(\tH\n" +
+	"R\x0fcreatedByUserId\x88\x01\x01B\x17\n" +
 	"\x15_max_concurrent_tasksB\x16\n" +
 	"\x14_max_concurrent_gpusB\x17\n" +
 	"\x15_cycle_budget_dollarsB\x16\n" +
@@ -84575,7 +84623,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x16_image_builder_versionB\r\n" +
 	"\v_can_manageB\r\n" +
 	"\v_created_byB\x18\n" +
-	"\x16_created_by_avatar_url\"R\n" +
+	"\x16_created_by_avatar_urlB\x15\n" +
+	"\x13_created_by_user_id\"R\n" +
 	"\x17EnvironmentListResponse\x127\n" +
 	"\x05items\x18\x02 \x03(\v2!.modal.client.EnvironmentListItemR\x05items\"\xb2\x01\n" +
 	"\x13EnvironmentMetadata\x12\x12\n" +
@@ -87385,7 +87434,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x11web_endpoint_docs\x18\t \x01(\bR\x0fwebEndpointDocs\x12.\n" +
 	"\x13requires_proxy_auth\x18\n" +
 	" \x01(\bR\x11requiresProxyAuth\x12)\n" +
-	"\x10ephemeral_suffix\x18\v \x01(\tR\x0fephemeralSuffix\"\xaf\x01\n" +
+	"\x10ephemeral_suffix\x18\v \x01(\tR\x0fephemeralSuffix\"\xe2\x01\n" +
 	"\fWebhookToken\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12\x1d\n" +
 	"\n" +
@@ -87393,7 +87442,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x06scoped\x18\x03 \x01(\bR\x06scoped\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x129\n" +
 	"\n" +
-	"created_by\x18\x05 \x01(\v2\x1a.modal.client.UserIdentityR\tcreatedBy\"G\n" +
+	"created_by\x18\x05 \x01(\v2\x1a.modal.client.UserIdentityR\tcreatedBy\x121\n" +
+	"\x15created_by_avatar_url\x18\x06 \x01(\tR\x12createdByAvatarUrl\"G\n" +
 	"\x19WebhookTokenCreateRequest\x12\x16\n" +
 	"\x06scoped\x18\x01 \x01(\bR\x06scoped\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\"e\n" +

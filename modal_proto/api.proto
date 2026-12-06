@@ -2176,6 +2176,7 @@ message EnvironmentListItem {
   optional bool can_manage = 20;
   optional string created_by = 21;
   optional string created_by_avatar_url = 22;
+  optional string created_by_user_id = 23;
 }
 
 message EnvironmentListResponse {
@@ -6132,6 +6133,7 @@ message WebhookToken {
   bool scoped = 3;
   string name = 4;
   UserIdentity created_by = 5;
+  string created_by_avatar_url = 6;
 }
 
 message WebhookTokenCreateRequest {
