@@ -816,6 +816,8 @@ def test_persistent_sandbox_unsupported_operations(app, client):
         sb.set_tags({"a": "b"})
     with pytest.raises(NotImplementedError, match="Memory snapshots"):
         sb._experimental_snapshot()
+    with pytest.raises(NotImplementedError, match="Status"):
+        sb.status()
     with pytest.raises(NotImplementedError, match="network access"):
         sb._experimental_set_outbound_network_policy(outbound_cidr_allowlist=["10.0.0.0/8"])
     with pytest.raises(InvalidError, match="can't be changed"):

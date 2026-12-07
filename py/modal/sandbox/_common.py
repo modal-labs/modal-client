@@ -58,7 +58,7 @@ from ..mount import _Mount
 from ..proxy import _Proxy
 from ..secret import _resolvable_secrets, _Secret, _secret_sources
 from ..stream_type import StreamType
-from ..types import SandboxRuntime
+from ..types import SandboxRuntime, SandboxStatus
 from ..volume import _Volume, _volume_to_mount_proto
 from ._snapshot import _SandboxSnapshot
 from ._task_command_router_client import TaskCommandRouterClient
@@ -244,6 +244,12 @@ def _get_sandbox_version(sandbox_id: str) -> SandboxVersion:
     if _is_v1_sandbox_id(sandbox_id):
         return SandboxVersion.V1
     return SandboxVersion.V2
+
+
+async def auth_metadata(client: _Client) -> list[tuple[str, str]]:
+    assert client._auth_token_manager
+    auth_token = await client._auth_token_manager.get_token()
+    return [("x-modal-auth-token", auth_token)]
 
 
 def _result_returncode(result: api_pb2.GenericResult | None) -> int | None:
@@ -822,6 +828,8 @@ class SandboxImpl(Protocol):
         ...
 
     async def poll(self) -> None: ...
+
+    async def status(self) -> SandboxStatus: ...
 
     async def tunnels(self, timeout: int) -> dict[int, Tunnel]: ...
 

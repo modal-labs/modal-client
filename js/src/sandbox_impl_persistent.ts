@@ -33,6 +33,7 @@ import {
   type SandboxReloadVolumesParams,
   type SandboxSnapshotDirectoryParams,
   type SandboxSnapshotFilesystemParams,
+  type SandboxStatus,
   type SandboxUpdateNetworkPolicyParams,
   type Tunnel,
   buildSandboxCreateV2RequestProto,
@@ -638,6 +639,12 @@ export class SandboxImplPersistent implements SandboxImpl {
       else await this.#sessionForReads();
     }
     return this.#terminated ? getReturnCode(TERMINATED_RESULT) : null;
+  }
+
+  async status(): Promise<SandboxStatus> {
+    throw new InvalidError(
+      "Status isn't supported for persistent Sandboxes yet.",
+    );
   }
 
   async waitForScheduling(timeoutMs: number): Promise<void> {

@@ -32,7 +32,7 @@ from modal.exception import (
     InvalidError,
     ServerWarning,
 )
-from modal.sandbox._impl_v2 import auth_metadata
+from modal.sandbox._common import auth_metadata
 from modal_proto import api_pb2
 
 from .supports.skip import skip_bazel, skip_windows, skip_windows_unix_socket

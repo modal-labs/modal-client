@@ -15,6 +15,8 @@ import (
 	"github.com/modal-labs/modal-client/go/internal/grpcmock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"github.com/onsi/gomega"
@@ -948,6 +950,218 @@ func TestSandboxV2ListMock(t *testing.T) {
 		ids = append(ids, s.SandboxID)
 	}
 	g.Expect(ids).To(gomega.Equal([]string{validV2SandboxID}))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func handleSandboxGetStatus(g *gomega.WithT, mock *grpcmock.MockClient, sandboxID string, status *pb.SandboxStatus) {
+	grpcmock.HandleUnary(mock, "SandboxGetStatus",
+		func(req *pb.SandboxGetStatusRequest) (*pb.SandboxGetStatusResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sandboxID))
+			return pb.SandboxGetStatusResponse_builder{Status: status}.Build(), nil
+		})
+}
+
+func TestSandboxStatusMock(t *testing.T) {
+	t.Parallel()
+
+	for _, sandboxID := range []string{validV1SandboxID, validV2SandboxID} {
+		t.Run(sandboxID, func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+			ctx := t.Context()
+			mock := newGRPCMockClient(t)
+
+			handleSandboxGetStatus(g, mock, sandboxID, pb.SandboxStatus_builder{
+				State:     pb.SandboxStatus_STATE_READY,
+				StateStr:  "ready",
+				Since:     timestamppb.New(time.Unix(1_700_000_000, 0)),
+				IsRunning: true,
+			}.Build())
+			handleSandboxGetStatus(g, mock, sandboxID, pb.SandboxStatus_builder{
+				State:                pb.SandboxStatus_STATE_TERMINATED,
+				StateStr:             "terminated",
+				TerminationReason:    pb.SandboxStatus_TERMINATION_REASON_FAILED,
+				TerminationReasonStr: "failed",
+				ExitCode:             proto.Int32(3),
+				Message:              proto.String("boom"),
+				Since:                timestamppb.New(time.Unix(1_700_000_100, 0)),
+				TerminatedWithError:  proto.Bool(true),
+			}.Build())
+
+			sb, err := mock.Sandboxes.FromID(ctx, sandboxID, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+			st, err := sb.Status(ctx, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+			g.Expect(st.State).To(gomega.Equal(modal.SandboxStateReady))
+			g.Expect(st.StateName).To(gomega.Equal("ready"))
+			g.Expect(st.IsRunning).To(gomega.BeTrue())
+			g.Expect(st.TerminationReason).To(gomega.BeEmpty())
+			g.Expect(st.TerminationReasonName).To(gomega.BeEmpty())
+			g.Expect(st.ExitCode).To(gomega.BeNil())
+			g.Expect(st.Deadline).To(gomega.BeNil())
+			g.Expect(st.TerminatedWithError).To(gomega.BeNil())
+			g.Expect(st.Since).To(gomega.BeTemporally("==", time.Unix(1_700_000_000, 0)))
+
+			st, err = sb.Status(ctx, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+			g.Expect(st.State).To(gomega.Equal(modal.SandboxStateTerminated))
+			g.Expect(st.StateName).To(gomega.Equal("terminated"))
+			g.Expect(st.TerminationReason).To(gomega.Equal(modal.SandboxTerminationReasonFailed))
+			g.Expect(st.TerminationReasonName).To(gomega.Equal("failed"))
+			g.Expect(st.ExitCode).To(gomega.HaveValue(gomega.Equal(3)))
+			g.Expect(st.Message).To(gomega.Equal("boom"))
+			g.Expect(st.TerminatedWithError).To(gomega.HaveValue(gomega.BeTrue()))
+
+			// A terminal status never changes, so it isn't requested again.
+			again, err := sb.Status(ctx, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+			g.Expect(again).To(gomega.Equal(st))
+			g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+		})
+	}
+}
+
+func TestSandboxStatusTerminatingMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	ctx := t.Context()
+	mock := newGRPCMockClient(t)
+
+	handleSandboxGetStatus(g, mock, validV2SandboxID, pb.SandboxStatus_builder{
+		State:     pb.SandboxStatus_STATE_TERMINATING,
+		StateStr:  "terminating",
+		Since:     timestamppb.New(time.Unix(1_700_000_000, 0)),
+		Deadline:  timestamppb.New(time.Unix(1_700_000_030, 0)),
+		IsRunning: true,
+	}.Build())
+
+	sb, err := mock.Sandboxes.FromID(ctx, validV2SandboxID, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	st, err := sb.Status(ctx, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(st.State).To(gomega.Equal(modal.SandboxStateTerminating))
+	// The reason a Sandbox is terminating may not be reported yet.
+	g.Expect(st.TerminationReason).To(gomega.Equal(modal.SandboxTerminationReasonUnknown))
+	g.Expect(st.TerminationReasonName).To(gomega.Equal("unknown"))
+	g.Expect(st.Deadline).To(gomega.HaveValue(gomega.BeTemporally("==", time.Unix(1_700_000_030, 0))))
+	g.Expect(st.TerminatedWithError).To(gomega.BeNil())
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestSandboxStatusTerminatedForUnknownReasonMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	ctx := t.Context()
+	mock := newGRPCMockClient(t)
+
+	handleSandboxGetStatus(g, mock, validV2SandboxID, pb.SandboxStatus_builder{
+		State:               pb.SandboxStatus_STATE_TERMINATED,
+		StateStr:            "terminated",
+		TerminationReason:   pb.SandboxStatus_TERMINATION_REASON_UNSPECIFIED,
+		Since:               timestamppb.New(time.Unix(1_700_000_000, 0)),
+		TerminatedWithError: proto.Bool(true),
+	}.Build())
+
+	sb, err := mock.Sandboxes.FromID(ctx, validV2SandboxID, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	st, err := sb.Status(ctx, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(st.TerminationReason).To(gomega.Equal(modal.SandboxTerminationReasonUnknown))
+	g.Expect(st.TerminationReasonName).To(gomega.Equal("unknown"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestSandboxStatusValuesNewerThanSDKMock(t *testing.T) {
+	t.Parallel()
+
+	// Enum values a later version of the API may add, which this SDK doesn't know.
+	const newerState = pb.SandboxStatus_State(1000)
+	const newerReason = pb.SandboxStatus_TerminationReason(1000)
+
+	cases := []struct {
+		name            string
+		stateFallbacks  []pb.SandboxStatus_State
+		reasonFallbacks []pb.SandboxStatus_TerminationReason
+		wantState       modal.SandboxState
+		wantReason      modal.SandboxTerminationReason
+		wantReasonName  string
+	}{
+		{
+			name:            "known fallbacks",
+			stateFallbacks:  []pb.SandboxStatus_State{newerState + 1, pb.SandboxStatus_STATE_TERMINATED},
+			reasonFallbacks: []pb.SandboxStatus_TerminationReason{pb.SandboxStatus_TERMINATION_REASON_PREEMPTED},
+			wantState:       modal.SandboxStateTerminated,
+			wantReason:      modal.SandboxTerminationReasonPreempted,
+			wantReasonName:  "evicted",
+		},
+		{
+			name:           "no known reason fallback",
+			stateFallbacks: []pb.SandboxStatus_State{pb.SandboxStatus_STATE_TERMINATED},
+			wantState:      modal.SandboxStateTerminated,
+			wantReason:     modal.SandboxTerminationReasonUnknown,
+			wantReasonName: "evicted",
+		},
+		{
+			// A termination reason is only reported for a state known to be terminating or terminated.
+			name:      "no known state fallback",
+			wantState: modal.SandboxStateUnknown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+			ctx := t.Context()
+			mock := newGRPCMockClient(t)
+
+			handleSandboxGetStatus(g, mock, validV2SandboxID, pb.SandboxStatus_builder{
+				State:                      newerState,
+				StateStr:                   "hibernated",
+				StateFallbacks:             tc.stateFallbacks,
+				TerminationReason:          newerReason,
+				TerminationReasonStr:       "evicted",
+				TerminationReasonFallbacks: tc.reasonFallbacks,
+				Since:                      timestamppb.New(time.Unix(1_700_000_000, 0)),
+				TerminatedWithError:        proto.Bool(true),
+			}.Build())
+
+			sb, err := mock.Sandboxes.FromID(ctx, validV2SandboxID, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+			st, err := sb.Status(ctx, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+			g.Expect(st.State).To(gomega.Equal(tc.wantState))
+			g.Expect(st.TerminationReason).To(gomega.Equal(tc.wantReason))
+			// The names hold the values as reported, so they can be displayed even if they're unknown.
+			g.Expect(st.StateName).To(gomega.Equal("hibernated"))
+			g.Expect(st.TerminationReasonName).To(gomega.Equal(tc.wantReasonName))
+			g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+		})
+	}
+}
+
+func TestSandboxStatusAllowedAfterDetachedMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	ctx := t.Context()
+	mock := newGRPCMockClient(t)
+
+	handleSandboxGetStatus(g, mock, validV2SandboxID, pb.SandboxStatus_builder{
+		State:     pb.SandboxStatus_STATE_READY,
+		StateStr:  "ready",
+		IsRunning: true,
+	}.Build())
+
+	sb, err := mock.Sandboxes.FromID(ctx, validV2SandboxID, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(sb.Detach()).ShouldNot(gomega.HaveOccurred())
+
+	st, err := sb.Status(ctx, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(st.State).To(gomega.Equal(modal.SandboxStateReady))
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 

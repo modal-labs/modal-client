@@ -30,6 +30,7 @@ import {
   SandboxCreateResponse,
   SandboxCreateV2Response,
   SandboxGetExitSnapshotResponse_ErrorCode,
+  SandboxGetStatusResponse,
   SandboxRestoreV2Response,
   SandboxSetOutboundPolicyRequest,
   SandboxSnapshotGetResponse,
@@ -40,6 +41,9 @@ import {
   SandboxWaitResponse,
   SandboxGetTaskIdResponse,
   AppFetchLogsResponse,
+  SandboxStatus as SandboxStatusProto,
+  SandboxStatus_State,
+  SandboxStatus_TerminationReason,
 } from "../proto/modal_proto/api";
 import { createMockModalClients } from "../test-support/grpc_mock";
 import { TaskCommandRouterClientImpl } from "../src/task_command_router_client";
@@ -3777,6 +3781,196 @@ test("experimentalGetExitSnapshot works after detach", async () => {
 
   const image = await sb.experimentalGetExitSnapshot({ timeoutMs: 0 });
   expect(image.imageId).toBe("im-exit-snapshot-123");
+  mock.assertExhausted();
+});
+
+function handleSandboxGetStatus(
+  mock: ReturnType<typeof createMockModalClients>["mockCpClient"],
+  sandboxId: string,
+  status: Partial<SandboxStatusProto>,
+) {
+  mock.handleUnary("/SandboxGetStatus", (req: any) => {
+    expect(req.sandboxId).toBe(sandboxId);
+    return SandboxGetStatusResponse.create({
+      status: SandboxStatusProto.create(status),
+    });
+  });
+}
+
+test.each([V1_SANDBOX_ID, V2_SANDBOX_ID])(
+  "status reports the Sandbox's lifecycle (%s)",
+  async (sandboxId) => {
+    const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+    handleSandboxGetStatus(mock, sandboxId, {
+      state: SandboxStatus_State.STATE_READY,
+      stateStr: "ready",
+      since: new Date(1_700_000_000_000),
+      isRunning: true,
+    });
+    handleSandboxGetStatus(mock, sandboxId, {
+      state: SandboxStatus_State.STATE_TERMINATED,
+      stateStr: "terminated",
+      terminationReason:
+        SandboxStatus_TerminationReason.TERMINATION_REASON_FAILED,
+      terminationReasonStr: "failed",
+      exitCode: 3,
+      message: "boom",
+      since: new Date(1_700_000_100_000),
+      terminatedWithError: true,
+    });
+
+    const sb = await mc.sandboxes.fromId(sandboxId);
+
+    let status = await sb.status();
+    expect(status.state).toBe("ready");
+    expect(status.stateName).toBe("ready");
+    expect(status.isRunning).toBe(true);
+    expect(status.terminationReason).toBeUndefined();
+    expect(status.terminationReasonName).toBeUndefined();
+    expect(status.exitCode).toBeUndefined();
+    expect(status.deadline).toBeUndefined();
+    expect(status.terminatedWithError).toBeUndefined();
+    expect(status.since).toEqual(new Date(1_700_000_000_000));
+
+    status = await sb.status();
+    expect(status.state).toBe("terminated");
+    expect(status.stateName).toBe("terminated");
+    expect(status.terminationReason).toBe("failed");
+    expect(status.terminationReasonName).toBe("failed");
+    expect(status.exitCode).toBe(3);
+    expect(status.message).toBe("boom");
+    expect(status.terminatedWithError).toBe(true);
+
+    // A terminal status never changes, so it isn't requested again.
+    expect(await sb.status()).toEqual(status);
+    mock.assertExhausted();
+  },
+);
+
+test("status of a terminating Sandbox", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+  handleSandboxGetStatus(mock, V2_SANDBOX_ID, {
+    state: SandboxStatus_State.STATE_TERMINATING,
+    stateStr: "terminating",
+    since: new Date(1_700_000_000_000),
+    deadline: new Date(1_700_000_030_000),
+    isRunning: true,
+  });
+
+  const sb = await mc.sandboxes.fromId(V2_SANDBOX_ID);
+  const status = await sb.status();
+  expect(status.state).toBe("terminating");
+  // The reason a Sandbox is terminating may not be reported yet.
+  expect(status.terminationReason).toBe("unknown");
+  expect(status.terminationReasonName).toBe("unknown");
+  expect(status.deadline).toEqual(new Date(1_700_000_030_000));
+  expect(status.terminatedWithError).toBeUndefined();
+  mock.assertExhausted();
+});
+
+test("status of a Sandbox terminated for an unknown reason", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+  handleSandboxGetStatus(mock, V2_SANDBOX_ID, {
+    state: SandboxStatus_State.STATE_TERMINATED,
+    stateStr: "terminated",
+    terminationReason:
+      SandboxStatus_TerminationReason.TERMINATION_REASON_UNSPECIFIED,
+    since: new Date(1_700_000_000_000),
+    terminatedWithError: true,
+  });
+
+  const sb = await mc.sandboxes.fromId(V2_SANDBOX_ID);
+  const status = await sb.status();
+  expect(status.terminationReason).toBe("unknown");
+  expect(status.terminationReasonName).toBe("unknown");
+  mock.assertExhausted();
+});
+
+// Enum values a later version of the API may add, which this SDK doesn't know.
+const NEWER_STATE = 1000 as SandboxStatus_State;
+const NEWER_REASON = 1000 as SandboxStatus_TerminationReason;
+
+test.each([
+  {
+    name: "known fallbacks",
+    stateFallbacks: [
+      (NEWER_STATE + 1) as SandboxStatus_State,
+      SandboxStatus_State.STATE_TERMINATED,
+    ],
+    reasonFallbacks: [
+      SandboxStatus_TerminationReason.TERMINATION_REASON_PREEMPTED,
+    ],
+    wantState: "terminated",
+    wantReason: "preempted",
+    wantReasonName: "evicted",
+  },
+  {
+    name: "no known reason fallback",
+    stateFallbacks: [SandboxStatus_State.STATE_TERMINATED],
+    reasonFallbacks: [],
+    wantState: "terminated",
+    wantReason: "unknown",
+    wantReasonName: "evicted",
+  },
+  {
+    // A termination reason is only reported for a state known to be terminating or terminated.
+    name: "no known state fallback",
+    stateFallbacks: [],
+    reasonFallbacks: [],
+    wantState: "unknown",
+    wantReason: undefined,
+    wantReasonName: undefined,
+  },
+])(
+  "status reports values newer than the SDK ($name)",
+  async ({
+    stateFallbacks,
+    reasonFallbacks,
+    wantState,
+    wantReason,
+    wantReasonName,
+  }) => {
+    const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+    handleSandboxGetStatus(mock, V2_SANDBOX_ID, {
+      state: NEWER_STATE,
+      stateStr: "hibernated",
+      stateFallbacks,
+      terminationReason: NEWER_REASON,
+      terminationReasonStr: "evicted",
+      terminationReasonFallbacks: reasonFallbacks,
+      since: new Date(1_700_000_000_000),
+      terminatedWithError: true,
+    });
+
+    const sb = await mc.sandboxes.fromId(V2_SANDBOX_ID);
+    const status = await sb.status();
+    expect(status.state).toBe(wantState);
+    expect(status.terminationReason).toBe(wantReason);
+    // The names hold the values as reported, so they can be displayed even if they're unknown.
+    expect(status.stateName).toBe("hibernated");
+    expect(status.terminationReasonName).toBe(wantReasonName);
+    mock.assertExhausted();
+  },
+);
+
+test("status works after detach", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+
+  handleSandboxGetStatus(mock, V2_SANDBOX_ID, {
+    state: SandboxStatus_State.STATE_READY,
+    stateStr: "ready",
+    isRunning: true,
+  });
+
+  const sb = await mc.sandboxes.fromId(V2_SANDBOX_ID);
+  sb.detach();
+
+  const status = await sb.status();
+  expect(status.state).toBe("ready");
   mock.assertExhausted();
 });
 

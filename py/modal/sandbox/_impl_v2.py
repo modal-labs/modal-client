@@ -34,6 +34,7 @@ from ..io_streams import (
 )
 from ..secret import _resolvable_secrets, _Secret, _secret_sources
 from ..stream_type import StreamType
+from ..types import SandboxState, SandboxStatus
 from ._common import (
     _PERSISTENT_ONLY_MESSAGE,
     _TASK_ID_POLL_INTERVAL,
@@ -44,6 +45,7 @@ from ._common import (
     _format_sandbox_create_timing_log,
     _validate_sandbox_env,
     apply_wait_response,
+    auth_metadata,
     command_router,
     exec_via_tcr,
     get_sidecar_via_tcr,
@@ -84,12 +86,6 @@ if TYPE_CHECKING:
     import modal.app
 
 
-async def auth_metadata(client: _Client) -> list[tuple[str, str]]:
-    assert client._auth_token_manager
-    auth_token = await client._auth_token_manager.get_token()
-    return [("x-modal-auth-token", auth_token)]
-
-
 def command_router_access_fetcher(
     client: _Client,
     *,
@@ -123,6 +119,7 @@ class SandboxImplV2:
     _init_command_router_access: api_pb2.CommandRouterAccess | None
     _tunnels: dict[int, Tunnel] | None
     _task_id: str | None
+    _terminated_status: SandboxStatus | None
     _command_router: LazyCommandRouterClient
 
     def __init__(
@@ -147,6 +144,7 @@ class SandboxImplV2:
         self._sandbox_token = sandbox_token
         self._init_command_router_access = command_router_access
         self._tunnels = tunnels
+        self._terminated_status = None
 
     @property
     def is_hydrated(self) -> bool:
@@ -266,8 +264,8 @@ class SandboxImplV2:
         impl.app_id = create_resp.metadata.app_id
         return impl
 
-    async def _metadata(self, client: _Client | None = None) -> list[tuple[str, str]]:
-        metadata = await auth_metadata(client if client is not None else await self._get_client())
+    async def _metadata(self, client: _Client) -> list[tuple[str, str]]:
+        metadata = await auth_metadata(client)
         if self._sandbox_token:
             metadata.append(("x-modal-sandbox-token", self._sandbox_token))
         return metadata
@@ -380,31 +378,31 @@ class SandboxImplV2:
     async def get_tags(self) -> dict[str, str]:
         client = await self._get_client()
         req = api_pb2.SandboxTagsGetRequest(sandbox_id=self.sandbox_id)
-        resp = await client._stub.SandboxTagsGetV2(req, metadata=await self._metadata())
+        resp = await client._stub.SandboxTagsGetV2(req, metadata=await self._metadata(client))
         return tags_from_protos(resp.tags)
 
     async def set_tags(self, tags: dict[str, str]) -> None:
         client = await self._get_client()
         tags_list = tag_protos(tags)
         req = api_pb2.SandboxTagsSetRequest(sandbox_id=self.sandbox_id, tags=tags_list)
-        await client._stub.SandboxTagsSetV2(req, metadata=await self._metadata())
+        await client._stub.SandboxTagsSetV2(req, metadata=await self._metadata(client))
 
     async def set_name(self, name: str) -> None:
         client = await self._get_client()
         check_object_name(name, "Sandbox")
         req = api_pb2.SandboxSetNameRequest(sandbox_id=self.sandbox_id, name=name)
-        await client._stub.SandboxSetName(req, metadata=await self._metadata())
+        await client._stub.SandboxSetName(req, metadata=await self._metadata(client))
 
     async def create_connect_token(
         self, req: api_pb2.SandboxCreateConnectTokenRequest
     ) -> api_pb2.SandboxCreateConnectTokenResponse:
         client = await self._get_client()
-        return await client._stub.SandboxCreateConnectTokenV2(req, metadata=await self._metadata())
+        return await client._stub.SandboxCreateConnectTokenV2(req, metadata=await self._metadata(client))
 
     async def terminate(self) -> None:
         client = await self._get_client()
         req = api_pb2.SandboxTerminateRequest(sandbox_id=self.sandbox_id)
-        await client._stub.SandboxTerminateV2(req, metadata=await self._metadata())
+        await client._stub.SandboxTerminateV2(req, metadata=await self._metadata(client))
 
     async def pause(self, drain_timeout: int | None) -> None:
         raise NotImplementedError(_PERSISTENT_ONLY_MESSAGE.format("_experimental_pause()"))
@@ -479,15 +477,27 @@ class SandboxImplV2:
     async def poll(self) -> None:
         client = await self._get_client()
         req = api_pb2.SandboxWaitRequest(sandbox_id=self.sandbox_id, timeout=0)
-        resp = await client._stub.SandboxWaitV2(req, metadata=await self._metadata())
+        resp = await client._stub.SandboxWaitV2(req, metadata=await self._metadata(client))
         apply_wait_response(self, resp)
+
+    async def status(self) -> SandboxStatus:
+        # A terminated Sandbox's status never changes.
+        if self._terminated_status is not None:
+            return self._terminated_status
+        client = await self._get_client()
+        req = api_pb2.SandboxGetStatusRequest(sandbox_id=self.sandbox_id)
+        resp = await client._stub.SandboxGetStatus(req, metadata=await self._metadata(client))
+        status = SandboxStatus._from_proto(resp.status)
+        if status.state == SandboxState.TERMINATED:
+            self._terminated_status = status
+        return status
 
     async def tunnels(self, timeout: int) -> dict[int, Tunnel]:
         client = await self._get_client()
         if self._tunnels:
             return self._tunnels
         req = api_pb2.SandboxGetTunnelsRequest(sandbox_id=self.sandbox_id, timeout=timeout)
-        resp = await client._stub.SandboxGetTunnelsV2(req, metadata=await self._metadata())
+        resp = await client._stub.SandboxGetTunnelsV2(req, metadata=await self._metadata(client))
         self._tunnels = tunnels_from_response(resp)
         return self._tunnels
 
@@ -499,7 +509,7 @@ class SandboxImplV2:
         req = api_pb2.SandboxGetTaskIdRequest(sandbox_id=self.sandbox_id)
         while not self._task_id:
             try:
-                resp = await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata())
+                resp = await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata(client))
             except (ServiceError, InternalError, ConnectionError) as exc:
                 raise_unless_retryable_task_id_error(exc, retry_transient=retry_transient, deadline=deadline)
             else:
@@ -516,7 +526,7 @@ class SandboxImplV2:
         if self._task_id:
             return self._task_id
         req = api_pb2.SandboxGetTaskIdRequest(sandbox_id=self.sandbox_id)
-        return task_id_for_logs(await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata()))
+        return task_id_for_logs(await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata(client)))
 
     async def get_exit_snapshot(self, timeout: float | None) -> _Image:
         client = await self._get_client()
@@ -556,7 +566,7 @@ class SandboxImplV2:
     async def set_outbound_policy(self, outbound_policy: _OutboundPolicy) -> None:
         client = await self._get_client()
         req = await set_outbound_policy_request(client, self.sandbox_id, outbound_policy)
-        metadata = await self._metadata()
+        metadata = await self._metadata(client)
         await retry_while_starting(lambda: client._stub.SandboxSetOutboundPolicyV2(req, metadata=metadata))
 
     async def update_experimental_outbound_policy(self, outbound_policy: _ExperimentalOutboundPolicy) -> None:

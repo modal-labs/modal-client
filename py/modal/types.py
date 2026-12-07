@@ -8,7 +8,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import FrozenInstanceError, dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any, Iterable, Literal, Optional, TypedDict
+from typing import TYPE_CHECKING, Any, Iterable, Literal, Optional, TypedDict, TypeVar
 
 import typing_extensions
 
@@ -513,6 +513,168 @@ class SandboxConnectCredentials:
 
     url: str
     token: str
+
+
+class SandboxState(enum.Enum):
+    """Lifecycle state of a Sandbox.
+
+    Prefer the predicates (e.g. `is_running`) on `SandboxStatus` for lifecycle decisions. New states
+    may be added, and states unknown to this version of the client are reported as `UNKNOWN`.
+    `SandboxStatus.state_name` holds the state exactly as reported.
+    """
+
+    # Accepted, not yet scheduled
+    CREATED = "created"
+    # Assigned to a worker
+    SCHEDULED = "scheduled"
+    # Container is up and its entrypoint is executing
+    STARTING = "starting"
+    # Readiness probe is passing, or, if no readiness probe is configured, the Sandbox has started
+    READY = "ready"
+    # SIGINT sent to the Sandbox; in the process of shutting down
+    TERMINATING = "terminating"
+    # No longer running
+    TERMINATED = "terminated"
+    # Unknown to this version of the client; the state may have been added after this version
+    UNKNOWN = "unknown"
+
+
+class SandboxTerminationReason(enum.Enum):
+    """The reason why a Sandbox terminated.
+
+    New reasons may be added in the future, which may be represented to this version of the
+    client as `UNKNOWN`.
+    """
+
+    # Exited on its own with code 0
+    EXITED = "exited"
+    # Exited on its own with a non-zero code
+    FAILED = "failed"
+    # Couldn't be set up before its command ran, e.g. because a Volume or CloudBucketMount couldn't
+    # be mounted, or the Sandbox couldn't be restored from a snapshot
+    START_FAILED = "start_failed"
+    # Terminated via the API
+    USER_TERMINATED = "user_terminated"
+    # Host was preempted by the platform
+    PREEMPTED = "preempted"
+    # Over its memory request while the host was short on memory
+    MEMORY_CONTENTION = "memory_contention"
+    # Thrashing at its memory limit
+    MEMORY_THRASHING = "memory_thrashing"
+    # Over its memory limit
+    MEMORY_LIMIT = "memory_limit"
+    # Hit its timeout
+    TIMEOUT = "timeout"
+    # Hit its idle timeout while idle
+    IDLE_TIMEOUT = "idle_timeout"
+    # Killed due to a platform error; see `message`
+    PLATFORM_ERROR = "platform_error"
+    # Violated a security policy
+    SECURITY_POLICY = "security_policy"
+    # The Workspace or Environment reached its spend limit
+    SPEND_LIMIT = "spend_limit"
+    # Its App was stopped
+    APP_STOPPED = "app_stopped"
+    # Wasn't scheduled in time, e.g. because no capacity was available
+    SCHEDULING_TIMEOUT = "scheduling_timeout"
+    # Not reported, or added after this version of the client
+    UNKNOWN = "unknown"
+
+
+_K = TypeVar("_K")
+_E = TypeVar("_E", bound=enum.Enum)
+
+# Each member's value in the API. `Value()` raises for a member the API doesn't have, so a misspelled
+# member fails on import instead of being reported as `UNKNOWN`.
+_SANDBOX_STATES = {
+    api_pb2.SandboxStatus.State.Value(f"STATE_{state.value.upper()}"): state
+    for state in SandboxState
+    if state is not SandboxState.UNKNOWN
+}
+_SANDBOX_TERMINATION_REASONS = {
+    api_pb2.SandboxStatus.TerminationReason.Value(f"TERMINATION_REASON_{reason.value.upper()}"): reason
+    for reason in SandboxTerminationReason
+    if reason is not SandboxTerminationReason.UNKNOWN
+}
+
+
+def _first_known(known: Mapping[_K, _E], values: Iterable[_K]) -> _E | None:
+    """Return the member in `known` for the first of `values` this client knows, if any."""
+    for value in values:
+        if value in known:
+            return known[value]
+    return None
+
+
+@dataclass(frozen=True, repr=False)
+class SandboxStatus:
+    """A snapshot of a Sandbox's lifecycle, returned by `Sandbox.status()`.
+
+    Prefer the predicates `is_running` and `terminated_with_error` for lifecycle decisions: their
+    meaning stays the same as new states and termination reasons are added.
+
+    To check for a specific state or termination reason, compare `state` or `termination_reason`
+    with `==`, e.g. `status.termination_reason == SandboxTerminationReason.PREEMPTED`. These hold
+    the closest value this version of the client recognizes.
+
+    `state_name` and `termination_reason_name` hold the values exactly as reported, which may be
+    newer than this client. Use them for display and logging; the status's repr shows them too.
+
+    `since` is when the Sandbox entered its current state, e.g. when it became ready or when it
+    terminated. `deadline` is set only while the Sandbox is terminating: it's when the Sandbox will
+    be killed if it hasn't exited by then. Both are timezone-aware datetimes in UTC.
+    """
+
+    state: SandboxState
+    # The state exactly as reported, e.g. "ready". Use `state` for lifecycle decisions so your
+    # application doesn't break when the server reports newer states than this client. Use
+    # `state_name` for display and logging.
+    state_name: str
+    # Why the Sandbox is terminating or terminated, or UNKNOWN if not reported; None in other states
+    termination_reason: SandboxTerminationReason | None
+    # The reason exactly as reported, e.g. "timeout". Use `termination_reason` for lifecycle
+    # decisions so your application doesn't break when the server reports newer reasons than this
+    # client. Use `termination_reason_name` for display and logging.
+    termination_reason_name: str | None
+    exit_code: int | None  # The process's exit code, or None if it isn't known
+    message: str | None  # Human-readable detail
+    since: datetime  # When the Sandbox entered its current state
+    deadline: datetime | None  # While terminating, when the process will be killed
+    is_running: bool  # The Sandbox's process is executing, including while terminating
+    # Once terminated: whether it ended in error, e.g. because it exited with a non-zero code or hit
+    # its timeout. Terminating it via the API or hitting its idle timeout is not an error.
+    terminated_with_error: bool | None
+
+    def __repr__(self) -> str:
+        return (
+            f"SandboxStatus(state={self.state_name!r}, termination_reason={self.termination_reason_name!r}, "
+            f"exit_code={self.exit_code!r}, "
+            f"message={self.message!r}, since={self.since!r}, deadline={self.deadline!r}, "
+            f"is_running={self.is_running!r}, "
+            f"terminated_with_error={self.terminated_with_error!r})"
+        )
+
+    @classmethod
+    def _from_proto(cls, proto: api_pb2.SandboxStatus) -> "SandboxStatus":
+        # A value may be newer than this client, so report the first of its fallbacks this client knows.
+        state = _first_known(_SANDBOX_STATES, (proto.state, *proto.state_fallbacks)) or SandboxState.UNKNOWN
+        termination_reason = termination_reason_name = None
+        if state in (SandboxState.TERMINATING, SandboxState.TERMINATED):
+            reasons = (proto.termination_reason, *proto.termination_reason_fallbacks)
+            termination_reason = _first_known(_SANDBOX_TERMINATION_REASONS, reasons) or SandboxTerminationReason.UNKNOWN
+            termination_reason_name = proto.termination_reason_str or termination_reason.value
+        return cls(
+            state=state,
+            state_name=proto.state_str or state.value,
+            termination_reason=termination_reason,
+            termination_reason_name=termination_reason_name,
+            exit_code=proto.exit_code if proto.HasField("exit_code") else None,
+            message=proto.message if proto.HasField("message") else None,
+            since=proto.since.ToDatetime(tzinfo=UTC),
+            deadline=proto.deadline.ToDatetime(tzinfo=UTC) if proto.HasField("deadline") else None,
+            is_running=proto.is_running,
+            terminated_with_error=(proto.terminated_with_error if proto.HasField("terminated_with_error") else None),
+        )
 
 
 @dataclass(frozen=True)

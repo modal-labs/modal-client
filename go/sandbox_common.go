@@ -1,6 +1,7 @@
 package modal
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -61,6 +62,7 @@ type sandboxImpl interface {
 	close()
 	wait(ctx context.Context) (int, error)
 	poll(ctx context.Context) (*int, error)
+	status(ctx context.Context) (*SandboxStatus, error)
 	// waitForScheduling blocks until the Sandbox has a task. If the wait fails
 	// for any reason other than the Sandbox having already finished, it
 	// terminates the Sandbox so a queued one cannot start later with no caller.
@@ -107,6 +109,105 @@ type taskState struct {
 	// Access returned at create or restore is only good for the first connection.
 	initCommandRouterAccess *commandRouterAccess
 	commandRouter           *lazyCommandRouterClient
+	// terminatedStatus is the Sandbox's status once it has terminated, which never changes.
+	terminatedStatus atomic.Pointer[SandboxStatus]
+}
+
+var sandboxStates = map[pb.SandboxStatus_State]SandboxState{
+	pb.SandboxStatus_STATE_CREATED:     SandboxStateCreated,
+	pb.SandboxStatus_STATE_SCHEDULED:   SandboxStateScheduled,
+	pb.SandboxStatus_STATE_STARTING:    SandboxStateStarting,
+	pb.SandboxStatus_STATE_READY:       SandboxStateReady,
+	pb.SandboxStatus_STATE_TERMINATING: SandboxStateTerminating,
+	pb.SandboxStatus_STATE_TERMINATED:  SandboxStateTerminated,
+}
+
+var sandboxTerminationReasons = map[pb.SandboxStatus_TerminationReason]SandboxTerminationReason{
+	pb.SandboxStatus_TERMINATION_REASON_EXITED:             SandboxTerminationReasonExited,
+	pb.SandboxStatus_TERMINATION_REASON_FAILED:             SandboxTerminationReasonFailed,
+	pb.SandboxStatus_TERMINATION_REASON_START_FAILED:       SandboxTerminationReasonStartFailed,
+	pb.SandboxStatus_TERMINATION_REASON_USER_TERMINATED:    SandboxTerminationReasonUserTerminated,
+	pb.SandboxStatus_TERMINATION_REASON_PREEMPTED:          SandboxTerminationReasonPreempted,
+	pb.SandboxStatus_TERMINATION_REASON_MEMORY_CONTENTION:  SandboxTerminationReasonMemoryContention,
+	pb.SandboxStatus_TERMINATION_REASON_MEMORY_THRASHING:   SandboxTerminationReasonMemoryThrashing,
+	pb.SandboxStatus_TERMINATION_REASON_MEMORY_LIMIT:       SandboxTerminationReasonMemoryLimit,
+	pb.SandboxStatus_TERMINATION_REASON_TIMEOUT:            SandboxTerminationReasonTimeout,
+	pb.SandboxStatus_TERMINATION_REASON_IDLE_TIMEOUT:       SandboxTerminationReasonIdleTimeout,
+	pb.SandboxStatus_TERMINATION_REASON_PLATFORM_ERROR:     SandboxTerminationReasonPlatformError,
+	pb.SandboxStatus_TERMINATION_REASON_SECURITY_POLICY:    SandboxTerminationReasonSecurityPolicy,
+	pb.SandboxStatus_TERMINATION_REASON_SPEND_LIMIT:        SandboxTerminationReasonSpendLimit,
+	pb.SandboxStatus_TERMINATION_REASON_APP_STOPPED:        SandboxTerminationReasonAppStopped,
+	pb.SandboxStatus_TERMINATION_REASON_SCHEDULING_TIMEOUT: SandboxTerminationReasonSchedulingTimeout,
+}
+
+// firstKnown returns the value in known for the first of values this SDK knows.
+func firstKnown[K comparable, V any](known map[K]V, values ...K) (V, bool) {
+	for _, value := range values {
+		if v, ok := known[value]; ok {
+			return v, true
+		}
+	}
+	var zero V
+	return zero, false
+}
+
+func sandboxStatusFromProto(p *pb.SandboxStatus) *SandboxStatus {
+	// A value may be newer than this SDK, so report the first of its fallbacks this SDK knows.
+	state, ok := firstKnown(sandboxStates, append([]pb.SandboxStatus_State{p.GetState()}, p.GetStateFallbacks()...)...)
+	if !ok {
+		state = SandboxStateUnknown
+	}
+	status := &SandboxStatus{
+		State:     state,
+		StateName: cmp.Or(p.GetStateStr(), string(state)),
+		Message:   p.GetMessage(),
+		IsRunning: p.GetIsRunning(),
+	}
+	if state == SandboxStateTerminating || state == SandboxStateTerminated {
+		reasons := append([]pb.SandboxStatus_TerminationReason{p.GetTerminationReason()}, p.GetTerminationReasonFallbacks()...)
+		reason, ok := firstKnown(sandboxTerminationReasons, reasons...)
+		if !ok {
+			reason = SandboxTerminationReasonUnknown
+		}
+		status.TerminationReason = reason
+		status.TerminationReasonName = cmp.Or(p.GetTerminationReasonStr(), string(reason))
+	}
+	if p.HasExitCode() {
+		exitCode := int(p.GetExitCode())
+		status.ExitCode = &exitCode
+	}
+	if p.HasSince() {
+		status.Since = p.GetSince().AsTime()
+	}
+	if p.HasDeadline() {
+		deadline := p.GetDeadline().AsTime()
+		status.Deadline = &deadline
+	}
+	if p.HasTerminatedWithError() {
+		terminatedWithError := p.GetTerminatedWithError()
+		status.TerminatedWithError = &terminatedWithError
+	}
+	return status
+}
+
+// getSandboxStatus fetches the status of the Sandbox with the given task state.
+// Once the Sandbox has terminated, its status is returned without another request.
+func getSandboxStatus(ctx context.Context, client *Client, sandboxID string, task *taskState) (*SandboxStatus, error) {
+	// Callers get copies of the stored status so they can't modify it.
+	if stored := task.terminatedStatus.Load(); stored != nil {
+		statusCopy := *stored
+		return &statusCopy, nil
+	}
+	resp, err := client.cpClient.SandboxGetStatus(ctx, pb.SandboxGetStatusRequest_builder{SandboxId: sandboxID}.Build())
+	if err != nil {
+		return nil, err
+	}
+	status := sandboxStatusFromProto(resp.GetStatus())
+	if status.State == SandboxStateTerminated {
+		statusCopy := *status
+		task.terminatedStatus.Store(&statusCopy)
+	}
+	return status, nil
 }
 
 // lazyCommandRouterClient connects to the task command router on first use and

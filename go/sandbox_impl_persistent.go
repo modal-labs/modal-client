@@ -622,6 +622,10 @@ func (p *sandboxImplPersistent) poll(ctx context.Context) (*int, error) {
 	return nil, nil
 }
 
+func (p *sandboxImplPersistent) status(ctx context.Context) (*SandboxStatus, error) {
+	return nil, InvalidError{Exception: "Status isn't supported for persistent Sandboxes yet."}
+}
+
 func (p *sandboxImplPersistent) waitForScheduling(ctx context.Context, timeout time.Duration) error {
 	session, err := p.ensureSession(ctx)
 	if err != nil {

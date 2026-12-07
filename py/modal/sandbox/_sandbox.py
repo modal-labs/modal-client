@@ -32,7 +32,7 @@ from ..io_streams import _StreamReader, _StreamWriter
 from ..proxy import _Proxy
 from ..secret import _Secret
 from ..stream_type import StreamType
-from ..types import SandboxConnectCredentials, SandboxRuntime, SandboxStats
+from ..types import SandboxConnectCredentials, SandboxRuntime, SandboxStats, SandboxStatus
 from ..volume import _Volume
 from ._common import (
     SandboxCreateArgs,
@@ -487,7 +487,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         """Raise `ClientClosed` if the Sandbox is detached.
 
         Every public operation calls this on entry, except those that remain available after
-        `detach`: `hydrate`, `wait`, `returncode`, `logs`, `_experimental_stats` and `_experimental_get_exit_snapshot`.
+        `detach`: `hydrate`, `wait`, `returncode`, `status`, `logs`, `_experimental_stats` and
+        `_experimental_get_exit_snapshot`.
         """
         if not self._attached:
             raise ClientClosed("Unable to perform operation on a detached sandbox")
@@ -1097,6 +1098,27 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         if self.returncode is None:
             await self._impl.poll()
         return self.returncode
+
+    async def status(self) -> SandboxStatus:
+        """Get a snapshot of the Sandbox's lifecycle status.
+
+        Prefer the predicates on the returned `SandboxStatus` (`is_running` and
+        `terminated_with_error`) for lifecycle decisions. To check for a specific state or termination
+        reason, compare `state` or `termination_reason` with `==`; they hold the closest value this
+        version of the client recognizes. For display and logging, use `state_name` and
+        `termination_reason_name`, which hold the values exactly as reported.
+
+        Returns:
+            The Sandbox's current `SandboxStatus`.
+
+        Examples:
+            ```py notest
+            status = sb.status()
+            if status.termination_reason == modal.types.SandboxTerminationReason.PREEMPTED:
+                sb = modal.Sandbox.create(...)  # Retry on a new host
+            ```
+        """
+        return await self._impl.status()
 
     async def _get_app_id(self) -> str:
         return await self._impl.get_app_id()

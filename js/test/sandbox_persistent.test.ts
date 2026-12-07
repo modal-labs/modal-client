@@ -768,6 +768,7 @@ test("operations that only apply to a session are rejected", async () => {
     /can't be changed/,
   );
   await expect(sb.experimentalSnapshot()).rejects.toThrow(/Memory snapshots/);
+  await expect(sb.status()).rejects.toThrow(/Status/);
   await expect(
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- tests the deprecated method
     sb.updateNetworkPolicy({

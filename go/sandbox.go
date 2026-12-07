@@ -859,6 +859,132 @@ type SandboxUpdateNetworkPolicyParams struct {
 // SandboxPollParams are options for Sandbox.Poll.
 type SandboxPollParams struct{}
 
+// SandboxStatusParams are options for Sandbox.Status.
+type SandboxStatusParams struct{}
+
+// SandboxState is the lifecycle state of a Sandbox.
+//
+// Prefer the predicates (e.g. IsRunning, etc) on SandboxStatus for lifecycle
+// decisions. New states may be added, and states unknown to this version of
+// the SDK are reported as SandboxStateUnknown. SandboxStatus.StateName holds
+// the state as reported.
+type SandboxState string
+
+const (
+	// SandboxStateCreated means the Sandbox was accepted but isn't scheduled yet.
+	SandboxStateCreated SandboxState = "created"
+	// SandboxStateScheduled means the Sandbox was assigned to a worker.
+	SandboxStateScheduled SandboxState = "scheduled"
+	// SandboxStateStarting means the container is up and its entrypoint is executing.
+	SandboxStateStarting SandboxState = "starting"
+	// SandboxStateReady means the readiness probe is passing, or, if no readiness
+	// probe is configured, that the Sandbox has started.
+	SandboxStateReady SandboxState = "ready"
+	// SandboxStateTerminating means SIGINT was sent to the Sandbox, and it is in
+	// the process of shutting down.
+	SandboxStateTerminating SandboxState = "terminating"
+	// SandboxStateTerminated means the Sandbox is no longer running.
+	SandboxStateTerminated SandboxState = "terminated"
+	// SandboxStateUnknown is a state unknown to this version of the SDK. The state
+	// may have been added after this version.
+	SandboxStateUnknown SandboxState = "unknown"
+)
+
+// SandboxTerminationReason is the reason why a Sandbox terminated.
+//
+// New reasons may be added in the future, which may be represented to this version
+// of the SDK as SandboxTerminationReasonUnknown.
+type SandboxTerminationReason string
+
+const (
+	// SandboxTerminationReasonExited means the Sandbox exited on its own with code 0.
+	SandboxTerminationReasonExited SandboxTerminationReason = "exited"
+	// SandboxTerminationReasonFailed means the Sandbox exited on its own with a non-zero code.
+	SandboxTerminationReasonFailed SandboxTerminationReason = "failed"
+	// SandboxTerminationReasonStartFailed means the Sandbox couldn't be set up
+	// before its command ran, e.g. because a Volume or CloudBucketMount couldn't
+	// be mounted, or the Sandbox couldn't be restored from a snapshot.
+	SandboxTerminationReasonStartFailed SandboxTerminationReason = "start_failed"
+	// SandboxTerminationReasonUserTerminated means the Sandbox was terminated via the API.
+	SandboxTerminationReasonUserTerminated SandboxTerminationReason = "user_terminated"
+	// SandboxTerminationReasonPreempted means the Sandbox's host was preempted by the platform.
+	SandboxTerminationReasonPreempted SandboxTerminationReason = "preempted"
+	// SandboxTerminationReasonMemoryContention means the Sandbox was over its
+	// memory request while its host was short on memory.
+	SandboxTerminationReasonMemoryContention SandboxTerminationReason = "memory_contention"
+	// SandboxTerminationReasonMemoryThrashing means the Sandbox was thrashing at its memory limit.
+	SandboxTerminationReasonMemoryThrashing SandboxTerminationReason = "memory_thrashing"
+	// SandboxTerminationReasonMemoryLimit means the Sandbox was over its memory limit.
+	SandboxTerminationReasonMemoryLimit SandboxTerminationReason = "memory_limit"
+	// SandboxTerminationReasonTimeout means the Sandbox hit its timeout.
+	SandboxTerminationReasonTimeout SandboxTerminationReason = "timeout"
+	// SandboxTerminationReasonIdleTimeout means the Sandbox hit its idle timeout while idle.
+	SandboxTerminationReasonIdleTimeout SandboxTerminationReason = "idle_timeout"
+	// SandboxTerminationReasonPlatformError means the Sandbox was killed due to a
+	// platform error; see SandboxStatus.Message.
+	SandboxTerminationReasonPlatformError SandboxTerminationReason = "platform_error"
+	// SandboxTerminationReasonSecurityPolicy means the Sandbox violated a security policy.
+	SandboxTerminationReasonSecurityPolicy SandboxTerminationReason = "security_policy"
+	// SandboxTerminationReasonSpendLimit means the Workspace or Environment reached its spend limit.
+	SandboxTerminationReasonSpendLimit SandboxTerminationReason = "spend_limit"
+	// SandboxTerminationReasonAppStopped means the Sandbox's App was stopped.
+	SandboxTerminationReasonAppStopped SandboxTerminationReason = "app_stopped"
+	// SandboxTerminationReasonSchedulingTimeout means the Sandbox wasn't scheduled
+	// in time, e.g. because no capacity was available.
+	SandboxTerminationReasonSchedulingTimeout SandboxTerminationReason = "scheduling_timeout"
+	// SandboxTerminationReasonUnknown means the reason wasn't reported, or is a
+	// reason added after this version of the SDK.
+	SandboxTerminationReasonUnknown SandboxTerminationReason = "unknown"
+)
+
+// SandboxStatus is a snapshot of a Sandbox's lifecycle, returned by Sandbox.Status.
+//
+// Prefer the predicates IsRunning and TerminatedWithError for lifecycle
+// decisions: their meaning stays the same as new states and termination reasons
+// are added.
+//
+// To check for a specific state or termination reason, compare State or
+// TerminationReason, e.g.
+// status.TerminationReason == SandboxTerminationReasonPreempted. These hold the
+// closest value this version of the SDK recognizes.
+//
+// StateName and TerminationReasonName hold the values as reported, which may be
+// newer than this SDK. Use them for display and logging.
+//
+// Since is when the Sandbox entered its current state, e.g. when it became
+// ready or when it terminated. Deadline is set only while the Sandbox is
+// terminating: it's when the Sandbox will be killed if it hasn't exited by then.
+type SandboxStatus struct {
+	State SandboxState
+	// StateName is the state as reported, e.g. "ready". Use State for lifecycle decisions
+	// so your application doesn't break when the server reports newer states than this SDK.
+	// Use StateName for display and logging.
+	StateName string
+	// TerminationReason is why the Sandbox is terminating or terminated, or
+	// SandboxTerminationReasonUnknown if no reason was reported. It is empty in
+	// other states.
+	TerminationReason SandboxTerminationReason
+	// TerminationReasonName is the reason as reported, e.g. "timeout". Use TerminationReason
+	// for lifecycle decisions so your application doesn't break when the server reports
+	// newer reasons than this SDK. Use TerminationReasonName for display and logging.
+	TerminationReasonName string
+	// ExitCode is the process's exit code, or nil if it isn't known.
+	ExitCode *int
+	// Message is a human-readable detail, or empty if there is none.
+	Message string
+	// Since is when the Sandbox entered its current state.
+	Since time.Time
+	// Deadline is when the Sandbox will be killed if it hasn't exited by then. It
+	// is set only while the Sandbox is terminating, and nil otherwise.
+	Deadline *time.Time
+	// IsRunning reports that the Sandbox's process is executing, including while terminating.
+	IsRunning bool
+	// TerminatedWithError reports, once the Sandbox has terminated, whether it
+	// ended in error, e.g. because it exited with a non-zero code or hit its
+	// timeout. Terminating it via the API or hitting its idle timeout is not an error.
+	TerminatedWithError *bool
+}
+
 // SandboxSetTagsParams are options for Sandbox.SetTags.
 type SandboxSetTagsParams struct{}
 
@@ -1727,6 +1853,19 @@ func (sb *Sandbox) Poll(ctx context.Context, params *SandboxPollParams) (*int, e
 		return nil, err
 	}
 	return sb.impl.poll(ctx)
+}
+
+// Status returns a snapshot of the Sandbox's lifecycle status.
+//
+// Prefer the predicates on the returned SandboxStatus (IsRunning and
+// TerminatedWithError) for lifecycle decisions. To check for a specific state or
+// termination reason, compare State or TerminationReason; they hold the closest
+// value this version of the SDK recognizes. For display and logging, use
+// StateName and TerminationReasonName, which hold the values as reported.
+//
+// Status can be called after Detach.
+func (sb *Sandbox) Status(ctx context.Context, params *SandboxStatusParams) (*SandboxStatus, error) {
+	return sb.impl.status(ctx)
 }
 
 // SetTags sets key-value tags on the Sandbox. Tags can be used to filter results in SandboxList.

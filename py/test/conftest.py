@@ -3808,6 +3808,28 @@ class MockClientServicer(api_grpc.ModalClientBase):
             )
         )
 
+    async def SandboxGetStatus(self, stream):
+        await stream.recv_message()
+        # Requires an auth token for every Sandbox, including V1 Sandboxes.
+        if not stream.metadata.get("x-modal-auth-token"):
+            raise GRPCError(Status.UNAUTHENTICATED, "missing auth token")
+        self.sandbox_token_metadata["SandboxGetStatus"] = stream.metadata.get("x-modal-sandbox-token")
+        since = Timestamp(seconds=1_700_000_000)
+        if self._sandbox_terminated:
+            status = api_pb2.SandboxStatus(
+                state=api_pb2.SandboxStatus.STATE_TERMINATED,
+                state_str="terminated",
+                termination_reason=api_pb2.SandboxStatus.TERMINATION_REASON_USER_TERMINATED,
+                termination_reason_str="user_terminated",
+                since=since,
+                terminated_with_error=False,
+            )
+        else:
+            status = api_pb2.SandboxStatus(
+                state=api_pb2.SandboxStatus.STATE_READY, state_str="ready", since=since, is_running=True
+            )
+        await stream.send_message(api_pb2.SandboxGetStatusResponse(status=status))
+
     async def SandboxList(self, stream):
         request: api_pb2.SandboxListRequest = await stream.recv_message()
         if self._sandbox_terminated or request.before_timestamp == 1:

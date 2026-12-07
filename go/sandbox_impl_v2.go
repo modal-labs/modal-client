@@ -280,6 +280,10 @@ func (s *sandboxImplV2) poll(ctx context.Context) (*int, error) {
 	return getReturnCode(resp.GetResult()), nil
 }
 
+func (s *sandboxImplV2) status(ctx context.Context) (*SandboxStatus, error) {
+	return getSandboxStatus(ctx, s.client, s.id, &s.taskState)
+}
+
 func (s *sandboxImplV2) waitForScheduling(ctx context.Context, timeout time.Duration) error {
 	return waitForScheduling(ctx, s, func(ctx context.Context, timeout time.Duration) (string, error) {
 		return s.waitForTaskID(ctx, timeout, true)

@@ -1265,6 +1265,130 @@ export type SandboxCreateConnectCredentials = {
   token: string;
 };
 
+/**
+ * Lifecycle state of a {@link Sandbox}.
+ *
+ * - `"created"`: accepted, but not scheduled yet.
+ * - `"scheduled"`: assigned to a worker.
+ * - `"starting"`: the container is up and its entrypoint is executing.
+ * - `"ready"`: the readiness probe is passing, or, if no readiness probe is configured, the
+ *   Sandbox has started.
+ * - `"terminating"`: SIGINT was sent to the Sandbox, and it is in the process of shutting down.
+ * - `"terminated"`: no longer running.
+ * - `"unknown"`: a state unknown to this version of the SDK. The state may have been added after
+ *   this version.
+ *
+ * Prefer the predicates (e.g. `isRunning`) on {@link SandboxStatus} for lifecycle decisions. New
+ * states may be added, and states unknown to this version of the SDK are reported as `"unknown"`.
+ * {@link SandboxStatus.stateName} holds the state as reported.
+ */
+export type SandboxState =
+  | "created"
+  | "scheduled"
+  | "starting"
+  | "ready"
+  | "terminating"
+  | "terminated"
+  | "unknown";
+
+/**
+ * The reason why a {@link Sandbox} terminated.
+ *
+ * - `"exited"`: exited on its own with code 0.
+ * - `"failed"`: exited on its own with a non-zero code.
+ * - `"start_failed"`: couldn't be set up before its command ran, e.g. because a Volume or
+ *   CloudBucketMount couldn't be mounted, or the Sandbox couldn't be restored from a snapshot.
+ * - `"user_terminated"`: terminated via the API.
+ * - `"preempted"`: its host was preempted by the platform.
+ * - `"memory_contention"`: over its memory request while its host was short on memory.
+ * - `"memory_thrashing"`: thrashing at its memory limit.
+ * - `"memory_limit"`: over its memory limit.
+ * - `"timeout"`: hit its timeout.
+ * - `"idle_timeout"`: hit its idle timeout while idle.
+ * - `"platform_error"`: killed due to a platform error; see {@link SandboxStatus.message}.
+ * - `"security_policy"`: violated a security policy.
+ * - `"spend_limit"`: the Workspace or Environment reached its spend limit.
+ * - `"app_stopped"`: its App was stopped.
+ * - `"scheduling_timeout"`: wasn't scheduled in time, e.g. because no capacity was available.
+ * - `"unknown"`: the reason wasn't reported, or is a reason added after this version of the SDK.
+ *
+ * New reasons may be added in the future, which may be represented to this version of the SDK as
+ * `"unknown"`.
+ */
+export type SandboxTerminationReason =
+  | "exited"
+  | "failed"
+  | "start_failed"
+  | "user_terminated"
+  | "preempted"
+  | "memory_contention"
+  | "memory_thrashing"
+  | "memory_limit"
+  | "timeout"
+  | "idle_timeout"
+  | "platform_error"
+  | "security_policy"
+  | "spend_limit"
+  | "app_stopped"
+  | "scheduling_timeout"
+  | "unknown";
+
+/**
+ * A snapshot of a {@link Sandbox}'s lifecycle, returned by {@link Sandbox#status Sandbox.status()}.
+ *
+ * Prefer the predicates `isRunning` and `terminatedWithError` for lifecycle decisions: their
+ * meaning stays the same as new states and termination reasons are added.
+ *
+ * To check for a specific state or termination reason, compare `state` or `terminationReason`,
+ * e.g. `status.terminationReason === "preempted"`. These hold the closest value this version of
+ * the SDK recognizes.
+ *
+ * `stateName` and `terminationReasonName` hold the values as reported, which may be newer than
+ * this SDK. Use them for display and logging.
+ *
+ * `since` is when the Sandbox entered its current state, e.g. when it became ready or when it
+ * terminated. `deadline` is set only while the Sandbox is terminating: it's when the Sandbox will
+ * be killed if it hasn't exited by then.
+ */
+export interface SandboxStatus {
+  state: SandboxState;
+  /**
+   * The state as reported, e.g. `"ready"`. Use `state` for lifecycle decisions so your application
+   * doesn't break when the server reports newer states than this SDK. Use `stateName` for display
+   * and logging.
+   */
+  stateName: string;
+  /**
+   * Why the Sandbox is terminating or terminated, or `"unknown"` if no reason was reported.
+   * Undefined in other states.
+   */
+  terminationReason?: SandboxTerminationReason;
+  /**
+   * The reason as reported, e.g. `"timeout"`. Use `terminationReason` for lifecycle decisions so
+   * your application doesn't break when the server reports newer reasons than this SDK. Use
+   * `terminationReasonName` for display and logging.
+   */
+  terminationReasonName?: string;
+  /** The process's exit code, or undefined if it isn't known. */
+  exitCode?: number;
+  /** Human-readable detail. */
+  message?: string;
+  /** When the Sandbox entered its current state. */
+  since: Date;
+  /**
+   * When the Sandbox will be killed if it hasn't exited by then. Set only while the Sandbox is
+   * terminating, and undefined otherwise.
+   */
+  deadline?: Date;
+  /** The Sandbox's process is executing, including while terminating. */
+  isRunning: boolean;
+  /**
+   * Once terminated: whether the Sandbox ended in error, e.g. because it exited with a non-zero
+   * code or hit its timeout. Terminating it via the API or hitting its idle timeout is not an error.
+   */
+  terminatedWithError?: boolean;
+}
+
 /** A port forwarded from within a running Modal {@link Sandbox}. */
 export class Tunnel {
   /** @ignore */
@@ -2060,6 +2184,29 @@ export class Sandbox {
   async poll(): Promise<number | null> {
     this.#ensureAttached();
     return await this.#impl.poll();
+  }
+
+  /**
+   * Get a snapshot of the Sandbox's lifecycle status.
+   *
+   * Prefer the predicates on the returned {@link SandboxStatus} (`isRunning` and
+   * `terminatedWithError`) for lifecycle decisions. To check for a specific state or termination
+   * reason, compare `state` or `terminationReason`; they hold the closest value this version of the
+   * SDK recognizes. For display and logging, use `stateName` and `terminationReasonName`, which
+   * hold the values as reported.
+   *
+   * Can be called after {@link Sandbox#detach detach()}.
+   *
+   * @example
+   * ```ts
+   * const status = await sb.status();
+   * if (status.terminationReason === "preempted") {
+   *   sb = await modal.sandboxes.create(app, image); // Retry on a new host
+   * }
+   * ```
+   */
+  async status(): Promise<SandboxStatus> {
+    return await this.#impl.status();
   }
 }
 

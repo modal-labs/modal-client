@@ -792,6 +792,8 @@ func TestPersistentSandboxUnsupportedOperationsMock(t *testing.T) {
 	g.Expect(errors.As(sb.ExperimentalSetName(ctx, "name", nil), &invalid)).To(gomega.BeTrue())
 	_, err = sb.ExperimentalSnapshot(ctx, nil)
 	g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())
+	_, err = sb.Status(ctx, nil)
+	g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())
 	g.Expect(errors.As(sb.MountImage(ctx, "/mnt", nil, nil), &invalid)).To(gomega.BeTrue())
 	g.Expect(errors.As(sb.UnmountImage(ctx, "/mnt", nil), &invalid)).To(gomega.BeTrue())
 	g.Expect(errors.As(sb.UpdateNetworkPolicy(ctx, &modal.SandboxUpdateNetworkPolicyParams{ //nolint:staticcheck // tests the deprecated method

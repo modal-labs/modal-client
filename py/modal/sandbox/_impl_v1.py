@@ -42,6 +42,7 @@ from ..io_streams import (
 )
 from ..secret import _Secret
 from ..stream_type import StreamType
+from ..types import SandboxState, SandboxStatus
 from ._common import (
     _PERSISTENT_ONLY_MESSAGE,
     _TASK_ID_POLL_INTERVAL,
@@ -52,6 +53,7 @@ from ._common import (
     SandboxImpl,
     _format_sandbox_create_timing_log,
     apply_wait_response,
+    auth_metadata,
     command_router,
     exec_via_tcr,
     get_sidecar_via_tcr,
@@ -111,6 +113,7 @@ def command_router_access_fetcher(client: _Client, task_id: str) -> CommandRoute
 class SandboxImplV1:
     _tunnels: dict[int, Tunnel] | None
     _task_id: str | None
+    _terminated_status: SandboxStatus | None
     _command_router: LazyCommandRouterClient
 
     def __init__(
@@ -129,6 +132,7 @@ class SandboxImplV1:
         self._task_id = task_id
         self._command_router = LazyCommandRouterClient(self._open_command_router_client)
         self._tunnels = None
+        self._terminated_status = None
 
     @property
     def is_hydrated(self) -> bool:
@@ -409,6 +413,19 @@ class SandboxImplV1:
         req = api_pb2.SandboxWaitRequest(sandbox_id=self.sandbox_id, timeout=0)
         resp = await client._stub.SandboxWait(req)
         apply_wait_response(self, resp)
+
+    async def status(self) -> SandboxStatus:
+        # A terminated Sandbox's status never changes.
+        if self._terminated_status is not None:
+            return self._terminated_status
+        client = await self._get_client()
+        req = api_pb2.SandboxGetStatusRequest(sandbox_id=self.sandbox_id)
+        # Unlike the other requests for this Sandbox, this one requires an auth token.
+        resp = await client._stub.SandboxGetStatus(req, metadata=await auth_metadata(client))
+        status = SandboxStatus._from_proto(resp.status)
+        if status.state == SandboxState.TERMINATED:
+            self._terminated_status = status
+        return status
 
     async def tunnels(self, timeout: int) -> dict[int, Tunnel]:
         client = await self._get_client()

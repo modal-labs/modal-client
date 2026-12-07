@@ -37,6 +37,7 @@ import {
   type SandboxReloadVolumesParams,
   type SandboxSnapshotDirectoryParams,
   type SandboxSnapshotFilesystemParams,
+  type SandboxStatus,
   type SandboxUpdateNetworkPolicyParams,
   Tunnel,
   buildSandboxCreateV2RequestProto,
@@ -58,6 +59,7 @@ import {
   appIdFromWaitResponse,
   connectCommandRouter,
   execViaTcr,
+  fetchSandboxStatus,
   mountImageViaTcr,
   pollExitSnapshot,
   persistentOnlyMessage,
@@ -105,6 +107,7 @@ export class SandboxImplV2 implements SandboxImpl {
   #result: GenericResult | undefined;
   #taskId: string | undefined;
   #tunnels: Record<number, Tunnel> | undefined;
+  #terminatedStatus: SandboxStatus | undefined;
   // Access returned at create or restore is only good for the first connection.
   #initCommandRouterAccess: CommandRouterAccess | undefined;
   readonly #commandRouter: LazyCommandRouterClient;
@@ -372,6 +375,18 @@ export class SandboxImplV2 implements SandboxImpl {
     if (returnCode !== null) return returnCode;
     const resp = await this.#waitAndHydrate(0);
     return getReturnCode(resp.result);
+  }
+
+  async status(): Promise<SandboxStatus> {
+    // A terminated Sandbox's status never changes. Callers get copies so they can't modify it.
+    if (this.#terminatedStatus !== undefined) {
+      return { ...this.#terminatedStatus };
+    }
+    const status = await fetchSandboxStatus(this.client, this.sandboxId);
+    if (status.state === "terminated") {
+      this.#terminatedStatus = { ...status };
+    }
+    return status;
   }
 
   async waitForScheduling(timeoutMs: number): Promise<void> {

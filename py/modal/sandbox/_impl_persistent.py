@@ -32,15 +32,17 @@ from ..io_streams import (
 )
 from ..secret import _resolvable_secrets, _Secret, _secret_sources
 from ..stream_type import StreamType
+from ..types import SandboxStatus
 from ._common import (
     ExitSnapshotPoll,
     SandboxCreateArgs,
     SandboxCreateCommon,
     SandboxImpl,
+    auth_metadata,
     sandbox_create_context,
     tunnels_from_protos,
 )
-from ._impl_v2 import SandboxImplV2, auth_metadata
+from ._impl_v2 import SandboxImplV2
 from ._snapshot import _SandboxSnapshot
 from ._task_command_router_client import TaskCommandRouterClient
 
@@ -463,6 +465,9 @@ class SandboxImplPersistent:
     def _check_not_terminated(self) -> None:
         if self._terminated:
             raise InvalidError(f"Persistent Sandbox {self.sandbox_id} has been terminated.")
+
+    async def status(self) -> SandboxStatus:
+        raise NotImplementedError("Status isn't supported for persistent Sandboxes yet.")
 
     async def tunnels(self, timeout: int) -> dict[int, Tunnel]:
         client = await self._get_client()

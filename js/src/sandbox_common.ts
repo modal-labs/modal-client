@@ -11,9 +11,13 @@ import {
   type PTYInfo,
   type SandboxGetExitSnapshotResponse,
   SandboxGetExitSnapshotResponse_ErrorCode,
+  SandboxGetStatusRequest,
   type SandboxGetTaskIdResponse,
   type SandboxGetTunnelsResponse,
   type SandboxSetOutboundPolicyRequest,
+  SandboxStatus as SandboxStatusProto,
+  SandboxStatus_State,
+  SandboxStatus_TerminationReason,
   type TunnelData,
   type SandboxWaitResponse,
   type SecretSource,
@@ -55,6 +59,9 @@ import {
   type SandboxReloadVolumesParams,
   type SandboxSnapshotDirectoryParams,
   type SandboxSnapshotFilesystemParams,
+  type SandboxState,
+  type SandboxStatus,
+  type SandboxTerminationReason,
   type SandboxUpdateNetworkPolicyParams,
   Tunnel,
   buildTaskExecStartRequestProto,
@@ -260,6 +267,7 @@ export interface SandboxImpl {
   close(): void;
   wait(): Promise<number>;
   poll(): Promise<number | null>;
+  status(): Promise<SandboxStatus>;
   /**
    * Blocks until the Sandbox has a task. If the wait fails, the Sandbox is
    * terminated so a queued one cannot start later with no caller. A timeout
@@ -602,6 +610,111 @@ export function appIdFromWaitResponse(resp: SandboxWaitResponse): string {
     );
   }
   return appId;
+}
+
+const SANDBOX_STATES: Partial<Record<SandboxStatus_State, SandboxState>> = {
+  [SandboxStatus_State.STATE_CREATED]: "created",
+  [SandboxStatus_State.STATE_SCHEDULED]: "scheduled",
+  [SandboxStatus_State.STATE_STARTING]: "starting",
+  [SandboxStatus_State.STATE_READY]: "ready",
+  [SandboxStatus_State.STATE_TERMINATING]: "terminating",
+  [SandboxStatus_State.STATE_TERMINATED]: "terminated",
+};
+
+const SANDBOX_TERMINATION_REASONS: Partial<
+  Record<SandboxStatus_TerminationReason, SandboxTerminationReason>
+> = {
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_EXITED]: "exited",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_FAILED]: "failed",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_START_FAILED]:
+    "start_failed",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_USER_TERMINATED]:
+    "user_terminated",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_PREEMPTED]: "preempted",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_MEMORY_CONTENTION]:
+    "memory_contention",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_MEMORY_THRASHING]:
+    "memory_thrashing",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_MEMORY_LIMIT]:
+    "memory_limit",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_TIMEOUT]: "timeout",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_IDLE_TIMEOUT]:
+    "idle_timeout",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_PLATFORM_ERROR]:
+    "platform_error",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_SECURITY_POLICY]:
+    "security_policy",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_SPEND_LIMIT]:
+    "spend_limit",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_APP_STOPPED]:
+    "app_stopped",
+  [SandboxStatus_TerminationReason.TERMINATION_REASON_SCHEDULING_TIMEOUT]:
+    "scheduling_timeout",
+};
+
+/** Return the value in `known` for the first of `values` this SDK knows, if any. */
+function firstKnown<K extends number, V>(
+  known: Partial<Record<K, V>>,
+  values: K[],
+): V | undefined {
+  for (const value of values) {
+    const knownValue = known[value];
+    if (knownValue !== undefined) {
+      return knownValue;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Convert a `SandboxStatus` proto into a {@link SandboxStatus}.
+ *
+ * @internal
+ * @hidden
+ */
+export function sandboxStatusFromProto(
+  proto: SandboxStatusProto,
+): SandboxStatus {
+  // A value may be newer than this SDK, so report the first of its fallbacks this SDK knows.
+  const state =
+    firstKnown(SANDBOX_STATES, [proto.state, ...proto.stateFallbacks]) ??
+    "unknown";
+  const status: SandboxStatus = {
+    state,
+    stateName: proto.stateStr || state,
+    exitCode: proto.exitCode,
+    message: proto.message,
+    since: proto.since ?? new Date(0),
+    deadline: proto.deadline,
+    isRunning: proto.isRunning,
+    terminatedWithError: proto.terminatedWithError,
+  };
+  if (state === "terminating" || state === "terminated") {
+    const reason =
+      firstKnown(SANDBOX_TERMINATION_REASONS, [
+        proto.terminationReason,
+        ...proto.terminationReasonFallbacks,
+      ]) ?? "unknown";
+    status.terminationReason = reason;
+    status.terminationReasonName = proto.terminationReasonStr || reason;
+  }
+  return status;
+}
+
+/**
+ * Fetch the status of the Sandbox with the given ID.
+ *
+ * @internal
+ * @hidden
+ */
+export async function fetchSandboxStatus(
+  client: ModalClient,
+  sandboxId: string,
+): Promise<SandboxStatus> {
+  const resp = await client.cpClient.sandboxGetStatus(
+    SandboxGetStatusRequest.create({ sandboxId }),
+  );
+  return sandboxStatusFromProto(resp.status ?? SandboxStatusProto.create());
 }
 
 /**

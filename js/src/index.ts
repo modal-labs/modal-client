@@ -136,6 +136,9 @@ export type {
   SandboxCreateParams,
   SandboxExperimentalPauseParams,
   SandboxRuntime,
+  SandboxState,
+  SandboxStatus,
+  SandboxTerminationReason,
   SandboxUpdateNetworkPolicyParams,
 } from "./sandbox";
 export { ContainerProcess, Probe, Sandbox, SandboxService } from "./sandbox";

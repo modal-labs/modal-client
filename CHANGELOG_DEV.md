@@ -14,13 +14,16 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - Fixed excessive client memory use when passing large arguments to a Function. Large arguments are uploaded in parts, and each part held its own full copy of the argument, so a 500 MiB argument used about 5 GB of extra memory and multi-GB arguments could exhaust memory. Parts now share one copy of the data.
 - `Sandbox.create()`, `Sandbox.exec()`, and `Sandbox.filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
 - Fixed `modal.Retries(max_delay=...)` not capping the delay between retries that the client schedules, such as retries of `.map()` inputs. Delays could previously grow past `max_delay` with each retry.
+- Added `Sandbox.status()`, which returns a `modal.types.SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `is_running` and `terminated_with_error` predicates. It also works on a detached Sandbox.
 
 ## JS
 
 - `OutboundRoute.https` header replacements now accept Secrets from `client.secrets.fromObject`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `client.secrets.fromObject` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `client.sandboxes.create()`, `Sandbox.exec()`, and `Sandbox.filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
+- Added `Sandbox.status()`, which returns a `SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `isRunning` and `terminatedWithError` predicates. It also works on a detached Sandbox.
 
 ## Go
 
 - `OutboundRouteHTTPS` header replacements now accept Secrets from `Client.Secrets.FromMap`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Client.Secrets.FromMap` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `Sandboxes.Create()`, `Sandbox.Exec()`, and `Sandbox.Filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
+- Added `Sandbox.Status()`, which returns a `SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `IsRunning` and `TerminatedWithError` predicates. It also works on a detached Sandbox.

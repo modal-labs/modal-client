@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from google.protobuf.timestamp_pb2 import Timestamp
 from grpclib import GRPCError, Status
 
 import modal
@@ -43,7 +44,13 @@ from modal.sandbox._impl_v1 import SandboxImplV1
 from modal.sandbox._impl_v2 import SandboxImplV2
 from modal.sandbox._task_command_router_client import _is_v2_task_id
 from modal.stream_type import StreamType
-from modal.types import SandboxStats, StatsPercentile, StatsPercentileDistribution
+from modal.types import (
+    SandboxState,
+    SandboxStats,
+    SandboxTerminationReason,
+    StatsPercentile,
+    StatsPercentileDistribution,
+)
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
 from .supports.skip import skip_windows
@@ -1552,6 +1559,163 @@ def test_sandbox_stats_after_detach(app, client, servicer):
     assert sb._experimental_stats().cost == Decimal("0.25")
 
 
+@pytest.mark.parametrize("sandbox_v2", [False, True], ids=["v1", "v2"])
+def test_sandbox_status(app, servicer, monkeypatch, sandbox_v2):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "1" if sandbox_v2 else "0")
+    sb = Sandbox.create("sleep", "infinity", app=app)
+
+    status = sb.status()
+    assert status.state == SandboxState.READY
+    assert status.state.value == "ready"
+    assert status.state_name == "ready"
+    assert status.is_running
+    assert status.termination_reason is None
+    assert status.termination_reason_name is None
+    assert status.terminated_with_error is None
+    assert status.since == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+
+    sb.terminate()
+    status = sb.status()
+    assert status.state == SandboxState.TERMINATED
+    assert status.state_name == "terminated"
+    assert not status.is_running
+    assert status.termination_reason == SandboxTerminationReason.USER_TERMINATED
+    assert status.termination_reason.value == "user_terminated"
+    assert status.termination_reason_name == "user_terminated"
+    assert status.terminated_with_error is False
+
+    # A terminal status never changes, so it isn't requested again.
+    with servicer.intercept() as ctx:
+        assert sb.status() == status
+    assert ctx.get_requests("SandboxGetStatus") == []
+
+
+def test_sandbox_status_after_detach(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    sb.detach()
+    assert sb.status().state == SandboxState.READY
+
+
+def test_sandbox_status_terminated_with_error(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    finished = Timestamp(seconds=1_700_000_100)
+    status_proto = api_pb2.SandboxStatus(
+        state=api_pb2.SandboxStatus.STATE_TERMINATED,
+        state_str="terminated",
+        termination_reason=api_pb2.SandboxStatus.TERMINATION_REASON_FAILED,
+        termination_reason_str="failed",
+        exit_code=3,
+        message="boom",
+        since=finished,
+        terminated_with_error=True,
+    )
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetStatus", api_pb2.SandboxGetStatusResponse(status=status_proto))
+        status = sb.status()
+
+    assert status.termination_reason == SandboxTerminationReason.FAILED
+    assert status.exit_code == 3
+    assert status.message == "boom"
+    assert status.since == datetime(2023, 11, 14, 22, 15, tzinfo=UTC)
+    assert status.deadline is None
+    assert status.terminated_with_error is True
+
+
+def test_sandbox_status_terminating(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    status_proto = api_pb2.SandboxStatus(
+        state=api_pb2.SandboxStatus.STATE_TERMINATING,
+        state_str="terminating",
+        since=Timestamp(seconds=1_700_000_000),
+        deadline=Timestamp(seconds=1_700_000_030),
+        is_running=True,
+    )
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetStatus", api_pb2.SandboxGetStatusResponse(status=status_proto))
+        status = sb.status()
+
+    assert status.state == SandboxState.TERMINATING
+    # The reason a Sandbox is terminating may not be reported yet.
+    assert status.termination_reason == SandboxTerminationReason.UNKNOWN
+    assert status.termination_reason_name == "unknown"
+    assert status.deadline == datetime(2023, 11, 14, 22, 13, 50, tzinfo=UTC)
+    assert status.exit_code is None
+    assert status.terminated_with_error is None
+
+
+def test_sandbox_status_terminated_for_unknown_reason(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    status_proto = api_pb2.SandboxStatus(
+        state=api_pb2.SandboxStatus.STATE_TERMINATED,
+        state_str="terminated",
+        termination_reason=api_pb2.SandboxStatus.TERMINATION_REASON_UNSPECIFIED,
+        since=Timestamp(seconds=1_700_000_000),
+        terminated_with_error=True,
+    )
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetStatus", api_pb2.SandboxGetStatusResponse(status=status_proto))
+        status = sb.status()
+
+    assert status.termination_reason == SandboxTerminationReason.UNKNOWN
+    assert status.termination_reason_name == "unknown"
+    assert "termination_reason='unknown'" in repr(status)
+
+
+# Enum values a later version of the API may add, which this client doesn't know.
+_NEWER_STATE = api_pb2.SandboxStatus.State.ValueType(1000)
+_NEWER_REASON = api_pb2.SandboxStatus.TerminationReason.ValueType(1000)
+
+
+@pytest.mark.parametrize(
+    "state_fallbacks, reason_fallbacks, expected_state, expected_reason, expected_reason_name",
+    [
+        (
+            [_NEWER_STATE + 1, api_pb2.SandboxStatus.STATE_TERMINATED],
+            [api_pb2.SandboxStatus.TERMINATION_REASON_PREEMPTED],
+            SandboxState.TERMINATED,
+            SandboxTerminationReason.PREEMPTED,
+            "evicted",
+        ),
+        (
+            [api_pb2.SandboxStatus.STATE_TERMINATED],
+            [],
+            SandboxState.TERMINATED,
+            SandboxTerminationReason.UNKNOWN,
+            "evicted",
+        ),
+        # A termination reason is only reported for a state known to be terminating or terminated.
+        ([], [], SandboxState.UNKNOWN, None, None),
+    ],
+    ids=["known-fallbacks", "no-known-reason-fallback", "no-known-state-fallback"],
+)
+def test_sandbox_status_values_newer_than_client(
+    app, servicer, state_fallbacks, reason_fallbacks, expected_state, expected_reason, expected_reason_name
+):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    status_proto = api_pb2.SandboxStatus(
+        state=_NEWER_STATE,
+        state_str="hibernated",
+        state_fallbacks=state_fallbacks,
+        termination_reason=_NEWER_REASON,
+        termination_reason_str="evicted",
+        termination_reason_fallbacks=reason_fallbacks,
+        since=Timestamp(seconds=1_700_000_000),
+        terminated_with_error=True,
+    )
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetStatus", api_pb2.SandboxGetStatusResponse(status=status_proto))
+        status = sb.status()
+
+    assert status.state == expected_state
+    assert status.termination_reason == expected_reason
+    # The names hold the values as reported, so they can be displayed even if they're unknown.
+    assert status.state_name == "hibernated"
+    assert status.termination_reason_name == expected_reason_name
+    assert "state='hibernated'" in repr(status)
+    assert f"termination_reason={expected_reason_name!r}" in repr(status)
+    assert status.terminated_with_error is True
+
+
 def test_experimental_sandbox_stats(client, servicer):
     app = App()
     with app.run(client=client):
@@ -2128,11 +2292,13 @@ def test_sandbox_v2_sends_sandbox_token_from_create(app, servicer):
 
     sb.reload_volumes()
     sb.poll()
+    sb.status()
     sb.terminate()
 
     assert servicer.sandbox_token_metadata == {
         "SandboxGetCommandRouterAccess": "sandbox-token-sb-v2-123",
         "SandboxWaitV2": "sandbox-token-sb-v2-123",
+        "SandboxGetStatus": "sandbox-token-sb-v2-123",
         "SandboxTerminateV2": "sandbox-token-sb-v2-123",
     }
 
@@ -4029,6 +4195,7 @@ ALLOW_AFTER_DETACH = {
     "detach",
     "hydrate",
     "returncode",
+    "status",
     "wait",
     "_experimental_get_exit_snapshot",
     "logs",
