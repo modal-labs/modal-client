@@ -16,11 +16,13 @@
 # Pinned tool versions. These MUST match the versions baked into the checked-in
 # client/go *.pb.go headers and the hermetic Bazel generation
 # (//client/go/proto/modal_proto:proto_generated); otherwise regeneration
-# produces spurious version-header and codegen churn. Whatever protoc and
+# produces spurious version-header and codegen churn, and CI's generated-code
+# check fails. Bazel builds protoc-gen-go from the google.golang.org/protobuf
+# version in go/go.mod, so PROTOC_GEN_GO_VERSION must equal that version. Whatever protoc and
 # plugins happen to be on PATH are deliberately ignored, so the output is
 # reproducible regardless of the developer's local toolchain.
 PROTOC_VERSION=21.6
-PROTOC_GEN_GO_VERSION=v1.36.11
+PROTOC_GEN_GO_VERSION=v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION=v1.6.2
 
 # protoc release archive name + checksum for this platform. The checksums are
