@@ -2108,7 +2108,11 @@ def test_endpoint_library(servicer, set_env_client):
     servicer.endpoint_models = [
         api_pb2.EndpointModel(
             base_model_repo_id="z/shared",
-            supported_input_modalities=[api_pb2.ENDPOINT_INPUT_MODALITY_TEXT, api_pb2.ENDPOINT_INPUT_MODALITY_IMAGE],
+            supported_input_modalities=[
+                api_pb2.ENDPOINT_INPUT_MODALITY_TEXT,
+                api_pb2.ENDPOINT_INPUT_MODALITY_IMAGE,
+                api_pb2.ENDPOINT_INPUT_MODALITY_VIDEO,
+            ],
             available_serving_modes=[api_pb2.ENDPOINT_SERVING_MODE_SHARED],
         ),
         api_pb2.EndpointModel(
@@ -2132,7 +2136,7 @@ def test_endpoint_library(servicer, set_env_client):
     }
     assert rows[1]["shared"] is False and rows[1]["dedicated"] is True
     assert rows[2]["shared"] is True and rows[2]["dedicated"] is False
-    assert rows[2]["input_modalities"] == ["text", "image"]
+    assert rows[2]["input_modalities"] == ["text", "image", "video"]
 
     result = run_cli_command(["endpoint", "library"])
     assert "Displaying 3 models" in result.stdout
@@ -2152,6 +2156,7 @@ def test_endpoint_library(servicer, set_env_client):
         (["--input-modality", "text"], ["both", "shared"]),
         (["--input-modality", "image"], ["dedicated"]),
         (["--input-modality", "audio"], ["both"]),
+        (["--input-modality", "video"], ["shared"]),
         (["--input-modality", "image", "--input-modality", "audio"], ["both", "dedicated"]),
         (["--input-modality", "text", "--input-modality", "text"], ["both", "shared"]),
     ],
@@ -2160,7 +2165,7 @@ def test_endpoint_library_filters(servicer, set_env_client, flags, expected_ids)
     servicer.endpoint_models = [
         api_pb2.EndpointModel(
             base_model_repo_id="shared",
-            supported_input_modalities=[api_pb2.ENDPOINT_INPUT_MODALITY_TEXT],
+            supported_input_modalities=[api_pb2.ENDPOINT_INPUT_MODALITY_TEXT, api_pb2.ENDPOINT_INPUT_MODALITY_VIDEO],
             available_serving_modes=[api_pb2.ENDPOINT_SERVING_MODE_SHARED],
         ),
         api_pb2.EndpointModel(
@@ -2187,7 +2192,7 @@ def test_endpoint_library_filters(servicer, set_env_client, flags, expected_ids)
 
 
 def test_endpoint_library_invalid_modality():
-    result = run_cli_command(["endpoint", "library", "--input-modality", "video"], expected_exit_code=2)
+    result = run_cli_command(["endpoint", "library", "--input-modality", "invalid"], expected_exit_code=2)
     assert "Invalid value for '--input-modality'" in result.stderr
 
 

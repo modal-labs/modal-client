@@ -47,6 +47,7 @@ _INPUT_MODALITY_LABELS = {
     api_pb2.ENDPOINT_INPUT_MODALITY_TEXT: "text",
     api_pb2.ENDPOINT_INPUT_MODALITY_IMAGE: "image",
     api_pb2.ENDPOINT_INPUT_MODALITY_AUDIO: "audio",
+    api_pb2.ENDPOINT_INPUT_MODALITY_VIDEO: "video",
 }
 _ENDPOINT_STATUS_LABELS = {
     api_pb2.EndpointGetInfoResponse.ENDPOINT_STATUS_PROVISIONING: "provisioning",
@@ -567,7 +568,7 @@ async def stop(
 @endpoint_cli.command("library", panel="Inspection")
 @click.option(
     "--input-modality",
-    type=click.Choice(["text", "image", "audio"]),
+    type=click.Choice(tuple(_INPUT_MODALITY_LABELS.values())),
     multiple=True,
     help="Only show models that accept any of these inputs. Can be repeated.",
 )
