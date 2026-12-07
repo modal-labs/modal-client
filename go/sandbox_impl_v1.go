@@ -54,6 +54,9 @@ func (s *sandboxImplV1) task() *taskState     { return &s.taskState }
 
 // createSandboxV1 creates a V1 Sandbox and waits for it to be scheduled.
 func createSandboxV1(ctx context.Context, client *Client, app *App, image *Image, params *SandboxCreateParams) (sandboxImpl, error) {
+	if len(params.OutboundPolicy.ephemeralSecretRefs()) > 0 {
+		return nil, InvalidError{Exception: ephemeralSecretsNeedV2}
+	}
 	image, err := image.Build(ctx, app, nil)
 	if err != nil {
 		return nil, err
@@ -381,6 +384,9 @@ func (s *sandboxImplV1) updateOutboundPolicy(ctx context.Context, policy *Experi
 }
 
 func (s *sandboxImplV1) setOutboundPolicy(ctx context.Context, req *pb.SandboxSetOutboundPolicyRequest, opts ...grpc.CallOption) error {
+	if len(req.GetOutboundPolicyEphemeralSecrets()) > 0 {
+		return InvalidError{Exception: ephemeralSecretsNeedV2}
+	}
 	_, err := s.client.cpClient.SandboxSetOutboundPolicy(ctx, req, opts...)
 	return err
 }

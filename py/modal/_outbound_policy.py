@@ -194,9 +194,12 @@ class _OutboundRoute:
                 `"*"` matches all domains.
             header_replacements: Headers to set on matching requests, in public
                 beta. Each entry is a dict with a `headers` key (header name ->
-                value template) and an optional `secret` key: a named Secret
-                (e.g. from `Secret.from_name`) whose keys the header values may
-                reference.
+                value template) and an optional `secret` key: a Secret whose
+                keys the header values may reference. A named Secret (e.g. from
+                `Secret.from_name`) is looked up when the policy is applied. The
+                values of a Secret from `Secret.from_dict` are sent with the
+                policy and aren't stored. Persistent Sandboxes and Sandboxes
+                with a GPU or PTY don't support them.
                 Each header is set on every matching request, so the request
                 has exactly one header with that name and the given value.
                 Copies the request already has are removed, whatever their
@@ -289,11 +292,6 @@ class _OutboundRoute:
                     raise InvalidError(f"Header value for {name!r} must not contain control characters (except tab)")
                 if secret is None and _template_references_key(value):
                     raise InvalidError(f"Header value for {name!r} references a secret key, but no `secret` was passed")
-            if secret is not None and secret._is_ephemeral:
-                raise InvalidError(
-                    "Outbound policies only support named secrets (e.g. `Secret.from_name`); "
-                    "ephemeral secrets (e.g. `Secret.from_dict`) are not yet supported"
-                )
 
 
 class _OutboundPolicy:
@@ -372,7 +370,7 @@ class _OutboundPolicy:
         for route in self._routes:
             route._validate(allow_tls_decryption=self._allow_tls_decryption)
 
-    def _secrets(self) -> list[_Secret]:
+    def _referenced_secrets(self) -> list[_Secret]:
         """Deduplicated list of secrets referenced by header replacements."""
         return list(
             dict.fromkeys(
@@ -380,13 +378,33 @@ class _OutboundPolicy:
             )
         )
 
+    def _secrets(self) -> list[_Secret]:
+        """Named secrets referenced by header replacements, which must be hydrated before `_to_proto`."""
+        return [secret for secret in self._referenced_secrets() if not secret._is_ephemeral]
+
+    def _ephemeral_secret_refs(self) -> dict[_Secret, str]:
+        """A ref for each `Secret.from_dict` Secret, whose values are sent with the policy."""
+        ephemeral = [secret for secret in self._referenced_secrets() if secret._is_ephemeral]
+        return {secret: str(index) for index, secret in enumerate(ephemeral)}
+
+    def _ephemeral_secrets(self) -> dict[str, api_pb2.StringMap]:
+        """Values of the policy's `Secret.from_dict` Secrets, keyed by ref."""
+        ephemeral: dict[str, api_pb2.StringMap] = {}
+        for secret, ref in self._ephemeral_secret_refs().items():
+            assert secret._load_env_dict is not None
+            ephemeral[ref] = api_pb2.StringMap(contents=secret._load_env_dict())
+        return ephemeral
+
     def _to_proto(self) -> api_pb2.OutboundPolicy:
-        """Convert to the wire format. Referenced secrets must be hydrated first."""
+        """Convert to the wire format. Named secrets must be hydrated first."""
         P = api_pb2.OutboundPolicy
+        ephemeral_refs = self._ephemeral_secret_refs()
 
         def secret_ref(secret: _Secret | None) -> dict[str, str]:
             if secret is None:
                 return {}
+            if secret in ephemeral_refs:
+                return {"ephemeral_secret_ref": ephemeral_refs[secret]}
             return {"secret_id": secret.object_id}
 
         # A local helper keeps nested proto types out of the module's generated type stub.

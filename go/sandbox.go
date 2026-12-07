@@ -662,10 +662,11 @@ func buildSandboxCreateV2RequestProto(appID, imageID string, params SandboxCreat
 	}
 
 	return pb.SandboxCreateV2Request_builder{
-		AppId:         req.GetAppId(),
-		Definition:    req.GetDefinition(),
-		SecretSources: secretSources,
-		Tags:          req.GetTags(),
+		AppId:                          req.GetAppId(),
+		Definition:                     req.GetDefinition(),
+		SecretSources:                  secretSources,
+		Tags:                           req.GetTags(),
+		OutboundPolicyEphemeralSecrets: params.OutboundPolicy.ephemeralSecrets(),
 	}.Build(), nil
 }
 
@@ -1654,8 +1655,9 @@ func (sb *Sandbox) SetOutboundPolicy(ctx context.Context, policy *OutboundPolicy
 		return err
 	}
 	req := pb.SandboxSetOutboundPolicyRequest_builder{
-		SandboxId:      sb.SandboxID,
-		OutboundPolicy: policy.toProto(),
+		SandboxId:                      sb.SandboxID,
+		OutboundPolicy:                 policy.toProto(),
+		OutboundPolicyEphemeralSecrets: policy.ephemeralSecrets(),
 	}.Build()
 	deadline := time.Now().Add(setOutboundPolicyStartingTimeout)
 	for {

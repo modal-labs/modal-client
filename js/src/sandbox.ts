@@ -935,6 +935,8 @@ export async function buildSandboxCreateV2RequestProto(
     definition: req.definition,
     secretSources,
     tags: req.tags,
+    outboundPolicyEphemeralSecrets:
+      params.outboundPolicy?._ephemeralSecrets() ?? {},
   });
 }
 
@@ -1966,6 +1968,7 @@ export class Sandbox {
     const req = SandboxSetOutboundPolicyRequest.create({
       sandboxId: this.sandboxId,
       outboundPolicy: outboundPolicy._toProto(),
+      outboundPolicyEphemeralSecrets: outboundPolicy._ephemeralSecrets(),
     });
     const deadline = Date.now() + SET_OUTBOUND_POLICY_STARTING_TIMEOUT_MS;
     for (;;) {

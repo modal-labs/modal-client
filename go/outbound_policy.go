@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
@@ -281,19 +282,47 @@ func validateHeaderReplacement(headers map[string]string, secret *Secret) error 
 				"Header value for %q references a secret key, but no Secret was passed", name)}
 		}
 	}
-	if secret != nil {
-		if _, isEnvDict := secretEnvDictHydrator(secret); isEnvDict {
-			return InvalidError{Exception: "Outbound policies only support named secrets" +
-				" (e.g. Client.Secrets.FromName); ephemeral secrets (e.g. Client.Secrets.FromMap)" +
-				" are not yet supported"}
-		}
-	}
 	return nil
 }
 
-// secrets returns the deduplicated Secrets the policy's header replacements
-// reference.
+const ephemeralSecretsNeedV2 = "Client.Secrets.FromMap Secrets in an OutboundPolicy" +
+	" aren't supported for Sandboxes with a GPU, or when the sandbox_v2 setting is turned off"
+
+// secrets returns the named Secrets the policy's header replacements
+// reference, which must be hydrated before toProto.
 func (p *OutboundPolicy) secrets() []*Secret {
+	return slices.DeleteFunc(p.referencedSecrets(), func(secret *Secret) bool {
+		_, isEnvDict := secretEnvDictHydrator(secret)
+		return isEnvDict
+	})
+}
+
+// ephemeralSecretRefs returns a ref for each Secret from Client.Secrets.FromMap
+// the policy references, whose values are sent with the policy.
+func (p *OutboundPolicy) ephemeralSecretRefs() map[*Secret]string {
+	refs := map[*Secret]string{}
+	for _, secret := range p.referencedSecrets() {
+		if _, isEnvDict := secretEnvDictHydrator(secret); isEnvDict {
+			refs[secret] = strconv.Itoa(len(refs))
+		}
+	}
+	return refs
+}
+
+// ephemeralSecrets returns the values of the policy's Client.Secrets.FromMap
+// Secrets, keyed by ref.
+func (p *OutboundPolicy) ephemeralSecrets() map[string]*pb.StringMap {
+	ephemeral := map[string]*pb.StringMap{}
+	for secret, ref := range p.ephemeralSecretRefs() {
+		hydrator, _ := secretEnvDictHydrator(secret)
+		ephemeral[ref] = pb.StringMap_builder{Contents: maps.Clone(hydrator.envDict)}.Build()
+	}
+	return ephemeral
+}
+
+// referencedSecrets returns the deduplicated Secrets the policy's header
+// replacements reference, in order of first use.
+func (p *OutboundPolicy) referencedSecrets() []*Secret {
 	if p == nil {
 		return nil
 	}
@@ -313,11 +342,12 @@ func (p *OutboundPolicy) secrets() []*Secret {
 }
 
 // toProto converts a validated policy to the wire format, or returns nil for a
-// nil policy. Referenced Secrets must be hydrated first.
+// nil policy. Named Secrets must be hydrated first.
 func (p *OutboundPolicy) toProto() *pb.OutboundPolicy {
 	if p == nil {
 		return nil
 	}
+	ephemeralRefs := p.ephemeralSecretRefs()
 	routes := make([]*pb.OutboundPolicy_Route, 0, len(p.Routes))
 	for _, route := range p.Routes {
 		var b pb.OutboundPolicy_Route_builder
@@ -328,7 +358,9 @@ func (p *OutboundPolicy) toProto() *pb.OutboundPolicy {
 			replacements := make([]*pb.OutboundPolicy_HeaderReplacement, 0, len(r.HeaderReplacements))
 			for _, h := range r.HeaderReplacements {
 				replacement := pb.OutboundPolicy_HeaderReplacement_builder{Headers: maps.Clone(h.Headers)}.Build()
-				if h.Secret != nil {
+				if ref, ok := ephemeralRefs[h.Secret]; ok {
+					replacement.SetEphemeralSecretRef(ref)
+				} else if h.Secret != nil {
 					replacement.SetSecretId(h.Secret.SecretID)
 				}
 				replacements = append(replacements, replacement)

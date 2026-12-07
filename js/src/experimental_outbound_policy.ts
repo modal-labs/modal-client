@@ -11,7 +11,7 @@ import {
   validateHeaderReplacement,
   validateOutboundDomain,
 } from "./outbound_policy";
-import { Secret } from "./secret";
+import { Secret, secretEnvDictHydrator } from "./secret";
 
 const MAX_HEADER_REPLACEMENTS = 25;
 
@@ -95,6 +95,12 @@ export class ExperimentalOutboundPolicy {
     for (const { domain, headers, secret } of this._replacements) {
       validateOutboundDomain(domain);
       validateHeaderReplacement(headers, secret);
+      if (secret !== undefined && secretEnvDictHydrator(secret) !== undefined) {
+        throw new InvalidError(
+          "Outbound policies only support named secrets (e.g. `client.secrets.fromName`); " +
+            "ephemeral secrets (e.g. `client.secrets.fromObject`) are not yet supported",
+        );
+      }
       total += Object.keys(headers).length;
     }
     if (total > MAX_HEADER_REPLACEMENTS) {

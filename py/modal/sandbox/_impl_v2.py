@@ -231,6 +231,9 @@ class SandboxImplV2:
                 secret_sources=_secret_sources(secrets, ephemeral_env),
                 tags=tag_protos(create_args.tags),
                 cloud_bucket_mount_credentials=cloud_bucket_credentials,
+                outbound_policy_ephemeral_secrets=(
+                    create_args.outbound_policy._ephemeral_secrets() if create_args.outbound_policy else {}
+                ),
             )
             assert client._auth_token_manager
             auth_token = await client._auth_token_manager.get_token()

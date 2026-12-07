@@ -4192,6 +4192,62 @@ test.each([
   },
 );
 
+test("setOutboundPolicy sends fromObject secret values on V2", async () => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+  let request: SandboxSetOutboundPolicyRequest | undefined;
+  mock.handleUnary("/SandboxSetOutboundPolicyV2", (req: any) => {
+    request = req;
+    return {};
+  });
+
+  const sb = await mc.sandboxes.fromId(V2_SANDBOX_ID);
+  const local = await mc.secrets.fromObject({ API_KEY: "local-key" });
+  await sb.setOutboundPolicy(
+    new OutboundPolicy({
+      allowTlsDecryption: true,
+      routes: [
+        OutboundRoute.https({
+          domains: ["api.example.com"],
+          headerReplacements: [
+            { secret: local, headers: { Authorization: "Bearer $API_KEY" } },
+          ],
+        }),
+        OutboundRoute.any().block(),
+      ],
+    }),
+  );
+
+  mock.assertExhausted();
+  const replacement =
+    request?.outboundPolicy?.routes[0].https?.headerReplacements[0];
+  expect(replacement?.ephemeralSecretRef).toBe("0");
+  expect(request?.outboundPolicyEphemeralSecrets).toEqual({
+    "0": { contents: { API_KEY: "local-key" } },
+  });
+});
+
+test("setOutboundPolicy rejects fromObject secrets on V1", async () => {
+  const { mockClient: mc } = createMockModalClients();
+  const sb = await mc.sandboxes.fromId(V1_SANDBOX_ID);
+  const local = await mc.secrets.fromObject({ API_KEY: "local-key" });
+  await expect(
+    sb.setOutboundPolicy(
+      new OutboundPolicy({
+        allowTlsDecryption: true,
+        routes: [
+          OutboundRoute.https({
+            domains: ["api.example.com"],
+            headerReplacements: [
+              { secret: local, headers: { Authorization: "Bearer $API_KEY" } },
+            ],
+          }),
+          OutboundRoute.any().block(),
+        ],
+      }),
+    ),
+  ).rejects.toThrow("or when the `sandbox_v2` setting is turned off");
+});
+
 test("setOutboundPolicy waits for a Sandbox that is still starting", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mock.handleUnary("/SandboxSetOutboundPolicyV2", () => {

@@ -1070,12 +1070,22 @@ async def retry_while_starting(set_policy: Callable[[], Awaitable[object]]) -> N
         await asyncio.sleep(_SET_OUTBOUND_POLICY_STARTING_INTERVAL)
 
 
+EPHEMERAL_SECRETS_NEED_V2 = (
+    "`Secret.from_dict` Secrets in an `OutboundPolicy` aren't supported for Sandboxes with a GPU or PTY, "
+    "or when the `sandbox_v2` setting is turned off"
+)
+
+
 async def set_outbound_policy_request(
     client: _Client, sandbox_id: str, outbound_policy: _OutboundPolicy
 ) -> api_pb2.SandboxSetOutboundPolicyRequest:
     """Build the request that replaces a Sandbox's outbound policy, once the policy's Secrets are loaded."""
     await TaskContext.gather(*(secret.hydrate(client=client) for secret in outbound_policy._secrets()))
-    return api_pb2.SandboxSetOutboundPolicyRequest(sandbox_id=sandbox_id, outbound_policy=outbound_policy._to_proto())
+    return api_pb2.SandboxSetOutboundPolicyRequest(
+        sandbox_id=sandbox_id,
+        outbound_policy=outbound_policy._to_proto(),
+        outbound_policy_ephemeral_secrets=outbound_policy._ephemeral_secrets(),
+    )
 
 
 async def snapshot_filesystem_via_tcr(

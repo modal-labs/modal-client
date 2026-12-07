@@ -45,6 +45,7 @@ from ..stream_type import StreamType
 from ._common import (
     _PERSISTENT_ONLY_MESSAGE,
     _TASK_ID_POLL_INTERVAL,
+    EPHEMERAL_SECRETS_NEED_V2,
     ExitSnapshotPoll,
     SandboxCreateArgs,
     SandboxCreateCommon,
@@ -181,6 +182,8 @@ class SandboxImplV1:
             secrets.append(_Secret.from_dict(create_args.env))
 
         common = SandboxCreateCommon(create_args, secrets=secrets)
+        if create_args.outbound_policy and create_args.outbound_policy._ephemeral_secret_refs():
+            raise InvalidError(EPHEMERAL_SECRETS_NEED_V2)
         load_start = time.monotonic()
         async with sandbox_create_context(app, client) as (client, load_context):
             dep_timings = await common.load_dependencies(Resolver(), load_context, load_ephemeral_bucket_secrets=True)
@@ -473,6 +476,8 @@ class SandboxImplV1:
         await set_network_access_via_tcr(self, network_access)
 
     async def set_outbound_policy(self, outbound_policy: _OutboundPolicy) -> None:
+        if outbound_policy._ephemeral_secret_refs():
+            raise InvalidError(EPHEMERAL_SECRETS_NEED_V2)
         client = await self._get_client()
         req = await set_outbound_policy_request(client, self.sandbox_id, outbound_policy)
         await retry_while_starting(lambda: client._stub.SandboxSetOutboundPolicy(req))

@@ -5140,6 +5140,57 @@ def test_sandbox_create_routed_outbound_policy_v2(app, servicer, client, monkeyp
     _assert_routed_outbound_policy(req.definition, secret)
 
 
+def _local_secret_policy() -> modal.OutboundPolicy:
+    secret = Secret.from_dict({"API_TOKEN": "local-token"})
+    return modal.OutboundPolicy(
+        allow_tls_decryption=True,
+        routes=[
+            modal.OutboundRoute.https(
+                domains=["api.example.com"],
+                header_replacements=[{"secret": secret, "headers": {"Authorization": "Bearer $API_TOKEN"}}],
+            ),
+            modal.OutboundRoute.any().block(),
+        ],
+    )
+
+
+def test_sandbox_create_outbound_policy_sends_from_dict_secret_values(app, servicer, monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
+
+    with servicer.intercept() as ctx:
+        Sandbox.create("echo", "hi", app=app, outbound_policy=_local_secret_policy())
+        (req,) = ctx.get_requests("SandboxCreateV2")
+
+    (replacement,) = req.definition.outbound_policy.routes[0].https.header_replacements
+    assert replacement.secret_id == ""
+    assert replacement.ephemeral_secret_ref == "0"
+    assert dict(req.outbound_policy_ephemeral_secrets["0"].contents) == {"API_TOKEN": "local-token"}
+    # The `Secret.from_dict` values aren't created as a server-side Secret.
+    assert not ctx.get_requests("SecretGetOrCreate")
+
+
+def test_sandbox_create_outbound_policy_local_secrets_need_v2(app, servicer, monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "0")
+    with pytest.raises(InvalidError, match="or when the `sandbox_v2` setting is turned off"):
+        Sandbox.create("echo", "hi", app=app, outbound_policy=_local_secret_policy())
+
+
+@pytest.mark.parametrize("sandbox_v2", [False, True])
+def test_sandbox_set_outbound_policy_sends_from_dict_secret_values(app, servicer, monkeypatch, sandbox_v2):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "1" if sandbox_v2 else "0")
+    sb = Sandbox.create("sleep", "infinity", app=app)
+
+    if not sandbox_v2:
+        with pytest.raises(InvalidError, match="or when the `sandbox_v2` setting is turned off"):
+            sb.set_outbound_policy(_local_secret_policy())
+        return
+    with servicer.intercept() as ctx:
+        sb.set_outbound_policy(_local_secret_policy())
+        (req,) = ctx.get_requests("SandboxSetOutboundPolicyV2")
+    assert req.outbound_policy.routes[0].https.header_replacements[0].ephemeral_secret_ref == "0"
+    assert dict(req.outbound_policy_ephemeral_secrets["0"].contents) == {"API_TOKEN": "local-token"}
+
+
 @pytest.mark.parametrize("sandbox_v2", [False, True])
 def test_sandbox_create_routed_outbound_policy_allows_proxy(app, servicer, monkeypatch, sandbox_v2):
     monkeypatch.setenv("MODAL_SANDBOX_V2", "1" if sandbox_v2 else "0")

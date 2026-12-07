@@ -254,13 +254,46 @@ describe("OutboundPolicy._validate", () => {
       new Secret("st-1", "s"),
     )._validate();
   });
+});
 
-  test("rejects ephemeral secrets", async () => {
-    const { mockClient: mc } = createMockModalClients();
-    const ephemeral = await mc.secrets.fromObject({ API_KEY: "k" });
-    expect(() =>
-      httpsWith({ Authorization: "Bearer $API_KEY" }, ephemeral)._validate(),
-    ).toThrow("only support named secrets");
+test("fromObject secret values are sent with the policy", async () => {
+  const { mockClient: mc } = createMockModalClients();
+  const named = new Secret("st-1", "named");
+  const local = await mc.secrets.fromObject({ API_KEY: "local-key" });
+  const otherLocal = await mc.secrets.fromObject({ TOKEN: "other-token" });
+  const policy = policyOf([
+    OutboundRoute.https({
+      domains: ["a.example.com"],
+      headerReplacements: [
+        { secret: local, headers: { "X-Api-Key": "$API_KEY" } },
+        { secret: named, headers: { "X-Named": "$K" } },
+      ],
+    }),
+    OutboundRoute.https({
+      domains: ["b.example.com"],
+      headerReplacements: [
+        { secret: otherLocal, headers: { Authorization: "Bearer $TOKEN" } },
+        { secret: local, headers: { "X-Again": "$API_KEY" } },
+      ],
+    }),
+  ]);
+  policy._validate();
+
+  // Only named secrets are hydrated.
+  expect(policy._secrets()).toEqual([named]);
+  const replacements = policy
+    ._toProto()
+    .routes.slice(0, 2)
+    .flatMap((route) => route.https?.headerReplacements ?? []);
+  expect(replacements.map((r) => [r.secretId, r.ephemeralSecretRef])).toEqual([
+    [undefined, "0"],
+    ["st-1", undefined],
+    [undefined, "1"],
+    [undefined, "0"],
+  ]);
+  expect(policy._ephemeralSecrets()).toEqual({
+    "0": { contents: { API_KEY: "local-key" } },
+    "1": { contents: { TOKEN: "other-token" } },
   });
 });
 
@@ -481,19 +514,77 @@ describe("create sends outboundPolicy", () => {
     const stub = makeStub();
     const client = makeClient(stub, v2);
     const image = new Image(client, "im-123", "");
-    const ephemeral = await client.secrets.fromObject({ API_KEY: "k" });
     const policy = policyOf([
       OutboundRoute.https({
         domains: ["api.example.com"],
-        headerReplacements: [
-          { secret: ephemeral, headers: { Authorization: "Bearer $API_KEY" } },
-        ],
+        headerReplacements: [{ headers: { Authorization: "Bearer $API_KEY" } }],
       }),
     ]);
 
     await expect(
       client.sandboxes.create(app, image, { outboundPolicy: policy }),
-    ).rejects.toThrow("only support named secrets");
+    ).rejects.toThrow("no `secret` was passed");
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  async function fromObjectSecretPolicy(client: ModalClient) {
+    const local = await client.secrets.fromObject({ API_KEY: "local-key" });
+    return policyOf([
+      OutboundRoute.https({
+        domains: ["api.example.com"],
+        headerReplacements: [
+          { secret: local, headers: { Authorization: "Bearer $API_KEY" } },
+        ],
+      }),
+    ]);
+  }
+
+  test("sends fromObject secret values on V2", async () => {
+    const stub = makeStub();
+    const client = makeClient(stub, true);
+    const image = new Image(client, "im-123", "");
+
+    await client.sandboxes.create(app, image, {
+      outboundPolicy: await fromObjectSecretPolicy(client),
+    });
+
+    expect(stub.requests).toHaveLength(1);
+    const req = stub.requests[0];
+    const replacement =
+      req.definition.outboundPolicy.routes[0].https.headerReplacements[0];
+    expect(replacement.secretId).toBeUndefined();
+    expect(replacement.ephemeralSecretRef).toBe("0");
+    expect(req.outboundPolicyEphemeralSecrets).toEqual({
+      "0": { contents: { API_KEY: "local-key" } },
+    });
+  });
+
+  test("rejects fromObject secrets on V1", async () => {
+    const stub = makeStub();
+    const client = makeClient(stub, false);
+    const image = new Image(client, "im-123", "");
+
+    await expect(
+      client.sandboxes.create(app, image, {
+        outboundPolicy: await fromObjectSecretPolicy(client),
+      }),
+    ).rejects.toThrow("or when the `sandbox_v2` setting is turned off");
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  test("rejects fromObject secrets on persistent Sandboxes before building the image", async () => {
+    const stub = makeStub();
+    const client = makeClient(stub, true);
+    const image = client.images.fromRegistry("alpine:3.21");
+
+    await expect(
+      client.sandboxes.create(app, image, {
+        experimentalPersistent: true,
+        outboundPolicy: await fromObjectSecretPolicy(client),
+      }),
+    ).rejects.toThrow(
+      "Ephemeral credentials are not supported by persistent Sandboxes",
+    );
     expect(stub.requests).toHaveLength(0);
   });
 });

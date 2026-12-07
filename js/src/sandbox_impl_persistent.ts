@@ -283,6 +283,11 @@ export class SandboxImplPersistent implements SandboxImpl {
         "`env` and `tags` are not supported by persistent Sandboxes yet.",
       );
     }
+    if (params.outboundPolicy?._ephemeralSecretRefs().size) {
+      throw new InvalidError(
+        "Ephemeral credentials are not supported by persistent Sandboxes yet.",
+      );
+    }
 
     await image.build(app);
 

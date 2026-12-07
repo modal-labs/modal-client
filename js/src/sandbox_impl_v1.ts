@@ -77,6 +77,7 @@ import {
   waitUntilReadyViaTcr,
 } from "./sandbox_common";
 import type { ExperimentalOutboundPolicy } from "./experimental_outbound_policy";
+import { EPHEMERAL_SECRETS_NEED_V2 } from "./outbound_policy";
 import type { SidecarCreateParams } from "./sandbox_sidecar";
 import { SandboxSnapshot } from "./sandbox_snapshot";
 import { mergeEnvIntoSecrets } from "./secret";
@@ -140,6 +141,9 @@ export class SandboxImplV1 implements SandboxImpl {
     params: SandboxCreateParams,
   ): Promise<SandboxImpl> {
     validateOutboundPolicyParams(params);
+    if (params.outboundPolicy?._ephemeralSecretRefs().size) {
+      throw new InvalidError(EPHEMERAL_SECRETS_NEED_V2);
+    }
     await image.build(app);
 
     const mergedSecrets = await mergeEnvIntoSecrets(
@@ -492,6 +496,9 @@ export class SandboxImplV1 implements SandboxImpl {
     request: SandboxSetOutboundPolicyRequest,
     options?: RetryOptions,
   ): Promise<void> {
+    if (Object.keys(request.outboundPolicyEphemeralSecrets).length > 0) {
+      throw new InvalidError(EPHEMERAL_SECRETS_NEED_V2);
+    }
     await this.client.cpClient.sandboxSetOutboundPolicy(request, options);
   }
 

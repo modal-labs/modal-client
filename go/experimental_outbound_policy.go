@@ -79,6 +79,11 @@ func (p *ExperimentalOutboundPolicy) validate() error {
 		if err := validateHeaderReplacement(r.Headers, r.Secret); err != nil {
 			return err
 		}
+		if _, isEnvDict := secretEnvDictHydrator(r.Secret); isEnvDict {
+			return InvalidError{Exception: "Outbound policies only support named secrets" +
+				" (e.g. Client.Secrets.FromName); ephemeral secrets (e.g. Client.Secrets.FromMap)" +
+				" are not yet supported"}
+		}
 		total += len(r.Headers)
 	}
 	if total > maxOutboundPolicyHeaderReplacements {

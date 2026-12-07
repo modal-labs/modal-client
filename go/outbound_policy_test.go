@@ -57,6 +57,97 @@ func TestSandboxCreateRequestProto_OutboundPolicy(t *testing.T) {
 	g.Expect(policy.secrets()).To(gomega.Equal([]*Secret{secret}))
 }
 
+func fromMapSecret(envDict map[string]string) *Secret {
+	return &Secret{hydrator: &secretFromMapHydrator{envDict: envDict}}
+}
+
+func TestOutboundPolicySendsFromMapSecretValues(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	named := &Secret{SecretID: "st-123"}
+	local := fromMapSecret(map[string]string{"API_KEY": "local-key"})
+	otherLocal := fromMapSecret(map[string]string{"TOKEN": "other-token"})
+	policy := &OutboundPolicy{
+		AllowTLSDecryption: true,
+		Routes: []OutboundRoute{
+			OutboundRouteHTTPS{
+				Domains: []string{"a.example.com"},
+				HeaderReplacements: []OutboundHeaderReplacement{
+					{Secret: local, Headers: map[string]string{"X-Api-Key": "$API_KEY"}},
+					{Secret: named, Headers: map[string]string{"X-Named": "$K"}},
+				},
+			},
+			OutboundRouteHTTPS{
+				Domains: []string{"b.example.com"},
+				HeaderReplacements: []OutboundHeaderReplacement{
+					{Secret: otherLocal, Headers: map[string]string{"Authorization": "Bearer $TOKEN"}},
+					{Secret: local, Headers: map[string]string{"X-Again": "$API_KEY"}},
+				},
+			},
+			OutboundRouteAny{},
+		},
+	}
+
+	req, err := buildSandboxCreateV2RequestProto("app-123", "img-456", SandboxCreateParams{OutboundPolicy: policy}, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	// Only named Secrets are hydrated.
+	g.Expect(policy.secrets()).To(gomega.Equal([]*Secret{named}))
+	var refs [][2]string
+	for _, route := range req.GetDefinition().GetOutboundPolicy().GetRoutes()[:2] {
+		for _, r := range route.GetHttps().GetHeaderReplacements() {
+			refs = append(refs, [2]string{r.GetSecretId(), r.GetEphemeralSecretRef()})
+		}
+	}
+	g.Expect(refs).To(gomega.Equal([][2]string{{"", "0"}, {"st-123", ""}, {"", "1"}, {"", "0"}}))
+	ephemeral := req.GetOutboundPolicyEphemeralSecrets()
+	g.Expect(ephemeral).To(gomega.HaveLen(2))
+	g.Expect(ephemeral["0"].GetContents()).To(gomega.Equal(map[string]string{"API_KEY": "local-key"}))
+	g.Expect(ephemeral["1"].GetContents()).To(gomega.Equal(map[string]string{"TOKEN": "other-token"}))
+}
+
+// fromMapSecretPolicy returns a policy with one header that uses a
+// Client.Secrets.FromMap Secret.
+func fromMapSecretPolicy() *OutboundPolicy {
+	return &OutboundPolicy{
+		AllowTLSDecryption: true,
+		Routes: []OutboundRoute{
+			OutboundRouteHTTPS{
+				Domains: []string{"api.example.com"},
+				HeaderReplacements: []OutboundHeaderReplacement{
+					{Secret: fromMapSecret(map[string]string{"API_KEY": "k"}), Headers: map[string]string{"A": "$API_KEY"}},
+				},
+			},
+			OutboundRouteAny{},
+		},
+	}
+}
+
+func TestSandboxCreateRejectsFromMapSecretsOnV1(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	// The failing client panics on any call, so the refusal comes first.
+	client := &Client{cpClient: &clientWithConn{ModalClientClient: failingModalClient{}}}
+	_, err := createSandboxV1(context.Background(), client, &App{AppID: "ap-1"}, &Image{ImageID: "im-1"},
+		&SandboxCreateParams{OutboundPolicy: fromMapSecretPolicy()})
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("or when the sandbox_v2 setting is turned off")))
+}
+
+func TestPersistentSandboxCreateRejectsFromMapSecretsBeforeBuildingTheImage(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	// The failing client panics on any call, so the refusal comes before the
+	// unbuilt image is built.
+	client := &Client{cpClient: &clientWithConn{ModalClientClient: failingModalClient{}}}
+	image := &Image{client: client, tag: "alpine:3.21"}
+	_, err := createSandboxPersistent(context.Background(), client, &App{AppID: "ap-1"}, image,
+		&SandboxCreateParams{OutboundPolicy: fromMapSecretPolicy()})
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("Ephemeral credentials are not supported by persistent Sandboxes")))
+}
+
 func TestSandboxCreateRequestProto_OutboundPolicyAllowAny(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

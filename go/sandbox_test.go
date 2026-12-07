@@ -1501,6 +1501,43 @@ func TestSetOutboundPolicy(t *testing.T) {
 	}
 }
 
+func TestSetOutboundPolicySendsFromMapSecretValues(t *testing.T) {
+	t.Parallel()
+
+	for _, isV2 := range []bool{false, true} {
+		t.Run(fmt.Sprintf("v2=%t", isV2), func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+
+			mock := &mockSetOutboundPolicyClient{}
+			sb := newSetOutboundPolicySandbox(mock, isV2)
+			err := sb.SetOutboundPolicy(context.Background(), &OutboundPolicy{
+				AllowTLSDecryption: true,
+				Routes: []OutboundRoute{
+					OutboundRouteHTTPS{
+						Domains: []string{"api.example.com"},
+						HeaderReplacements: []OutboundHeaderReplacement{{
+							Secret:  &Secret{hydrator: &secretFromMapHydrator{envDict: map[string]string{"API_KEY": "local-key"}}},
+							Headers: map[string]string{"Authorization": "Bearer $API_KEY"},
+						}},
+					},
+					OutboundRouteAny{Redirect: &OutboundBlock{}},
+				},
+			})
+			if !isV2 {
+				g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("or when the sandbox_v2 setting is turned off")))
+				g.Expect(mock.calls).To(gomega.Equal(0))
+				return
+			}
+			g.Expect(err).ToNot(gomega.HaveOccurred())
+			replacement := mock.gotRequest.GetOutboundPolicy().GetRoutes()[0].GetHttps().GetHeaderReplacements()[0]
+			g.Expect(replacement.GetEphemeralSecretRef()).To(gomega.Equal("0"))
+			g.Expect(mock.gotRequest.GetOutboundPolicyEphemeralSecrets()["0"].GetContents()).To(
+				gomega.Equal(map[string]string{"API_KEY": "local-key"}))
+		})
+	}
+}
+
 func TestSetOutboundPolicyValidation(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

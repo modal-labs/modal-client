@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- `OutboundRoute.https` header replacements now accept Secrets from `Secret.from_dict`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Secret.from_dict` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU or PTY, or when the `sandbox_v2` setting is turned off.
 - Fixed large file uploads (e.g. `modal volume put`) failing with `Error when completing multipart upload: 503` when the storage provider throttles the request that finalizes a multipart upload. That request is now retried with backoff on transient errors.
 - The Modal SDK no longer depends on the `toml` package. The `.modal.toml` config file and `pyproject.toml` files are now parsed with the standard library's `tomllib`, which strictly follows the TOML 1.0 spec. Commands that update `.modal.toml` (such as `modal token set` and `modal profile activate`) now raise an error, leaving the file unchanged, if it contains values other than strings, booleans, 64-bit integers, and floats (other than NaN), such as arrays, dates, or nested tables.
 - `modal environment roles update --role` and `Environment.roles.update()` now accept the name of a custom role defined in the Workspace, in addition to `contributor`, `viewer` and `no-access`.
@@ -16,8 +17,10 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- `OutboundRoute.https` header replacements now accept Secrets from `client.secrets.fromObject`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `client.secrets.fromObject` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `client.sandboxes.create()`, `Sandbox.exec()`, and `Sandbox.filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
 
 ## Go
 
+- `OutboundRouteHTTPS` header replacements now accept Secrets from `Client.Secrets.FromMap`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Client.Secrets.FromMap` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `Sandboxes.Create()`, `Sandbox.Exec()`, and `Sandbox.Filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.

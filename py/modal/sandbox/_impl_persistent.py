@@ -230,6 +230,8 @@ class SandboxImplPersistent:
 
         secrets = create_args.secrets or []
         common = SandboxCreateCommon(create_args, secrets=_resolvable_secrets(secrets))
+        if create_args.outbound_policy and create_args.outbound_policy._ephemeral_secret_refs():
+            raise InvalidError("Ephemeral credentials are not supported by persistent Sandboxes yet.")
         async with sandbox_create_context(app, client) as (client, load_context):
             await common.load_dependencies(Resolver(), load_context, load_ephemeral_bucket_secrets=False)
             cloud_bucket_mount_protos, cloud_bucket_credentials = cloud_bucket_mounts_to_proto(

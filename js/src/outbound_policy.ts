@@ -13,9 +13,15 @@ import {
   OutboundPolicy_Route,
   OutboundPolicy_TLSDecryption,
   OutboundPolicy_TLSRoute,
+  StringMap,
 } from "../proto/modal_proto/api";
 import { InvalidError } from "./errors";
 import { Secret, secretEnvDictHydrator } from "./secret";
+
+/** @internal */
+export const EPHEMERAL_SECRETS_NEED_V2 =
+  "`client.secrets.fromObject` Secrets in an `OutboundPolicy` aren't supported " +
+  "for Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off";
 
 const DOMAIN_RE =
   /^(\*\.)?([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
@@ -92,12 +98,6 @@ export function validateHeaderReplacement(
         `Header value for ${JSON.stringify(name)} references a secret key, but no \`secret\` was passed`,
       );
     }
-  }
-  if (secret !== undefined && secretEnvDictHydrator(secret) !== undefined) {
-    throw new InvalidError(
-      "Outbound policies only support named secrets (e.g. `client.secrets.fromName`); " +
-        "ephemeral secrets (e.g. `client.secrets.fromObject`) are not yet supported",
-    );
   }
 }
 
@@ -285,8 +285,14 @@ export class OutboundRoute {
     }
   }
 
-  /** @internal @hidden */
-  _toProto(): OutboundPolicy_Route {
+  /** `ephemeralSecretRefs` maps each `client.secrets.fromObject` secret to the
+   * ref the policy sends its values under.
+   * @internal
+   * @hidden
+   */
+  _toProto(
+    ephemeralSecretRefs: Map<Secret, string> = new Map(),
+  ): OutboundPolicy_Route {
     const match = this._match;
     switch (match.kind) {
       case "tls":
@@ -300,11 +306,20 @@ export class OutboundRoute {
           https: OutboundPolicy_HTTPSRoute.create({
             domains: [...match.domains],
             headerReplacements: match.headerReplacements.map(
-              ({ secret, headers }) =>
-                OutboundPolicy_HeaderReplacement.create({
-                  secretId: secret?.secretId,
+              ({ secret, headers }) => {
+                const ephemeralSecretRef =
+                  secret === undefined
+                    ? undefined
+                    : ephemeralSecretRefs.get(secret);
+                return OutboundPolicy_HeaderReplacement.create({
+                  secretId:
+                    ephemeralSecretRef === undefined
+                      ? secret?.secretId
+                      : undefined,
+                  ephemeralSecretRef,
                   headers: { ...headers },
-                }),
+                });
+              },
             ),
           }),
         });
@@ -405,11 +420,8 @@ export class OutboundPolicy {
     }
   }
 
-  /** Deduplicated list of secrets referenced by header replacements.
-   * @internal
-   * @hidden
-   */
-  _secrets(): Secret[] {
+  /** Deduplicated list of secrets referenced by header replacements. */
+  #referencedSecrets(): Secret[] {
     const secrets = new Set<Secret>();
     for (const route of this._routes) {
       if (route._match.kind === "https") {
@@ -421,16 +433,55 @@ export class OutboundPolicy {
     return [...secrets];
   }
 
-  /** Convert to the wire format. Referenced secrets must be hydrated first.
+  /** Named secrets referenced by header replacements, which must be hydrated
+   * before `_toProto`.
+   * @internal
+   * @hidden
+   */
+  _secrets(): Secret[] {
+    return this.#referencedSecrets().filter(
+      (secret) => secretEnvDictHydrator(secret) === undefined,
+    );
+  }
+
+  /** A ref for each `client.secrets.fromObject` secret, whose values are
+   * sent with the policy.
+   * @internal
+   * @hidden
+   */
+  _ephemeralSecretRefs(): Map<Secret, string> {
+    const ephemeral = this.#referencedSecrets().filter(
+      (secret) => secretEnvDictHydrator(secret) !== undefined,
+    );
+    return new Map(ephemeral.map((secret, index) => [secret, String(index)]));
+  }
+
+  /** The values of the policy's `client.secrets.fromObject` secrets, keyed
+   * by ref.
+   * @internal
+   * @hidden
+   */
+  _ephemeralSecrets(): Record<string, StringMap> {
+    const ephemeral: Record<string, StringMap> = {};
+    for (const [secret, ref] of this._ephemeralSecretRefs()) {
+      ephemeral[ref] = StringMap.create({
+        contents: { ...secretEnvDictHydrator(secret)!.envDict },
+      });
+    }
+    return ephemeral;
+  }
+
+  /** Convert to the wire format. Named secrets must be hydrated first.
    * @internal
    * @hidden
    */
   _toProto(): OutboundPolicyProto {
+    const ephemeralSecretRefs = this._ephemeralSecretRefs();
     return OutboundPolicyProto.create({
       tlsDecryption: OutboundPolicy_TLSDecryption.create({
         allowed: this._allowTlsDecryption,
       }),
-      routes: this._routes.map((r) => r._toProto()),
+      routes: this._routes.map((r) => r._toProto(ephemeralSecretRefs)),
     });
   }
 }

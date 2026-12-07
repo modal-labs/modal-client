@@ -238,6 +238,9 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	if len(params.Env) > 0 || len(params.Tags) > 0 {
 		return nil, InvalidError{Exception: "Env and Tags are not supported by persistent Sandboxes yet."}
 	}
+	if len(params.OutboundPolicy.ephemeralSecretRefs()) > 0 {
+		return nil, InvalidError{Exception: "Ephemeral credentials are not supported by persistent Sandboxes yet."}
+	}
 	drainTimeout, err := persistentDrainTimeout(params.ExperimentalOptions)
 	if err != nil {
 		return nil, err

@@ -212,9 +212,43 @@ def test_validate_header_replacement_template_requires_secret():
     _https({"secret": _Secret.from_name("s"), "headers": {"Authorization": "Bearer $API_KEY"}})._validate()
 
 
-def test_validate_header_replacement_rejects_ephemeral_secret():
-    with pytest.raises(InvalidError, match="only support named secrets"):
-        _https({"secret": _Secret.from_dict({"API_KEY": "k"}), "headers": {"a": "$API_KEY"}})._validate()
+def test_from_dict_secret_values_are_sent_with_the_policy():
+    named: Any = _Secret.from_name("my-secret")
+    named._hydrate("st-123", None, None)  # type: ignore[arg-type]
+    local: Any = _Secret.from_dict({"API_KEY": "local-key"})
+    other_local: Any = _Secret.from_dict({"TOKEN": "other-token"})
+    policy = _policy(
+        _OutboundRoute.https(
+            domains=["a.example.com"],
+            header_replacements=[
+                {"secret": local, "headers": {"X-Api-Key": "$API_KEY"}},
+                {"secret": named, "headers": {"X-Named": "$K"}},
+            ],
+        ),
+        _OutboundRoute.https(
+            domains=["b.example.com"],
+            header_replacements=[
+                {"secret": other_local, "headers": {"Authorization": "Bearer $TOKEN"}},
+                {"secret": local, "headers": {"X-Again": "$API_KEY"}},
+            ],
+        ),
+        allow_tls_decryption=True,
+    )
+    policy._validate()
+
+    # Only named Secrets are hydrated.
+    assert policy._secrets() == [named]
+    replacements = [r for route in policy._to_proto().routes[:2] for r in route.https.header_replacements]
+    assert [(r.secret_id, r.ephemeral_secret_ref) for r in replacements] == [
+        ("", "0"),
+        ("st-123", ""),
+        ("", "1"),
+        ("", "0"),
+    ]
+    assert policy._ephemeral_secrets() == {
+        "0": api_pb2.StringMap(contents={"API_KEY": "local-key"}),
+        "1": api_pb2.StringMap(contents={"TOKEN": "other-token"}),
+    }
 
 
 def test_https_route_rejects_a_secret_that_is_not_a_secret():

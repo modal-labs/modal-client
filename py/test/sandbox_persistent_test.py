@@ -212,6 +212,25 @@ def test_persistent_sandbox_hydrates_client(app, client, container_client, servi
     assert from_env.await_count == (0 if explicit_client else 1)
 
 
+def test_persistent_sandbox_rejects_local_secrets_in_outbound_policy(app, client, servicer):
+    secret = modal.Secret.from_dict({"API_TOKEN": "local-token"})
+    policy = modal.OutboundPolicy(
+        allow_tls_decryption=True,
+        routes=[
+            modal.OutboundRoute.https(
+                domains=["api.example.com"],
+                header_replacements=[{"secret": secret, "headers": {"Authorization": "Bearer $API_TOKEN"}}],
+            ),
+            modal.OutboundRoute.any(),
+        ],
+    )
+    with servicer.intercept() as ctx:
+        with pytest.raises(InvalidError, match="Ephemeral credentials are not supported by persistent Sandboxes"):
+            _create(app, client, outbound_policy=policy)
+    assert not servicer.persistent_sandbox_create_requests
+    assert not ctx.get_requests("ImageGetOrCreate")
+
+
 def test_persistent_sandbox_drain_timeout(app, client, servicer):
     _create(app, client, experimental_options={"drain_timeout_secs": 300, "enable_exit_snapshot": True})
 
