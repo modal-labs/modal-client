@@ -67775,6 +67775,7 @@ type TaskLogsBatch struct {
 	xxx_hidden_RootFunctionId string                 `protobuf:"bytes,16,opt,name=root_function_id,json=rootFunctionId,proto3"`
 	xxx_hidden_TtlDays        uint32                 `protobuf:"varint,17,opt,name=ttl_days,json=ttlDays,proto3"`
 	xxx_hidden_SandboxId      string                 `protobuf:"bytes,18,opt,name=sandbox_id,json=sandboxId,proto3"`
+	xxx_hidden_SxId           string                 `protobuf:"bytes,19,opt,name=sx_id,json=sxId,proto3"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -67890,6 +67891,13 @@ func (x *TaskLogsBatch) GetSandboxId() string {
 	return ""
 }
 
+func (x *TaskLogsBatch) GetSxId() string {
+	if x != nil {
+		return x.xxx_hidden_SxId
+	}
+	return ""
+}
+
 func (x *TaskLogsBatch) SetTaskId(v string) {
 	x.xxx_hidden_TaskId = v
 }
@@ -67938,6 +67946,10 @@ func (x *TaskLogsBatch) SetSandboxId(v string) {
 	x.xxx_hidden_SandboxId = v
 }
 
+func (x *TaskLogsBatch) SetSxId(v string) {
+	x.xxx_hidden_SxId = v
+}
+
 type TaskLogsBatch_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -67953,6 +67965,7 @@ type TaskLogsBatch_builder struct {
 	RootFunctionId string
 	TtlDays        uint32
 	SandboxId      string
+	SxId           string
 }
 
 func (b0 TaskLogsBatch_builder) Build() *TaskLogsBatch {
@@ -67971,6 +67984,7 @@ func (b0 TaskLogsBatch_builder) Build() *TaskLogsBatch {
 	x.xxx_hidden_RootFunctionId = b.RootFunctionId
 	x.xxx_hidden_TtlDays = b.TtlDays
 	x.xxx_hidden_SandboxId = b.SandboxId
+	x.xxx_hidden_SxId = b.SxId
 	return m0
 }
 
@@ -87099,7 +87113,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\binput_id\x18\v \x01(\tR\ainputId\x12%\n" +
 	"\ftimestamp_ns\x18\f \x01(\x04B\x020\x01R\vtimestampNs\x12!\n" +
 	"\fcontainer_id\x18\r \x01(\tR\vcontainerId\x12%\n" +
-	"\x0econtainer_name\x18\x0e \x01(\tR\rcontainerName\"\xf9\x02\n" +
+	"\x0econtainer_name\x18\x0e \x01(\tR\rcontainerName\"\x8e\x03\n" +
 	"\rTaskLogsBatch\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12,\n" +
 	"\x05items\x18\x02 \x03(\v2\x16.modal.client.TaskLogsR\x05items\x12\x19\n" +
@@ -87115,7 +87129,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x10root_function_id\x18\x10 \x01(\tR\x0erootFunctionId\x12\x19\n" +
 	"\bttl_days\x18\x11 \x01(\rR\attlDays\x12\x1d\n" +
 	"\n" +
-	"sandbox_id\x18\x12 \x01(\tR\tsandboxId\"\x95\x01\n" +
+	"sandbox_id\x18\x12 \x01(\tR\tsandboxId\x12\x13\n" +
+	"\x05sx_id\x18\x13 \x01(\tR\x04sxId\"\x95\x01\n" +
 	"\fTaskProgress\x12\x10\n" +
 	"\x03len\x18\x01 \x01(\x04R\x03len\x12\x10\n" +
 	"\x03pos\x18\x02 \x01(\x04R\x03pos\x12?\n" +

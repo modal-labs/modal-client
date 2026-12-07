@@ -5655,6 +5655,7 @@ message TaskLogsBatch {
   string root_function_id = 16;
   uint32 ttl_days = 17;
   string sandbox_id = 18;
+  string sx_id = 19;  // Set for sessions of a persistent Sandbox
 }
 
 message TaskProgress {
