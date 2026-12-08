@@ -14,7 +14,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 from unittest import mock
 
@@ -3778,6 +3778,29 @@ def test_mount_image(servicer, client, app):
             sb.mount_image("relative/path", prebuilt_image)
 
     sb.terminate()
+
+
+@pytest.mark.parametrize("path", [r"C:\data", "D:/data", "E:", "/data", PureWindowsPath(r"C:\data")])
+def test_directory_paths_accept_drive_letters(servicer, client, app, path):
+    sb = Sandbox.create(app=app)
+    image = Image.debian_slim().build(app)
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        sb.mount_image(path, image)
+        sb.snapshot_directory(path)
+        sb.unmount_image(path)
+    for method in ["TaskMountDirectory", "TaskSnapshotDirectory", "TaskUnmountDirectory"]:
+        assert [r.path for r in tcr_ctx.get_requests(method)] == [str(path).encode()]
+
+
+@pytest.mark.parametrize("path", ["relative/path", "C:relative", ""])
+def test_directory_paths_reject_relative(servicer, client, app, path):
+    sb = Sandbox.create(app=app)
+    with pytest.raises(InvalidError, match="must be absolute"):
+        sb.mount_image(path, Image.debian_slim().build(app))
+    with pytest.raises(InvalidError, match="must be absolute"):
+        sb.snapshot_directory(path)
+    with pytest.raises(InvalidError, match="must be absolute"):
+        sb.unmount_image(path)
 
 
 def test_mount_image_from_scratch_uses_empty_image_id(servicer, client, app):

@@ -10,7 +10,7 @@ import time
 import typing
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping, Sequence
-from pathlib import PurePath, PurePosixPath
+from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from google.protobuf.message import Message
@@ -378,11 +378,12 @@ _SET_OUTBOUND_POLICY_STARTING_TIMEOUT: float = 60.0
 _SET_OUTBOUND_POLICY_STARTING_INTERVAL: float = 1.0
 
 
-def absolute_path_bytes(path: PurePosixPath | str, what: str) -> bytes:
-    posix_path = PurePosixPath(path)
-    if not posix_path.is_absolute():
-        raise InvalidError(f"{what} path must be absolute; got: {posix_path}")
-    return posix_path.as_posix().encode("utf8")
+def absolute_path_bytes(path: PurePath | str, what: str) -> bytes:
+    # Python before 3.12 joins a Windows path's drive root and its first folder with a second separator.
+    path_str = PurePosixPath(str(path) if isinstance(path, PureWindowsPath) else path).as_posix()
+    if not (is_absolute_sandbox_path(path_str) or re.fullmatch(r"[A-Za-z]:", path_str)):
+        raise InvalidError(f"{what} path must be absolute; got: {path_str}")
+    return path_str.encode("utf8")
 
 
 def split_volumes(
