@@ -3380,6 +3380,8 @@ message Image {
   // OCI platform "<os>/<arch>", e.g. "linux/arm64". The server parses it into
   // os and arch and clears it.
   string platform = 26;
+  // Do not set default CFLAGS or CPPFLAGS environment variables during image builds.
+  bool omit_default_compiler_flags = 27;
 }
 
 message ImageBuildChainGetRequest {

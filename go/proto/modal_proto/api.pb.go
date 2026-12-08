@@ -40588,27 +40588,28 @@ func (b0 HTTPConfig_builder) Build() *HTTPConfig {
 }
 
 type Image struct {
-	state                           protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_BaseImages           *[]*BaseImage          `protobuf:"bytes,5,rep,name=base_images,json=baseImages,proto3"`
-	xxx_hidden_DockerfileCommands   []string               `protobuf:"bytes,6,rep,name=dockerfile_commands,json=dockerfileCommands,proto3"`
-	xxx_hidden_ContextFiles         *[]*ImageContextFile   `protobuf:"bytes,7,rep,name=context_files,json=contextFiles,proto3"`
-	xxx_hidden_Version              string                 `protobuf:"bytes,11,opt,name=version,proto3"`
-	xxx_hidden_SecretIds            []string               `protobuf:"bytes,12,rep,name=secret_ids,json=secretIds,proto3"`
-	xxx_hidden_ContextMountId       string                 `protobuf:"bytes,15,opt,name=context_mount_id,json=contextMountId,proto3"`
-	xxx_hidden_GpuConfig            *GPUConfig             `protobuf:"bytes,16,opt,name=gpu_config,json=gpuConfig,proto3"`
-	xxx_hidden_ImageRegistryConfig  *ImageRegistryConfig   `protobuf:"bytes,17,opt,name=image_registry_config,json=imageRegistryConfig,proto3"`
-	xxx_hidden_BuildFunctionDef     string                 `protobuf:"bytes,14,opt,name=build_function_def,json=buildFunctionDef,proto3"`
-	xxx_hidden_BuildFunctionGlobals []byte                 `protobuf:"bytes,18,opt,name=build_function_globals,json=buildFunctionGlobals,proto3"`
-	xxx_hidden_Runtime              string                 `protobuf:"bytes,19,opt,name=runtime,proto3"`
-	xxx_hidden_RuntimeDebug         bool                   `protobuf:"varint,20,opt,name=runtime_debug,json=runtimeDebug,proto3"`
-	xxx_hidden_BuildFunction        *BuildFunction         `protobuf:"bytes,21,opt,name=build_function,json=buildFunction,proto3"`
-	xxx_hidden_BuildArgs            map[string]string      `protobuf:"bytes,22,rep,name=build_args,json=buildArgs,proto3" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	xxx_hidden_VolumeMounts         *[]*VolumeMount        `protobuf:"bytes,23,rep,name=volume_mounts,json=volumeMounts,proto3"`
-	xxx_hidden_Arch                 Arch                   `protobuf:"varint,24,opt,name=arch,proto3,enum=modal.client.Arch"`
-	xxx_hidden_Os                   Os                     `protobuf:"varint,25,opt,name=os,proto3,enum=modal.client.Os"`
-	xxx_hidden_Platform             string                 `protobuf:"bytes,26,opt,name=platform,proto3"`
-	unknownFields                   protoimpl.UnknownFields
-	sizeCache                       protoimpl.SizeCache
+	state                               protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_BaseImages               *[]*BaseImage          `protobuf:"bytes,5,rep,name=base_images,json=baseImages,proto3"`
+	xxx_hidden_DockerfileCommands       []string               `protobuf:"bytes,6,rep,name=dockerfile_commands,json=dockerfileCommands,proto3"`
+	xxx_hidden_ContextFiles             *[]*ImageContextFile   `protobuf:"bytes,7,rep,name=context_files,json=contextFiles,proto3"`
+	xxx_hidden_Version                  string                 `protobuf:"bytes,11,opt,name=version,proto3"`
+	xxx_hidden_SecretIds                []string               `protobuf:"bytes,12,rep,name=secret_ids,json=secretIds,proto3"`
+	xxx_hidden_ContextMountId           string                 `protobuf:"bytes,15,opt,name=context_mount_id,json=contextMountId,proto3"`
+	xxx_hidden_GpuConfig                *GPUConfig             `protobuf:"bytes,16,opt,name=gpu_config,json=gpuConfig,proto3"`
+	xxx_hidden_ImageRegistryConfig      *ImageRegistryConfig   `protobuf:"bytes,17,opt,name=image_registry_config,json=imageRegistryConfig,proto3"`
+	xxx_hidden_BuildFunctionDef         string                 `protobuf:"bytes,14,opt,name=build_function_def,json=buildFunctionDef,proto3"`
+	xxx_hidden_BuildFunctionGlobals     []byte                 `protobuf:"bytes,18,opt,name=build_function_globals,json=buildFunctionGlobals,proto3"`
+	xxx_hidden_Runtime                  string                 `protobuf:"bytes,19,opt,name=runtime,proto3"`
+	xxx_hidden_RuntimeDebug             bool                   `protobuf:"varint,20,opt,name=runtime_debug,json=runtimeDebug,proto3"`
+	xxx_hidden_BuildFunction            *BuildFunction         `protobuf:"bytes,21,opt,name=build_function,json=buildFunction,proto3"`
+	xxx_hidden_BuildArgs                map[string]string      `protobuf:"bytes,22,rep,name=build_args,json=buildArgs,proto3" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_VolumeMounts             *[]*VolumeMount        `protobuf:"bytes,23,rep,name=volume_mounts,json=volumeMounts,proto3"`
+	xxx_hidden_Arch                     Arch                   `protobuf:"varint,24,opt,name=arch,proto3,enum=modal.client.Arch"`
+	xxx_hidden_Os                       Os                     `protobuf:"varint,25,opt,name=os,proto3,enum=modal.client.Os"`
+	xxx_hidden_Platform                 string                 `protobuf:"bytes,26,opt,name=platform,proto3"`
+	xxx_hidden_OmitDefaultCompilerFlags bool                   `protobuf:"varint,27,opt,name=omit_default_compiler_flags,json=omitDefaultCompilerFlags,proto3"`
+	unknownFields                       protoimpl.UnknownFields
+	sizeCache                           protoimpl.SizeCache
 }
 
 func (x *Image) Reset() {
@@ -40768,6 +40769,13 @@ func (x *Image) GetPlatform() string {
 	return ""
 }
 
+func (x *Image) GetOmitDefaultCompilerFlags() bool {
+	if x != nil {
+		return x.xxx_hidden_OmitDefaultCompilerFlags
+	}
+	return false
+}
+
 func (x *Image) SetBaseImages(v []*BaseImage) {
 	x.xxx_hidden_BaseImages = &v
 }
@@ -40843,6 +40851,10 @@ func (x *Image) SetPlatform(v string) {
 	x.xxx_hidden_Platform = v
 }
 
+func (x *Image) SetOmitDefaultCompilerFlags(v bool) {
+	x.xxx_hidden_OmitDefaultCompilerFlags = v
+}
+
 func (x *Image) HasGpuConfig() bool {
 	if x == nil {
 		return false
@@ -40908,6 +40920,8 @@ type Image_builder struct {
 	// OCI platform "<os>/<arch>", e.g. "linux/arm64". The server parses it into
 	// os and arch and clears it.
 	Platform string
+	// Do not set default CFLAGS or CPPFLAGS environment variables during image builds.
+	OmitDefaultCompilerFlags bool
 }
 
 func (b0 Image_builder) Build() *Image {
@@ -40932,6 +40946,7 @@ func (b0 Image_builder) Build() *Image {
 	x.xxx_hidden_Arch = b.Arch
 	x.xxx_hidden_Os = b.Os
 	x.xxx_hidden_Platform = b.Platform
+	x.xxx_hidden_OmitDefaultCompilerFlags = b.OmitDefaultCompilerFlags
 	return m0
 }
 
@@ -85501,7 +85516,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x12target_concurrency\x18\x06 \x01(\rR\x11targetConcurrency\x12(\n" +
 	"\x0funauthenticated\x18\a \x01(\bR\x0funauthenticated\x12X\n" +
 	"\x15lift_and_shift_config\x18\b \x01(\v2 .modal.client.LiftAndShiftConfigH\x00R\x12liftAndShiftConfig\x88\x01\x01B\x18\n" +
-	"\x16_lift_and_shift_config\"\xb7\a\n" +
+	"\x16_lift_and_shift_config\"\xf6\a\n" +
 	"\x05Image\x128\n" +
 	"\vbase_images\x18\x05 \x03(\v2\x17.modal.client.BaseImageR\n" +
 	"baseImages\x12/\n" +
@@ -85524,7 +85539,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\rvolume_mounts\x18\x17 \x03(\v2\x19.modal.client.VolumeMountR\fvolumeMounts\x12&\n" +
 	"\x04arch\x18\x18 \x01(\x0e2\x12.modal.client.ArchR\x04arch\x12 \n" +
 	"\x02os\x18\x19 \x01(\x0e2\x10.modal.client.OsR\x02os\x12\x1a\n" +
-	"\bplatform\x18\x1a \x01(\tR\bplatform\x1a<\n" +
+	"\bplatform\x18\x1a \x01(\tR\bplatform\x12=\n" +
+	"\x1bomit_default_compiler_flags\x18\x1b \x01(\bR\x18omitDefaultCompilerFlags\x1a<\n" +
 	"\x0eBuildArgsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"6\n" +
