@@ -91,7 +91,9 @@ async def _get_flash_endpoint_auth_token(client: _Client, url: str, cache_key: s
 def _run_curl(curl_args: tuple[str, ...], token: str | None = None) -> None:
     cmd = ["curl"]
     if token:
-        cmd += ["-H", f"Modal-Authorization: Bearer {token}"]
+        # curl sends a custom header with every request, including a redirect to another
+        # host, so stop at the first redirect when `-L` is given.
+        cmd += ["-H", f"Modal-Authorization: Bearer {token}", "--max-redirs", "0"]
     cmd += list(curl_args)
     sys.exit(subprocess.call(cmd))
 
@@ -115,6 +117,7 @@ async def curl(curl_args: tuple[str, ...]):
     experimentation and debugging purposes.
 
     All arguments are passed directly to `curl`, which must be installed locally.
+    Redirects are not followed for endpoints that require authentication.
 
     Examples:
 
