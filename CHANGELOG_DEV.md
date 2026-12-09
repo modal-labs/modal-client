@@ -17,6 +17,8 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - `Sandbox.mount_image()`, `Sandbox.unmount_image()`, and `Sandbox.snapshot_directory()` accept drive-letter paths such as `C:\data` and `E:`.
 - Fixed `modal.Retries(max_delay=...)` not capping the delay between retries that the client schedules, such as retries of `.map()` inputs. Delays could previously grow past `max_delay` with each retry.
 - Added `Sandbox.status()`, which returns a `modal.types.SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `is_running` and `terminated_with_error` predicates. It also works on a detached Sandbox.
+- Added OIDC identity token authentication. Set `MODAL_OIDC_TOKEN_FILE` and `MODAL_OIDC_TRUST_ID`, and the SDK exchanges the token for an access token and renews it automatically.
+- Added access token authentication with `MODAL_ACCESS_TOKEN` and `Client.from_access_token()`. The SDK sends the token as-is and doesn't renew it.
 
 ## JS
 
