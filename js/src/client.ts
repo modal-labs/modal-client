@@ -37,6 +37,11 @@ import { createLogger, type Logger, type LogLevel } from "./logger";
 import { EnvironmentManager, EnvironmentService } from "./environment";
 import { InvalidError } from "./errors";
 import { mintOAuthClientAssertion, parseOAuthJwtKey } from "./oauth";
+import {
+  IdentityTokenRejected,
+  oidcTokenFetcher,
+  type AnonymousConnection,
+} from "./oidc";
 import { serverWarningMiddleware } from "./server_warnings";
 import type { KeyObject } from "node:crypto";
 
@@ -75,6 +80,18 @@ export type ModalGrpcClient = Client<
   typeof ModalClientDefinition,
   TimeoutOptions & RetryOptions
 >;
+
+/** Explicit credentials replace every credential field of the profile. */
+const NO_CREDENTIALS: Partial<Profile> = {
+  tokenId: undefined,
+  tokenSecret: undefined,
+  accessToken: undefined,
+  oauthRefreshToken: undefined,
+  oauthClientId: undefined,
+  oauthJwtKey: undefined,
+  oidcTokenFile: undefined,
+  oidcTrustId: undefined,
+};
 
 /**
  * The main client for interacting with Modal's cloud infrastructure.
@@ -116,6 +133,7 @@ export class ModalClient {
 
   private ipClients: Map<string, ModalGrpcClient>;
   private authTokenManager: AuthTokenManager | null = null;
+  private oidcTokenManager: AuthTokenManager | null = null;
   private customMiddleware: ClientMiddleware[];
   private environmentManager: EnvironmentManager;
   private oauthJwtKey?: KeyObject;
@@ -134,6 +152,7 @@ export class ModalClient {
     checkSingleCredentialType(
       hasTokenParams,
       hasAccessTokenParams,
+      false,
       hasOAuthParams,
     );
     this.profile = {
@@ -144,33 +163,23 @@ export class ModalClient {
       }),
     };
     if (hasTokenParams) {
-      if (params?.tokenId !== undefined) {
-        this.profile.tokenId = params.tokenId;
-      }
-      if (params?.tokenSecret !== undefined) {
-        this.profile.tokenSecret = params.tokenSecret;
-      }
-      this.profile.accessToken = undefined;
-      this.profile.oauthRefreshToken = undefined;
-      this.profile.oauthClientId = undefined;
-      this.profile.oauthJwtKey = undefined;
+      Object.assign(this.profile, NO_CREDENTIALS, {
+        tokenId: params?.tokenId ?? this.profile.tokenId,
+        tokenSecret: params?.tokenSecret ?? this.profile.tokenSecret,
+      });
     } else if (hasOAuthParams) {
-      this.profile.tokenId = undefined;
-      this.profile.tokenSecret = undefined;
-      this.profile.accessToken = undefined;
-      this.profile.oauthRefreshToken = params?.oauthRefreshToken;
-      this.profile.oauthClientId = params?.oauthClientId;
-      this.profile.oauthJwtKey = params?.oauthJwtKey;
+      Object.assign(this.profile, NO_CREDENTIALS, {
+        oauthRefreshToken: params?.oauthRefreshToken,
+        oauthClientId: params?.oauthClientId,
+        oauthJwtKey: params?.oauthJwtKey,
+      });
     } else if (hasAccessTokenParams) {
       if (!params?.accessToken) {
         throw new InvalidError("Access token must be provided.");
       }
-      this.profile.tokenId = undefined;
-      this.profile.tokenSecret = undefined;
-      this.profile.oauthRefreshToken = undefined;
-      this.profile.oauthClientId = undefined;
-      this.profile.oauthJwtKey = undefined;
-      this.profile.accessToken = params.accessToken;
+      Object.assign(this.profile, NO_CREDENTIALS, {
+        accessToken: params.accessToken,
+      });
     }
     this.validateProfileCredentials(hasOAuthParams);
 
@@ -231,9 +240,13 @@ export class ModalClient {
           this.profile.oauthJwtKey,
       );
     const hasAccessToken = Boolean(this.profile.accessToken);
+    const hasOIDCCredentials = Boolean(
+      this.profile.oidcTokenFile || this.profile.oidcTrustId,
+    );
     checkSingleCredentialType(
       hasTokenCredentials,
       hasAccessToken,
+      hasOIDCCredentials,
       hasOAuthCredentials,
     );
     if (
@@ -244,6 +257,14 @@ export class ModalClient {
     ) {
       throw new InvalidError(
         "OAuth refresh token, client ID, and JWT key must all be configured.",
+      );
+    }
+    if (
+      hasOIDCCredentials &&
+      (!this.profile.oidcTokenFile || !this.profile.oidcTrustId)
+    ) {
+      throw new InvalidError(
+        "OIDC token file and trust ID must both be configured.",
       );
     }
   }
@@ -284,6 +305,7 @@ export class ModalClient {
   close(): void {
     this.logger.debug("Closing Modal client");
     this.authTokenManager = null;
+    this.oidcTokenManager = null;
     this.logger.debug("Modal client closed");
   }
 
@@ -568,6 +590,19 @@ export class ModalClient {
       }
       return this.authTokenManager;
     };
+    const getOrCreateOIDCTokenManager = () => {
+      if (!this.oidcTokenManager) {
+        this.oidcTokenManager = new AuthTokenManager(
+          oidcTokenFetcher(
+            profile.oidcTokenFile!,
+            profile.oidcTrustId!,
+            (timeoutMs) => this.connectAnonymous(timeoutMs),
+          ),
+          this.logger,
+        );
+      }
+      return this.oidcTokenManager;
+    };
     const oauthJwtKey = this.oauthJwtKey;
 
     // gRPC sends the hostname in the :authority pseudo-header, but that gets stripped before our
@@ -578,12 +613,16 @@ export class ModalClient {
       call: ClientMiddlewareCall<Request, Response>,
       options: CallOptions,
     ) {
+      const hasOIDCCredentials = Boolean(
+        profile.oidcTokenFile && profile.oidcTrustId,
+      );
       const hasOAuthCredentials = Boolean(
         profile.oauthRefreshToken && profile.oauthClientId && oauthJwtKey,
       );
       const hasAccessToken = Boolean(profile.accessToken);
       if (
         !hasAccessToken &&
+        !hasOIDCCredentials &&
         !hasOAuthCredentials &&
         (!profile.tokenId || !profile.tokenSecret)
       ) {
@@ -593,17 +632,24 @@ export class ModalClient {
       }
 
       options.metadata ??= new Metadata();
-      options.metadata.set(
-        "x-modal-client-type",
-        String(ClientType.CLIENT_TYPE_LIBMODAL_JS),
-      );
-      options.metadata.set("x-modal-client-version", "1.0.0"); // CLIENT VERSION: Behaves like this Python SDK version
-      options.metadata.set(
-        "x-modal-libmodal-version",
-        `modal-js/${getSDKVersion()}`,
-      );
+      setClientHeaders(options.metadata);
       if (hasAccessToken) {
         options.metadata.set("x-modal-access-token", profile.accessToken!);
+      } else if (hasOIDCCredentials) {
+        let accessToken: string;
+        try {
+          accessToken = await getOrCreateOIDCTokenManager().getToken();
+        } catch (err) {
+          if (err instanceof IdentityTokenRejected) {
+            throw new ClientError(
+              call.method.path,
+              Status.UNAUTHENTICATED,
+              err.message,
+            );
+          }
+          throw err;
+        }
+        options.metadata.set("x-modal-access-token", accessToken);
       } else if (hasOAuthCredentials) {
         options.metadata.set(
           "x-modal-refresh-token",
@@ -634,17 +680,56 @@ export class ModalClient {
       return yield* call.next(call.request, options);
     };
   }
+
+  /** Connects without Modal credentials or custom middleware, so those never see the identity token. */
+  private async connectAnonymous(
+    timeoutMs: number,
+  ): Promise<AnonymousConnection> {
+    const urls = this.profile.serverUrl.split(",").map((url) => url.trim());
+    const channels = urls.map(newChannel);
+    const i = urls.length === 1 ? 0 : await connectFirst(channels, timeoutMs);
+    const channel = channels[i];
+    const host = new URL(urls[i]).hostname;
+    const withClientHeaders: ClientMiddleware = async function* (
+      call,
+      options,
+    ) {
+      options.metadata ??= new Metadata();
+      setClientHeaders(options.metadata);
+      options.metadata.set("x-modal-host", host);
+      return yield* call.next(call.request, options);
+    };
+    const client = createClientFactory()
+      .use(withClientHeaders)
+      .use(this.retryMiddleware())
+      .use(serverWarningMiddleware(this.logger))
+      .use(timeoutMiddleware)
+      .create(ModalClientDefinition, channel);
+    return { client, close: () => channel.close() };
+  }
+}
+
+/** Identifies this SDK to the server. */
+function setClientHeaders(metadata: Metadata): void {
+  metadata.set(
+    "x-modal-client-type",
+    String(ClientType.CLIENT_TYPE_LIBMODAL_JS),
+  );
+  metadata.set("x-modal-client-version", "1.0.0"); // CLIENT VERSION: Behaves like this Python SDK version
+  metadata.set("x-modal-libmodal-version", `modal-js/${getSDKVersion()}`);
 }
 
 /** Creates a channel to `serverUrl`. Channels don't connect until something uses them. */
 function checkSingleCredentialType(
   hasTokenCredentials: boolean,
   hasAccessToken: boolean,
+  hasOIDCCredentials: boolean,
   hasOAuthCredentials: boolean,
 ): void {
   const configured = [
     hasTokenCredentials && "Modal token",
     hasAccessToken && "access token",
+    hasOIDCCredentials && "OIDC",
     hasOAuthCredentials && "OAuth",
   ].filter(Boolean);
   if (configured.length > 1) {

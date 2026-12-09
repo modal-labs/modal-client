@@ -14,6 +14,8 @@ interface Config {
     oauth_refresh_token?: string;
     oauth_client_id?: string;
     oauth_jwt_key?: string;
+    oidc_token_file?: string;
+    oidc_trust_id?: string;
     environment?: string;
     image_builder_version?: string;
     loglevel?: string;
@@ -31,6 +33,9 @@ export interface Profile {
   oauthRefreshToken?: string;
   oauthClientId?: string;
   oauthJwtKey?: string;
+  /** oidcTokenFile and oidcTrustId must be set together. */
+  oidcTokenFile?: string;
+  oidcTrustId?: string;
   environment?: string;
   imageBuilderVersion?: string;
   logLevel?: string;
@@ -136,6 +141,10 @@ export function getProfile(profileName?: string): Profile {
       process.env["MODAL_OAUTH_CLIENT_ID"] || profileData.oauth_client_id,
     oauthJwtKey:
       process.env["MODAL_OAUTH_JWT_KEY"] || profileData.oauth_jwt_key,
+    oidcTokenFile:
+      process.env["MODAL_OIDC_TOKEN_FILE"] || profileData.oidc_token_file,
+    oidcTrustId:
+      process.env["MODAL_OIDC_TRUST_ID"] || profileData.oidc_trust_id,
     environment: process.env["MODAL_ENVIRONMENT"] || profileData.environment,
     imageBuilderVersion:
       process.env["MODAL_IMAGE_BUILDER_VERSION"] ||
