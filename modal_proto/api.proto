@@ -5513,6 +5513,9 @@ message SxSandboxInfo {
   ResourceInfo resource_info = 6;
   repeated string regions = 7;
   uint32 timeout_secs = 8;
+  // True once current_sandbox_id's session should not be sent new work: it has ended, or the Sandbox is pausing or
+  // terminated. False doesn't mean that it accepts work: the session itself rejects work it can't take.
+  bool current_session_expired = 9;
 }
 
 message SxSandboxNameLookup {
@@ -5554,8 +5557,7 @@ message SxSandboxTerminateRequest {
 message SxSandboxTerminateResponse {
   // The Sandbox of the last session that started. Unset if no session started.
   optional string last_session_sandbox_id = 1;
-  // The SX Sandbox as SxSandboxGet reports it once this call is done. Unset if the last session could not be
-  // looked up; SxSandboxGet then returns it.
+  // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
 }
 

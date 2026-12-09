@@ -65815,19 +65815,20 @@ func (b0 SxSandboxGetResponse_builder) Build() *SxSandboxGetResponse {
 }
 
 type SxSandboxInfo struct {
-	state                       protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_SxId             string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
-	xxx_hidden_CurrentSandboxId *string                `protobuf:"bytes,2,opt,name=current_sandbox_id,json=currentSandboxId,proto3,oneof"`
-	xxx_hidden_TerminatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=terminated_at,json=terminatedAt,proto3"`
-	xxx_hidden_AppId            string                 `protobuf:"bytes,4,opt,name=app_id,json=appId,proto3"`
-	xxx_hidden_ImageId          string                 `protobuf:"bytes,5,opt,name=image_id,json=imageId,proto3"`
-	xxx_hidden_ResourceInfo     *ResourceInfo          `protobuf:"bytes,6,opt,name=resource_info,json=resourceInfo,proto3"`
-	xxx_hidden_Regions          []string               `protobuf:"bytes,7,rep,name=regions,proto3"`
-	xxx_hidden_TimeoutSecs      uint32                 `protobuf:"varint,8,opt,name=timeout_secs,json=timeoutSecs,proto3"`
-	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
-	XXX_presence                [1]uint32
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	state                            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_SxId                  string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
+	xxx_hidden_CurrentSandboxId      *string                `protobuf:"bytes,2,opt,name=current_sandbox_id,json=currentSandboxId,proto3,oneof"`
+	xxx_hidden_TerminatedAt          *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=terminated_at,json=terminatedAt,proto3"`
+	xxx_hidden_AppId                 string                 `protobuf:"bytes,4,opt,name=app_id,json=appId,proto3"`
+	xxx_hidden_ImageId               string                 `protobuf:"bytes,5,opt,name=image_id,json=imageId,proto3"`
+	xxx_hidden_ResourceInfo          *ResourceInfo          `protobuf:"bytes,6,opt,name=resource_info,json=resourceInfo,proto3"`
+	xxx_hidden_Regions               []string               `protobuf:"bytes,7,rep,name=regions,proto3"`
+	xxx_hidden_TimeoutSecs           uint32                 `protobuf:"varint,8,opt,name=timeout_secs,json=timeoutSecs,proto3"`
+	xxx_hidden_CurrentSessionExpired bool                   `protobuf:"varint,9,opt,name=current_session_expired,json=currentSessionExpired,proto3"`
+	XXX_raceDetectHookData           protoimpl.RaceDetectHookData
+	XXX_presence                     [1]uint32
+	unknownFields                    protoimpl.UnknownFields
+	sizeCache                        protoimpl.SizeCache
 }
 
 func (x *SxSandboxInfo) Reset() {
@@ -65914,13 +65915,20 @@ func (x *SxSandboxInfo) GetTimeoutSecs() uint32 {
 	return 0
 }
 
+func (x *SxSandboxInfo) GetCurrentSessionExpired() bool {
+	if x != nil {
+		return x.xxx_hidden_CurrentSessionExpired
+	}
+	return false
+}
+
 func (x *SxSandboxInfo) SetSxId(v string) {
 	x.xxx_hidden_SxId = v
 }
 
 func (x *SxSandboxInfo) SetCurrentSandboxId(v string) {
 	x.xxx_hidden_CurrentSandboxId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 8)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 9)
 }
 
 func (x *SxSandboxInfo) SetTerminatedAt(v *timestamppb.Timestamp) {
@@ -65945,6 +65953,10 @@ func (x *SxSandboxInfo) SetRegions(v []string) {
 
 func (x *SxSandboxInfo) SetTimeoutSecs(v uint32) {
 	x.xxx_hidden_TimeoutSecs = v
+}
+
+func (x *SxSandboxInfo) SetCurrentSessionExpired(v bool) {
+	x.xxx_hidden_CurrentSessionExpired = v
 }
 
 func (x *SxSandboxInfo) HasCurrentSandboxId() bool {
@@ -65999,6 +66011,9 @@ type SxSandboxInfo_builder struct {
 	ResourceInfo *ResourceInfo
 	Regions      []string
 	TimeoutSecs  uint32
+	// True once current_sandbox_id's session should not be sent new work: it has ended, or the Sandbox is pausing or
+	// terminated. False doesn't mean that it accepts work: the session itself rejects work it can't take.
+	CurrentSessionExpired bool
 }
 
 func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
@@ -66007,7 +66022,7 @@ func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
 	_, _ = b, x
 	x.xxx_hidden_SxId = b.SxId
 	if b.CurrentSandboxId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 8)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 9)
 		x.xxx_hidden_CurrentSandboxId = b.CurrentSandboxId
 	}
 	x.xxx_hidden_TerminatedAt = b.TerminatedAt
@@ -66016,6 +66031,7 @@ func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
 	x.xxx_hidden_ResourceInfo = b.ResourceInfo
 	x.xxx_hidden_Regions = b.Regions
 	x.xxx_hidden_TimeoutSecs = b.TimeoutSecs
+	x.xxx_hidden_CurrentSessionExpired = b.CurrentSessionExpired
 	return m0
 }
 
@@ -66588,8 +66604,7 @@ type SxSandboxTerminateResponse_builder struct {
 
 	// The Sandbox of the last session that started. Unset if no session started.
 	LastSessionSandboxId *string
-	// The SX Sandbox as SxSandboxGet reports it once this call is done. Unset if the last session could not be
-	// looked up; SxSandboxGet then returns it.
+	// The SX Sandbox as SxSandboxGet reports it once this call is done.
 	Sandbox *SxSandboxInfo
 }
 
@@ -87034,7 +87049,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x12current_sandbox_id\x18\x02 \x01(\tH\x00R\x10currentSandboxId\x88\x01\x01\x12?\n" +
 	"\rterminated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\fterminatedAt\x125\n" +
 	"\asandbox\x18\x04 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandboxB\x15\n" +
-	"\x13_current_sandbox_id\"\xdf\x02\n" +
+	"\x13_current_sandbox_id\"\x97\x03\n" +
 	"\rSxSandboxInfo\x12\x13\n" +
 	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x121\n" +
 	"\x12current_sandbox_id\x18\x02 \x01(\tH\x00R\x10currentSandboxId\x88\x01\x01\x12?\n" +
@@ -87043,7 +87058,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\bimage_id\x18\x05 \x01(\tR\aimageId\x12?\n" +
 	"\rresource_info\x18\x06 \x01(\v2\x1a.modal.client.ResourceInfoR\fresourceInfo\x12\x18\n" +
 	"\aregions\x18\a \x03(\tR\aregions\x12!\n" +
-	"\ftimeout_secs\x18\b \x01(\rR\vtimeoutSecsB\x15\n" +
+	"\ftimeout_secs\x18\b \x01(\rR\vtimeoutSecs\x126\n" +
+	"\x17current_session_expired\x18\t \x01(\bR\x15currentSessionExpiredB\x15\n" +
 	"\x13_current_sandbox_id\"o\n" +
 	"\x13SxSandboxNameLookup\x12\x19\n" +
 	"\bapp_name\x18\x01 \x01(\tR\aappName\x12)\n" +
