@@ -67,6 +67,8 @@ type Client struct {
 	cpClient                     *clientWithConn            // control plane client
 	ipClients                    map[string]*clientWithConn // input plane clients
 	authTokenManager             *authTokenManager
+	oidcTokenManager             *authTokenManager // nil without OIDC credentials
+	anonymous                    bool              // sends no Modal credentials
 	additionalUnaryInterceptors  []grpc.UnaryClientInterceptor
 	additionalStreamInterceptors []grpc.StreamClientInterceptor
 	mu                           sync.RWMutex
@@ -143,34 +145,22 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 	hasTokenParams := params.TokenID != "" || params.TokenSecret != ""
 	hasOAuthParams := params.OAuthCredentials != nil
 	hasAccessTokenParams := params.AccessToken != ""
-	if err := checkSingleCredentialType(hasTokenParams, hasAccessTokenParams, hasOAuthParams); err != nil {
+	if err := checkSingleCredentialType(hasTokenParams, hasAccessTokenParams, false, hasOAuthParams); err != nil {
 		return nil, err
 	}
 	if hasTokenParams {
-		if params.TokenID != "" {
-			profile.TokenID = params.TokenID
-		}
-		if params.TokenSecret != "" {
-			profile.TokenSecret = params.TokenSecret
-		}
-		profile.AccessToken = ""
-		profile.OAuthRefreshToken = ""
-		profile.OAuthClientID = ""
-		profile.OAuthJWTKey = ""
+		profile = withCredentials(profile, Profile{
+			TokenID:     firstNonEmpty(params.TokenID, profile.TokenID),
+			TokenSecret: firstNonEmpty(params.TokenSecret, profile.TokenSecret),
+		})
 	} else if hasOAuthParams {
-		profile.TokenID = ""
-		profile.TokenSecret = ""
-		profile.AccessToken = ""
-		profile.OAuthRefreshToken = params.OAuthCredentials.RefreshToken
-		profile.OAuthClientID = params.OAuthCredentials.ClientID
-		profile.OAuthJWTKey = params.OAuthCredentials.JWTKey
+		profile = withCredentials(profile, Profile{
+			OAuthRefreshToken: params.OAuthCredentials.RefreshToken,
+			OAuthClientID:     params.OAuthCredentials.ClientID,
+			OAuthJWTKey:       params.OAuthCredentials.JWTKey,
+		})
 	} else if hasAccessTokenParams {
-		profile.TokenID = ""
-		profile.TokenSecret = ""
-		profile.OAuthRefreshToken = ""
-		profile.OAuthClientID = ""
-		profile.OAuthJWTKey = ""
-		profile.AccessToken = params.AccessToken
+		profile = withCredentials(profile, Profile{AccessToken: params.AccessToken})
 	}
 	if err := validateProfileCredentials(profile, hasOAuthParams); err != nil {
 		return nil, err
@@ -230,6 +220,9 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 	}
 
 	c.authTokenManager = newAuthTokenManager(authTokenGetFetcher(c.cpClient), c.logger)
+	if profile.OIDCTokenFile != "" {
+		c.oidcTokenManager = newAuthTokenManager(oidcTokenFetcher(profile.OIDCTokenFile, profile.OIDCTrustID, c.connectAnonymous), c.logger)
+	}
 	c.environmentManager = newEnvironmentManager(c.cpClient, c.logger)
 
 	logger.DebugContext(ctx, "Modal client initialized successfully")
@@ -251,15 +244,31 @@ func NewClientWithOptions(params *ClientParams) (*Client, error) {
 	return c, nil
 }
 
+// withCredentials returns profile with its credential fields replaced by those of credentials.
+func withCredentials(profile, credentials Profile) Profile {
+	profile.TokenID = credentials.TokenID
+	profile.TokenSecret = credentials.TokenSecret
+	profile.AccessToken = credentials.AccessToken
+	profile.OAuthRefreshToken = credentials.OAuthRefreshToken
+	profile.OAuthClientID = credentials.OAuthClientID
+	profile.OAuthJWTKey = credentials.OAuthJWTKey
+	profile.OIDCTokenFile = credentials.OIDCTokenFile
+	profile.OIDCTrustID = credentials.OIDCTrustID
+	return profile
+}
+
 // checkSingleCredentialType returns an error naming the credential types that are configured
 // when more than one is.
-func checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOAuthCredentials bool) error {
+func checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOIDCCredentials, hasOAuthCredentials bool) error {
 	var configured []string
 	if hasTokenCredentials {
 		configured = append(configured, "Modal token")
 	}
 	if hasAccessToken {
 		configured = append(configured, "access token")
+	}
+	if hasOIDCCredentials {
+		configured = append(configured, "OIDC")
 	}
 	if hasOAuthCredentials {
 		configured = append(configured, "OAuth")
@@ -274,8 +283,12 @@ func validateProfileCredentials(profile Profile, hasExplicitOAuthCredentials boo
 	hasTokenCredentials := profile.TokenID != "" || profile.TokenSecret != ""
 	hasOAuthCredentials := hasExplicitOAuthCredentials || profile.OAuthRefreshToken != "" || profile.OAuthClientID != "" || profile.OAuthJWTKey != ""
 	hasAccessToken := profile.AccessToken != ""
-	if err := checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOAuthCredentials); err != nil {
+	hasOIDCCredentials := profile.OIDCTokenFile != "" || profile.OIDCTrustID != ""
+	if err := checkSingleCredentialType(hasTokenCredentials, hasAccessToken, hasOIDCCredentials, hasOAuthCredentials); err != nil {
 		return err
+	}
+	if hasOIDCCredentials && (profile.OIDCTokenFile == "" || profile.OIDCTrustID == "") {
+		return InvalidError{Exception: "OIDC token file and trust ID must both be configured"}
 	}
 	if hasOAuthCredentials && (profile.OAuthRefreshToken == "" || profile.OAuthClientID == "" || profile.OAuthJWTKey == "") {
 		return InvalidError{Exception: "OAuth refresh token, client ID, and JWT key must be configured"}
@@ -534,9 +547,18 @@ func injectRequiredHeaders(ctx context.Context, c *Client, host string) (context
 		"x-modal-libmodal-version", "modal-go/" + c.sdkVersion,
 		"x-modal-host", host,
 	}
-	if c.profile.AccessToken != "" {
+	switch {
+	case c.anonymous:
+		// No credentials to send.
+	case c.profile.AccessToken != "":
 		headerPairs = append(headerPairs, "x-modal-access-token", c.profile.AccessToken)
-	} else if c.profile.OAuthRefreshToken != "" {
+	case c.oidcTokenManager != nil:
+		accessToken, err := c.oidcTokenManager.GetToken(ctx)
+		if err != nil {
+			return nil, oidcAuthError(err)
+		}
+		headerPairs = append(headerPairs, "x-modal-access-token", accessToken)
+	case c.profile.OAuthRefreshToken != "":
 		headerPairs = append(headerPairs,
 			"x-modal-refresh-token", c.profile.OAuthRefreshToken,
 			"x-modal-oauth-client-id", c.profile.OAuthClientID,
@@ -549,12 +571,12 @@ func injectRequiredHeaders(ctx context.Context, c *Client, host string) (context
 			return nil, err
 		}
 		headerPairs = append(headerPairs, "x-modal-oauth-client-assertion", assertion)
-	} else if c.profile.TokenID != "" && c.profile.TokenSecret != "" {
+	case c.profile.TokenID != "" && c.profile.TokenSecret != "":
 		headerPairs = append(headerPairs,
 			"x-modal-token-id", c.profile.TokenID,
 			"x-modal-token-secret", c.profile.TokenSecret,
 		)
-	} else {
+	default:
 		return nil, fmt.Errorf("missing credentials, please set them in .modal.toml, environment variables, or via NewClientWithOptions()")
 	}
 
@@ -613,8 +635,8 @@ func authTokenInterceptor(c *Client) grpc.UnaryClientInterceptor {
 		inv grpc.UnaryInvoker,
 		opts ...grpc.CallOption,
 	) error {
-		// Skip auth token for AuthTokenGet requests to prevent it from getting stuck
-		if method != "/modal.client.ModalClient/AuthTokenGet" {
+		// Skip auth token for AuthTokenGet requests to prevent it from getting stuck, and for anonymous clients
+		if method != "/modal.client.ModalClient/AuthTokenGet" && !c.anonymous {
 			token, err := c.authTokenManager.GetToken(ctx)
 			if err != nil || token == "" {
 				return fmt.Errorf("failed to get auth token: %w", err)

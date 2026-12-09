@@ -19,13 +19,16 @@ import (
 
 // Profile holds a fully-resolved configuration ready for use by the client.
 type Profile struct {
-	ServerURL           string
-	TokenID             string
-	TokenSecret         string
-	AccessToken         string
-	OAuthRefreshToken   string
-	OAuthClientID       string
-	OAuthJWTKey         string
+	ServerURL         string
+	TokenID           string
+	TokenSecret       string
+	AccessToken       string
+	OAuthRefreshToken string
+	OAuthClientID     string
+	OAuthJWTKey       string
+	// OIDCTokenFile and OIDCTrustID must be set together.
+	OIDCTokenFile       string
+	OIDCTrustID         string
 	Environment         string
 	ImageBuilderVersion string
 	LogLevel            string
@@ -89,6 +92,8 @@ type rawProfile struct {
 	OAuthRefreshToken   string `toml:"oauth_refresh_token"`
 	OAuthClientID       string `toml:"oauth_client_id"`
 	OAuthJWTKey         string `toml:"oauth_jwt_key"`
+	OIDCTokenFile       string `toml:"oidc_token_file"`
+	OIDCTrustID         string `toml:"oidc_trust_id"`
 	Environment         string `toml:"environment"`
 	ImageBuilderVersion string `toml:"image_builder_version"`
 	LogLevel            string `toml:"loglevel"`
@@ -159,6 +164,8 @@ func getProfile(name string, cfg config) Profile {
 	oauthRefreshToken := firstNonEmpty(os.Getenv("MODAL_OAUTH_REFRESH_TOKEN"), raw.OAuthRefreshToken)
 	oauthClientID := firstNonEmpty(os.Getenv("MODAL_OAUTH_CLIENT_ID"), raw.OAuthClientID)
 	oauthJWTKey := firstNonEmpty(os.Getenv("MODAL_OAUTH_JWT_KEY"), raw.OAuthJWTKey)
+	oidcTokenFile := firstNonEmpty(os.Getenv("MODAL_OIDC_TOKEN_FILE"), raw.OIDCTokenFile)
+	oidcTrustID := firstNonEmpty(os.Getenv("MODAL_OIDC_TRUST_ID"), raw.OIDCTrustID)
 	environment := firstNonEmpty(os.Getenv("MODAL_ENVIRONMENT"), raw.Environment)
 	imageBuilderVersion := firstNonEmpty(os.Getenv("MODAL_IMAGE_BUILDER_VERSION"), raw.ImageBuilderVersion)
 	logLevel := firstNonEmpty(os.Getenv("MODAL_LOGLEVEL"), raw.LogLevel)
@@ -194,6 +201,8 @@ func getProfile(name string, cfg config) Profile {
 		OAuthRefreshToken:   oauthRefreshToken,
 		OAuthClientID:       oauthClientID,
 		OAuthJWTKey:         oauthJWTKey,
+		OIDCTokenFile:       oidcTokenFile,
+		OIDCTrustID:         oidcTrustID,
 		Environment:         environment,
 		ImageBuilderVersion: imageBuilderVersion,
 		LogLevel:            logLevel,
