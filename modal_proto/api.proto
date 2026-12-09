@@ -368,6 +368,19 @@ enum RegistryAuthType {
   REGISTRY_AUTH_TYPE_STATIC_CREDS = 4;
 }
 
+enum SandboxEventState {
+  SANDBOX_EVENT_STATE_UNSPECIFIED = 0;
+  SANDBOX_EVENT_STATE_IN_PROGRESS = 1;
+  SANDBOX_EVENT_STATE_COMPLETED = 2;
+}
+
+enum SandboxEventType {
+  SANDBOX_EVENT_TYPE_UNSPECIFIED = 0;
+  SANDBOX_EVENT_TYPE_EXEC = 1;
+  SANDBOX_EVENT_TYPE_TCP = 2;
+  SANDBOX_EVENT_TYPE_HTTP = 3;
+}
+
 enum SeekWhence {
   SEEK_SET = 0;
   SEEK_CUR = 1;
@@ -4513,6 +4526,25 @@ message SandboxCreateV2Response {
   string sandbox_token = 6;
 }
 
+message SandboxEvent {
+  oneof event_oneof {
+    SandboxExecEvent exec = 1;
+    SandboxTcpEvent tcp = 2;
+    SandboxHttpEvent http = 3;
+  }
+}
+
+message SandboxExecEvent {
+  string command = 1;  // First argument of the command (argv[0]), truncated to 256 bytes.
+  optional int32 exit_code = 2;
+  optional uint64 bytes_in = 3;  // stdin
+  optional uint64 bytes_stdout = 4;
+  optional uint64 bytes_stderr = 5;
+  google.protobuf.Timestamp received_at = 6;
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp finished_at = 8;
+}
+
 // Used by the sandbox controller to get command router access for V2 sandboxes.
 // For all other use cases, use TaskGetCommandRouterAccess instead.
 message SandboxGetCommandRouterAccessRequest {
@@ -4529,6 +4561,32 @@ message SandboxGetCommandRouterAccessResponse {
   // to this IP while still using the URL's hostname for TLS SNI and the
   // HTTP/2 :authority header.
   string worker_ipv4_address = 3;
+}
+
+message SandboxGetEventsRequest {
+  message Range {
+    google.protobuf.Timestamp since = 1;  // Inclusive, by received_at. Unset means the sandbox's creation.
+    google.protobuf.Timestamp until = 2;  // Exclusive, by received_at. Unset means now.
+  }
+
+  message Tail {
+    // Number of most recent events to return. Must be between 1 and 1000.
+    uint32 count = 1;
+  }
+
+  string sandbox_id = 1;
+  oneof query_oneof {
+    Tail tail = 2;
+    Range range = 3;
+  }
+  SandboxEventType event_type = 4;  // Unspecified means all types.
+  SandboxEventState state = 5;  // Unspecified means any state.
+  string page_token = 6;  // Range queries only; from a previous response's next_page_token.
+}
+
+message SandboxGetEventsResponse {
+  repeated SandboxEvent events = 1;  // Ordered oldest to newest by received_at.
+  string next_page_token = 2;  // Empty when there are no more events.
 }
 
 message SandboxGetExitSnapshotRequest {
@@ -4684,6 +4742,20 @@ message SandboxGetTunnelsResponse {
 message SandboxHandleMetadata {
   GenericResult result = 1;
   string app_id = 2;
+}
+
+message SandboxHttpEvent {
+  string method = 1;
+  string path = 2;  // Path without the query string.
+  optional uint32 status_code = 3;
+  string source_ip = 4;
+  uint32 port = 5;
+  optional uint64 bytes_in = 6;
+  optional uint64 bytes_out = 7;
+  google.protobuf.Timestamp received_at = 8;
+  google.protobuf.Timestamp connected_at = 9;
+  google.protobuf.Timestamp upgraded_at = 10;
+  google.protobuf.Timestamp finished_at = 11;
 }
 
 message SandboxInfo {
@@ -4919,6 +4991,17 @@ message SandboxTagsSetRequest {
   string environment_name = 1;
   string sandbox_id = 2;
   repeated SandboxTag tags = 3;
+}
+
+message SandboxTcpEvent {
+  string source_ip = 1;
+  uint32 port = 2;
+  optional uint64 bytes_in = 3;
+  optional uint64 bytes_out = 4;
+  optional string error_reason = 5;
+  google.protobuf.Timestamp received_at = 6;
+  google.protobuf.Timestamp connected_at = 7;
+  google.protobuf.Timestamp closed_at = 8;
 }
 
 message SandboxTerminateRequest {
@@ -6521,6 +6604,7 @@ service ModalClient {
   rpc SandboxCreateConnectTokenV2(SandboxCreateConnectTokenRequest) returns (SandboxCreateConnectTokenResponse);
   rpc SandboxCreateV2(SandboxCreateV2Request) returns (SandboxCreateV2Response);
   rpc SandboxGetCommandRouterAccess(SandboxGetCommandRouterAccessRequest) returns (SandboxGetCommandRouterAccessResponse);
+  rpc SandboxGetEvents(SandboxGetEventsRequest) returns (SandboxGetEventsResponse);
   rpc SandboxGetExitSnapshot(SandboxGetExitSnapshotRequest) returns (SandboxGetExitSnapshotResponse);
   rpc SandboxGetExitSnapshotV2(SandboxGetExitSnapshotRequest) returns (SandboxGetExitSnapshotResponse);
   rpc SandboxGetFromName(SandboxGetFromNameRequest) returns (SandboxGetFromNameResponse);
