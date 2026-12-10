@@ -32,11 +32,13 @@ from modal_proto import api_pb2
 SPEC_ENVIRON_PATH: str = "/proc/gvisor/spec_environ"
 
 
-def _read_spec_environ() -> dict[str, str]:
-    path = Path(SPEC_ENVIRON_PATH)
-    if not path.exists():
-        return {}
-    entries = (entry.partition("=") for entry in path.read_text("utf8").split("\0"))
+def _read_spec_environ() -> dict[str, str] | None:
+    try:
+        # Match os.environ's decoding and preserve line endings in multiline values.
+        contents = os.fsdecode(Path(SPEC_ENVIRON_PATH).read_bytes())
+    except FileNotFoundError:
+        return None
+    entries = (entry.partition("=") for entry in contents.split("\0"))
     return {key: value for key, sep, value in entries if sep}
 
 
@@ -185,9 +187,19 @@ class _TaskLifecycleManager:
 
         # Env vars and global state.
         env_updates = {}
-        for key, value in _read_spec_environ().items():
-            if self._snapshot_spec_environ.get(key) != value:
-                env_updates[key] = value
+        restored_spec_environ = _read_spec_environ()
+        if restored_spec_environ is not None:
+            # Env vars no longer in restored Function's spec and not modified by app are dropped.
+            for key in self._snapshot_spec_environ.keys() - restored_spec_environ.keys():
+                if os.environ.get(key) == self._snapshot_spec_environ[key]:
+                    os.environ.pop(key, None)
+            # Update env vars which have changed and add new env vars
+            # based on restored Function spec.
+            for key, value in restored_spec_environ.items():
+                if self._snapshot_spec_environ.get(key) != value:
+                    env_updates[key] = value
+        # Release the SDK's references to the snapshot-time Secret values.
+        self._snapshot_spec_environ.clear()
 
         # Values from the restore state take precedence.
         for key, value in restored_state.items():
@@ -226,7 +238,7 @@ class _TaskLifecycleManager:
             self._cuda_checkpoint_session = gpu_memory_snapshot.CudaCheckpointSession()
             self._cuda_checkpoint_session.checkpoint()
 
-        self._snapshot_spec_environ = _read_spec_environ()
+        self._snapshot_spec_environ = _read_spec_environ() or {}
         await self._client._stub.ContainerCheckpoint(
             api_pb2.ContainerCheckpointRequest(checkpoint_id=self.checkpoint_id)
         )

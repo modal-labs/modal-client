@@ -353,6 +353,43 @@ async def test_container_restore_refreshes_changed_spec_environ(tmpdir, servicer
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "restored_spec",
+    ["SIBLING_KEY=kept\0", "", None],
+    ids=["key-removed", "empty-spec", "spec-unavailable"],
+)
+@pytest.mark.parametrize("original_token", ["", "first\r\nsecond=value"], ids=["empty-token", "multiline-token"])
+async def test_container_restore_removed_secret_key(
+    tmpdir, servicer, container_client, monkeypatch, restored_spec, original_token
+):
+    io_manager = _ContainerIOManager(
+        api_pb2.ContainerArguments(checkpoint_id="ch-123"),
+        synchronizer._translate_in(container_client),
+    )
+    spec_path = tmpdir.join("spec_environ")
+    spec_path.write_binary(f"SECRET_TOKEN={original_token}\0OVERRIDDEN_TOKEN=old\0SIBLING_KEY=kept\0".encode())
+    monkeypatch.setattr("modal._runtime.task_lifecycle_manager.SPEC_ENVIRON_PATH", str(spec_path))
+    monkeypatch.setenv("SECRET_TOKEN", original_token)
+    monkeypatch.setenv("OVERRIDDEN_TOKEN", "")
+    monkeypatch.setenv("APP_LOCAL_SETTING", "local")
+
+    async def checkpoint_then_restore(request):
+        if restored_spec is None:
+            spec_path.remove()
+        else:
+            spec_path.write_text(restored_spec, encoding="utf-8")
+
+    monkeypatch.setattr(io_manager._client._stub, "ContainerCheckpoint", checkpoint_then_restore)
+
+    with set_env_vars(temp_restore_path(tmpdir), servicer.container_addr):
+        await io_manager._task_lifecycle_manager.memory_snapshot()
+        assert os.getenv("SECRET_TOKEN") == (original_token if restored_spec is None else None)
+        assert os.getenv("OVERRIDDEN_TOKEN") == ""
+        assert os.environ["APP_LOCAL_SETTING"] == "local"
+        assert not io_manager._task_lifecycle_manager._snapshot_spec_environ
+
+
+@pytest.mark.asyncio
 async def test_container_debug_snapshot(container_client, tmpdir, servicer):
     # Get an IO manager, where restore takes place
     io_manager = ContainerIOManager(api_pb2.ContainerArguments(checkpoint_id="ch-123"), container_client)

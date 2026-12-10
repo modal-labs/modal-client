@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- When a Function restores from a memory snapshot, it unsets keys removed from an attached Secret if their environment variables still hold the original Secret values. It preserves values the application changed.
 - `modal endpoint library` displays video input support and accepts `--input-modality video`.
 - `OutboundRoute.https` header replacements now accept Secrets from `Secret.from_dict`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Secret.from_dict` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU or PTY, or when the `sandbox_v2` setting is turned off.
 - Fixed large file uploads (e.g. `modal volume put`) failing with `Error when completing multipart upload: 503` when the storage provider throttles the request that finalizes a multipart upload. That request is now retried with backoff on transient errors.
