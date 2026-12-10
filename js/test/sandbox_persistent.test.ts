@@ -172,6 +172,33 @@ test("create sends an SxSandboxCreate with the session timeouts", async () => {
   mock.assertExhausted();
 });
 
+test("tags are set at create and read without resuming", async () => {
+  const { sb, mock, createReq } = await createPersistent({
+    tags: { team: "core", env: "prod" },
+  });
+  expect(createReq.tags).toEqual([
+    { tagName: "team", tagValue: "core" },
+    { tagName: "env", tagValue: "prod" },
+  ]);
+
+  mock.handleUnary("/SxSandboxGet", (req: any) => {
+    expect(req.sxId).toBe(PERSISTENT_ID);
+    return {
+      sxId: PERSISTENT_ID,
+      currentSandboxId: SESSION_1,
+      sandbox: { sxId: PERSISTENT_ID, tags: createReq.tags },
+    };
+  });
+  // No resume handler is registered, so reading the tags can't resume it.
+  expect(await sb.getTags()).toEqual({ team: "core", env: "prod" });
+  mock.assertExhausted();
+});
+
+test("create sends no tags by default", async () => {
+  const { createReq } = await createPersistent();
+  expect(createReq.tags).toEqual([]);
+});
+
 test("create sends the requested drain timeout", async () => {
   const { createReq } = await createPersistent({
     experimentalOptions: {
@@ -265,7 +292,6 @@ test.each<[string, SandboxCreateParams]>([
   ["gpu list", { gpu: ["A10G", "T4"] }],
   ["pty", { pty: true }],
   ["env", { env: { A: "1" } }],
-  ["tags", { tags: { a: "b" } }],
   ["experimentalEnableSnapshot", { experimentalEnableSnapshot: true }],
   ["a zero drain timeout", { experimentalOptions: { drain_timeout_secs: 0 } }],
   [
@@ -762,8 +788,9 @@ test.each(["stdin", "stdout", "stderr"] as const)(
 test("operations that only apply to a session are rejected", async () => {
   const { sb, mock } = await createPersistent();
 
-  await expect(sb.getTags()).rejects.toThrow(/Tags/);
-  await expect(sb.setTags({ a: "b" })).rejects.toThrow(/Tags/);
+  await expect(sb.setTags({ a: "b" })).rejects.toThrow(
+    /tags of a persistent Sandbox can't be changed/,
+  );
   await expect(sb.experimentalSetName("other")).rejects.toThrow(
     /can't be changed/,
   );

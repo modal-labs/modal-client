@@ -276,12 +276,9 @@ export class SandboxImplPersistent implements SandboxImpl {
         "Memory snapshots are not supported by persistent Sandboxes.",
       );
     }
-    if (
-      Object.keys(params.env ?? {}).length > 0 ||
-      Object.keys(params.tags ?? {}).length > 0
-    ) {
+    if (Object.keys(params.env ?? {}).length > 0) {
       throw new InvalidError(
-        "`env` and `tags` are not supported by persistent Sandboxes yet.",
+        "`env` is not supported by persistent Sandboxes yet.",
       );
     }
     if (params.outboundPolicy?._ephemeralSecretRefs().size) {
@@ -331,6 +328,7 @@ export class SandboxImplPersistent implements SandboxImpl {
       SxSandboxCreateRequest.create({
         appId: v2Req.appId,
         definition: v2Req.definition,
+        tags: v2Req.tags,
       }),
     );
     client.logger.debug(
@@ -534,14 +532,21 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   async getTags(): Promise<Record<string, string>> {
-    throw new InvalidError(
-      "Tags aren't supported for persistent Sandboxes yet.",
+    // A persistent Sandbox's tags are set when it's created, so reading them
+    // never resumes it.
+    const resp = await this.client.cpClient.sxSandboxGet(
+      SxSandboxGetRequest.create({ sxId: this.sandboxId }),
     );
+    const tags: Record<string, string> = {};
+    for (const tag of resp.sandbox?.tags ?? []) {
+      tags[tag.tagName] = tag.tagValue;
+    }
+    return tags;
   }
 
   async setTags(_tags: Record<string, string>): Promise<void> {
     throw new InvalidError(
-      "Tags aren't supported for persistent Sandboxes yet.",
+      "The tags of a persistent Sandbox can't be changed; pass them to `sandboxes.create` instead.",
     );
   }
 

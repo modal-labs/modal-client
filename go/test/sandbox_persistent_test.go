@@ -197,6 +197,51 @@ func TestPersistentSandboxCreateMock(t *testing.T) {
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
+func TestPersistentSandboxTagsMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	ctx := t.Context()
+
+	var createReq *pb.SxSandboxCreateRequest
+	sb := mockPersistentSandboxCreate(t, g, mock, &modal.SandboxCreateParams{
+		Tags: map[string]string{"team": "core", "env": "prod"},
+	}, &createReq)
+	sent := map[string]string{}
+	for _, tag := range createReq.GetTags() {
+		sent[tag.GetTagName()] = tag.GetTagValue()
+	}
+	g.Expect(sent).To(gomega.Equal(map[string]string{"team": "core", "env": "prod"}))
+
+	// No resume handler is registered, so reading the tags can't resume it.
+	grpcmock.HandleUnary(mock, "SxSandboxGet", func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+		g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
+		return pb.SxSandboxGetResponse_builder{
+			SxId:             persistentSandboxID,
+			CurrentSandboxId: proto.String(persistentSessionID),
+			Sandbox: pb.SxSandboxInfo_builder{
+				SxId: persistentSandboxID,
+				Tags: createReq.GetTags(),
+			}.Build(),
+		}.Build(), nil
+	})
+	tags, err := sb.GetTags(ctx, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(tags).To(gomega.Equal(map[string]string{"team": "core", "env": "prod"}))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestPersistentSandboxCreateWithoutTagsMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	var createReq *pb.SxSandboxCreateRequest
+	mockPersistentSandboxCreate(t, g, mock, nil, &createReq)
+	g.Expect(createReq.GetTags()).To(gomega.BeEmpty())
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
 func TestPersistentSandboxCreateResumeOnConnectMock(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
@@ -286,7 +331,6 @@ func TestPersistentSandboxCreateRejectsUnsupportedOptionsMock(t *testing.T) {
 		{PTY: true},
 		{ExperimentalEnableSnapshot: true},
 		{Env: map[string]string{"A": "b"}},
-		{Tags: map[string]string{"k": "v"}},
 	} {
 		params.ExperimentalPersistent = true
 		_, err := mock.Sandboxes.Create(ctx, app, image, params)
@@ -786,9 +830,9 @@ func TestPersistentSandboxUnsupportedOperationsMock(t *testing.T) {
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
 	var invalid modal.InvalidError
-	g.Expect(errors.As(sb.SetTags(ctx, map[string]string{"k": "v"}, nil), &invalid)).To(gomega.BeTrue())
-	_, err := sb.GetTags(ctx, nil)
+	err := sb.SetTags(ctx, map[string]string{"k": "v"}, nil)
 	g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())
+	g.Expect(err.Error()).To(gomega.ContainSubstring("tags of a persistent Sandbox can't be changed"))
 	g.Expect(errors.As(sb.ExperimentalSetName(ctx, "name", nil), &invalid)).To(gomega.BeTrue())
 	_, err = sb.ExperimentalSnapshot(ctx, nil)
 	g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())

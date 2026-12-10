@@ -235,8 +235,8 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	if params.ExperimentalEnableSnapshot {
 		return nil, InvalidError{Exception: "Memory snapshots are not supported by persistent Sandboxes."}
 	}
-	if len(params.Env) > 0 || len(params.Tags) > 0 {
-		return nil, InvalidError{Exception: "Env and Tags are not supported by persistent Sandboxes yet."}
+	if len(params.Env) > 0 {
+		return nil, InvalidError{Exception: "Env is not supported by persistent Sandboxes yet."}
 	}
 	if len(params.OutboundPolicy.ephemeralSecretRefs()) > 0 {
 		return nil, InvalidError{Exception: "Ephemeral credentials are not supported by persistent Sandboxes yet."}
@@ -289,6 +289,7 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	resp, err := client.cpClient.SxSandboxCreate(ctx, pb.SxSandboxCreateRequest_builder{
 		AppId:      v2Req.GetAppId(),
 		Definition: v2Req.GetDefinition(),
+		Tags:       v2Req.GetTags(),
 	}.Build())
 	if err != nil {
 		return nil, err
@@ -488,12 +489,24 @@ func (p *sandboxImplPersistent) outputStream(fd pb.FileDescriptor) io.ReadCloser
 	}
 }
 
+// getTags reads the tags the persistent Sandbox was created with. They never
+// change, so reading them never resumes it.
 func (p *sandboxImplPersistent) getTags(ctx context.Context) (map[string]string, error) {
-	return nil, InvalidError{Exception: "Tags aren't supported for persistent Sandboxes yet."}
+	resp, err := p.client.cpClient.SxSandboxGet(ctx, pb.SxSandboxGetRequest_builder{
+		SxId: &p.id,
+	}.Build())
+	if err != nil {
+		return nil, err
+	}
+	tags := make(map[string]string, len(resp.GetSandbox().GetTags()))
+	for _, tag := range resp.GetSandbox().GetTags() {
+		tags[tag.GetTagName()] = tag.GetTagValue()
+	}
+	return tags, nil
 }
 
 func (p *sandboxImplPersistent) setTags(ctx context.Context, tags map[string]string) error {
-	return InvalidError{Exception: "Tags aren't supported for persistent Sandboxes yet."}
+	return InvalidError{Exception: "The tags of a persistent Sandbox can't be changed; pass them to Sandboxes.Create instead."}
 }
 
 func (p *sandboxImplPersistent) setName(ctx context.Context, name string) error {

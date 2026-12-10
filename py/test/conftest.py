@@ -3966,12 +3966,14 @@ class MockClientServicer(api_grpc.ModalClientBase):
         if request.sx_id not in known_ids:
             raise GRPCError(Status.NOT_FOUND, f"persistent sandbox {request.sx_id} not found")
         terminated = request.sx_id in self.persistent_sandbox_terminated
+        create_request = self.persistent_sandbox_create_requests[int(request.sx_id.removeprefix("sx-")) - 1]
         await stream.send_message(
             api_pb2.SxSandboxGetResponse(
                 sx_id=request.sx_id,
                 # The most recent session, whether or not it is still running.
                 current_sandbox_id=self.persistent_sandbox_session_id,
                 terminated_at=_timestamp_now() if terminated else None,
+                sandbox=api_pb2.SxSandboxInfo(sx_id=request.sx_id, tags=create_request.tags),
             )
         )
 

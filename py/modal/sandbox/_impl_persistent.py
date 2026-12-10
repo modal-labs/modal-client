@@ -40,6 +40,8 @@ from ._common import (
     SandboxImpl,
     auth_metadata,
     sandbox_create_context,
+    tag_protos,
+    tags_from_protos,
     tunnels_from_protos,
 )
 from ._impl_v2 import SandboxImplV2
@@ -227,8 +229,8 @@ class SandboxImplPersistent:
             raise InvalidError("GPUs and PTYs are not supported by persistent Sandboxes yet.")
         if create_args.enable_snapshot:
             raise InvalidError("Memory snapshots are not supported by persistent Sandboxes.")
-        if create_args.env or create_args.tags:
-            raise InvalidError("`env` and `tags` are not supported by persistent Sandboxes yet.")
+        if create_args.env:
+            raise InvalidError("`env` is not supported by persistent Sandboxes yet.")
 
         secrets = create_args.secrets or []
         common = SandboxCreateCommon(create_args, secrets=_resolvable_secrets(secrets))
@@ -244,6 +246,7 @@ class SandboxImplPersistent:
             req = api_pb2.SxSandboxCreateRequest(
                 app_id=load_context.app_id or "",
                 definition=common.definition(cloud_bucket_mounts=cloud_bucket_mount_protos),
+                tags=tag_protos(create_args.tags),
             )
             resp = await client._stub.SxSandboxCreate(req, metadata=await auth_metadata(client))
             app_id = load_context.app_id or ""
@@ -515,10 +518,16 @@ class SandboxImplPersistent:
         return await (await self._current_session()).get_command_router_client(task_id)
 
     async def get_tags(self) -> dict[str, str]:
-        raise NotImplementedError("Tags aren't supported for persistent Sandboxes yet.")
+        # A persistent Sandbox's tags are set when it's created, so reading them never resumes it.
+        client = await self._get_client()
+        req = api_pb2.SxSandboxGetRequest(sx_id=self.sandbox_id)
+        resp = await client._stub.SxSandboxGet(req, metadata=await auth_metadata(client))
+        return tags_from_protos(resp.sandbox.tags)
 
     async def set_tags(self, tags: dict[str, str]) -> None:
-        raise NotImplementedError("Tags aren't supported for persistent Sandboxes yet.")
+        raise NotImplementedError(
+            "The tags of a persistent Sandbox can't be changed; pass them to `Sandbox.create` instead."
+        )
 
     async def set_name(self, name: str) -> None:
         raise InvalidError("The name of a persistent Sandbox can't be changed.")

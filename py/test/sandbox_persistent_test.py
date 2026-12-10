@@ -198,6 +198,24 @@ def test_persistent_sandbox_create(app, client, servicer):
     assert sb.poll() is None
 
 
+def test_persistent_sandbox_tags_are_set_at_create(app, client, servicer):
+    with servicer.intercept() as ctx:
+        sb = _create(app, client, tags={"team": "core", "env": "prod"})
+        [req] = servicer.persistent_sandbox_create_requests
+        assert {tag.tag_name: tag.tag_value for tag in req.tags} == {"team": "core", "env": "prod"}
+
+        assert sb.get_tags() == {"team": "core", "env": "prod"}
+        assert Sandbox.from_id(sb.object_id, client=client).get_tags() == {"team": "core", "env": "prod"}
+        assert not ctx.get_requests("SxSandboxResume"), "reading the tags doesn't resume the Sandbox"
+
+
+def test_persistent_sandbox_without_tags(app, client, servicer):
+    sb = _create(app, client)
+    [req] = servicer.persistent_sandbox_create_requests
+    assert not req.tags
+    assert sb.get_tags() == {}
+
+
 @pytest.mark.parametrize("explicit_client", [False, True])
 def test_persistent_sandbox_hydrates_client(app, client, container_client, servicer, monkeypatch, explicit_client):
     sb = _create(app, client)
@@ -353,7 +371,7 @@ def test_regular_sandbox_rejects_timeout_none(app, client):
         Sandbox.create(app=app, timeout=None, client=client)
 
 
-@pytest.mark.parametrize("kwargs", [{"gpu": "any"}, {"env": {"A": "1"}}, {"tags": {"a": "b"}}])
+@pytest.mark.parametrize("kwargs", [{"gpu": "any"}, {"env": {"A": "1"}}])
 def test_persistent_sandbox_rejects_unsupported_options(app, client, servicer, kwargs):
     with pytest.raises(InvalidError, match="not supported by persistent Sandboxes"):
         _create(app, client, **kwargs)
@@ -808,11 +826,9 @@ def test_persistent_sandbox_unsupported_operations(app, client):
         sb.mount_image("/mnt", Image.from_id("im-123", client=client))
     with pytest.raises(NotImplementedError):
         sb.unmount_image("/mnt")
-    with pytest.raises(NotImplementedError, match="Tags"):
-        sb.get_tags()
     with pytest.raises(NotImplementedError, match="Statistics"):
         sb._experimental_stats()
-    with pytest.raises(NotImplementedError, match="Tags"):
+    with pytest.raises(NotImplementedError, match="tags of a persistent Sandbox can't be changed"):
         sb.set_tags({"a": "b"})
     with pytest.raises(NotImplementedError, match="Memory snapshots"):
         sb._experimental_snapshot()
