@@ -196,6 +196,7 @@ const (
 	ModalClient_SandboxCreateConnectToken_FullMethodName              = "/modal.client.ModalClient/SandboxCreateConnectToken"
 	ModalClient_SandboxCreateConnectTokenV2_FullMethodName            = "/modal.client.ModalClient/SandboxCreateConnectTokenV2"
 	ModalClient_SandboxCreateV2_FullMethodName                        = "/modal.client.ModalClient/SandboxCreateV2"
+	ModalClient_SandboxGetByName_FullMethodName                       = "/modal.client.ModalClient/SandboxGetByName"
 	ModalClient_SandboxGetCommandRouterAccess_FullMethodName          = "/modal.client.ModalClient/SandboxGetCommandRouterAccess"
 	ModalClient_SandboxGetEvents_FullMethodName                       = "/modal.client.ModalClient/SandboxGetEvents"
 	ModalClient_SandboxGetExitSnapshot_FullMethodName                 = "/modal.client.ModalClient/SandboxGetExitSnapshot"
@@ -213,6 +214,7 @@ const (
 	ModalClient_SandboxGetTunnels_FullMethodName                      = "/modal.client.ModalClient/SandboxGetTunnels"
 	ModalClient_SandboxGetTunnelsV2_FullMethodName                    = "/modal.client.ModalClient/SandboxGetTunnelsV2"
 	ModalClient_SandboxList_FullMethodName                            = "/modal.client.ModalClient/SandboxList"
+	ModalClient_SandboxListPage_FullMethodName                        = "/modal.client.ModalClient/SandboxListPage"
 	ModalClient_SandboxListV2_FullMethodName                          = "/modal.client.ModalClient/SandboxListV2"
 	ModalClient_SandboxRestore_FullMethodName                         = "/modal.client.ModalClient/SandboxRestore"
 	ModalClient_SandboxRestoreV2_FullMethodName                       = "/modal.client.ModalClient/SandboxRestoreV2"
@@ -525,6 +527,8 @@ type ModalClientClient interface {
 	SandboxCreateConnectToken(ctx context.Context, in *SandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*SandboxCreateConnectTokenResponse, error)
 	SandboxCreateConnectTokenV2(ctx context.Context, in *SandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*SandboxCreateConnectTokenResponse, error)
 	SandboxCreateV2(ctx context.Context, in *SandboxCreateV2Request, opts ...grpc.CallOption) (*SandboxCreateV2Response, error)
+	// Looks up a Sandbox by name, including persistent Sandboxes. Use it instead of SandboxGetFromNameV2.
+	SandboxGetByName(ctx context.Context, in *SandboxGetByNameRequest, opts ...grpc.CallOption) (*SandboxGetByNameResponse, error)
 	SandboxGetCommandRouterAccess(ctx context.Context, in *SandboxGetCommandRouterAccessRequest, opts ...grpc.CallOption) (*SandboxGetCommandRouterAccessResponse, error)
 	SandboxGetEvents(ctx context.Context, in *SandboxGetEventsRequest, opts ...grpc.CallOption) (*SandboxGetEventsResponse, error)
 	SandboxGetExitSnapshot(ctx context.Context, in *SandboxGetExitSnapshotRequest, opts ...grpc.CallOption) (*SandboxGetExitSnapshotResponse, error)
@@ -543,6 +547,8 @@ type ModalClientClient interface {
 	SandboxGetTunnels(ctx context.Context, in *SandboxGetTunnelsRequest, opts ...grpc.CallOption) (*SandboxGetTunnelsResponse, error)
 	SandboxGetTunnelsV2(ctx context.Context, in *SandboxGetTunnelsRequest, opts ...grpc.CallOption) (*SandboxGetTunnelsResponse, error)
 	SandboxList(ctx context.Context, in *SandboxListRequest, opts ...grpc.CallOption) (*SandboxListResponse, error)
+	// Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+	SandboxListPage(ctx context.Context, in *SandboxListPageRequest, opts ...grpc.CallOption) (*SandboxListPageResponse, error)
 	SandboxListV2(ctx context.Context, in *SandboxListRequest, opts ...grpc.CallOption) (*SandboxListResponse, error)
 	SandboxRestore(ctx context.Context, in *SandboxRestoreRequest, opts ...grpc.CallOption) (*SandboxRestoreResponse, error)
 	SandboxRestoreV2(ctx context.Context, in *SandboxRestoreV2Request, opts ...grpc.CallOption) (*SandboxRestoreV2Response, error)
@@ -2432,6 +2438,16 @@ func (c *modalClientClient) SandboxCreateV2(ctx context.Context, in *SandboxCrea
 	return out, nil
 }
 
+func (c *modalClientClient) SandboxGetByName(ctx context.Context, in *SandboxGetByNameRequest, opts ...grpc.CallOption) (*SandboxGetByNameResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SandboxGetByNameResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SandboxGetByName_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *modalClientClient) SandboxGetCommandRouterAccess(ctx context.Context, in *SandboxGetCommandRouterAccessRequest, opts ...grpc.CallOption) (*SandboxGetCommandRouterAccessResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SandboxGetCommandRouterAccessResponse)
@@ -2605,6 +2621,16 @@ func (c *modalClientClient) SandboxList(ctx context.Context, in *SandboxListRequ
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SandboxListResponse)
 	err := c.cc.Invoke(ctx, ModalClient_SandboxList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) SandboxListPage(ctx context.Context, in *SandboxListPageRequest, opts ...grpc.CallOption) (*SandboxListPageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SandboxListPageResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SandboxListPage_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3947,6 +3973,8 @@ type ModalClientServer interface {
 	SandboxCreateConnectToken(context.Context, *SandboxCreateConnectTokenRequest) (*SandboxCreateConnectTokenResponse, error)
 	SandboxCreateConnectTokenV2(context.Context, *SandboxCreateConnectTokenRequest) (*SandboxCreateConnectTokenResponse, error)
 	SandboxCreateV2(context.Context, *SandboxCreateV2Request) (*SandboxCreateV2Response, error)
+	// Looks up a Sandbox by name, including persistent Sandboxes. Use it instead of SandboxGetFromNameV2.
+	SandboxGetByName(context.Context, *SandboxGetByNameRequest) (*SandboxGetByNameResponse, error)
 	SandboxGetCommandRouterAccess(context.Context, *SandboxGetCommandRouterAccessRequest) (*SandboxGetCommandRouterAccessResponse, error)
 	SandboxGetEvents(context.Context, *SandboxGetEventsRequest) (*SandboxGetEventsResponse, error)
 	SandboxGetExitSnapshot(context.Context, *SandboxGetExitSnapshotRequest) (*SandboxGetExitSnapshotResponse, error)
@@ -3965,6 +3993,8 @@ type ModalClientServer interface {
 	SandboxGetTunnels(context.Context, *SandboxGetTunnelsRequest) (*SandboxGetTunnelsResponse, error)
 	SandboxGetTunnelsV2(context.Context, *SandboxGetTunnelsRequest) (*SandboxGetTunnelsResponse, error)
 	SandboxList(context.Context, *SandboxListRequest) (*SandboxListResponse, error)
+	// Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+	SandboxListPage(context.Context, *SandboxListPageRequest) (*SandboxListPageResponse, error)
 	SandboxListV2(context.Context, *SandboxListRequest) (*SandboxListResponse, error)
 	SandboxRestore(context.Context, *SandboxRestoreRequest) (*SandboxRestoreResponse, error)
 	SandboxRestoreV2(context.Context, *SandboxRestoreV2Request) (*SandboxRestoreV2Response, error)
@@ -4610,6 +4640,9 @@ func (UnimplementedModalClientServer) SandboxCreateConnectTokenV2(context.Contex
 func (UnimplementedModalClientServer) SandboxCreateV2(context.Context, *SandboxCreateV2Request) (*SandboxCreateV2Response, error) {
 	return nil, status.Error(codes.Unimplemented, "method SandboxCreateV2 not implemented")
 }
+func (UnimplementedModalClientServer) SandboxGetByName(context.Context, *SandboxGetByNameRequest) (*SandboxGetByNameResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SandboxGetByName not implemented")
+}
 func (UnimplementedModalClientServer) SandboxGetCommandRouterAccess(context.Context, *SandboxGetCommandRouterAccessRequest) (*SandboxGetCommandRouterAccessResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SandboxGetCommandRouterAccess not implemented")
 }
@@ -4660,6 +4693,9 @@ func (UnimplementedModalClientServer) SandboxGetTunnelsV2(context.Context, *Sand
 }
 func (UnimplementedModalClientServer) SandboxList(context.Context, *SandboxListRequest) (*SandboxListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SandboxList not implemented")
+}
+func (UnimplementedModalClientServer) SandboxListPage(context.Context, *SandboxListPageRequest) (*SandboxListPageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SandboxListPage not implemented")
 }
 func (UnimplementedModalClientServer) SandboxListV2(context.Context, *SandboxListRequest) (*SandboxListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SandboxListV2 not implemented")
@@ -8030,6 +8066,24 @@ func _ModalClient_SandboxCreateV2_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ModalClient_SandboxGetByName_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SandboxGetByNameRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SandboxGetByName(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SandboxGetByName_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SandboxGetByName(ctx, req.(*SandboxGetByNameRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ModalClient_SandboxGetCommandRouterAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SandboxGetCommandRouterAccessRequest)
 	if err := dec(in); err != nil {
@@ -8325,6 +8379,24 @@ func _ModalClient_SandboxList_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).SandboxList(ctx, req.(*SandboxListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_SandboxListPage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SandboxListPageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SandboxListPage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SandboxListPage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SandboxListPage(ctx, req.(*SandboxListPageRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10945,6 +11017,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ModalClient_SandboxCreateV2_Handler,
 		},
 		{
+			MethodName: "SandboxGetByName",
+			Handler:    _ModalClient_SandboxGetByName_Handler,
+		},
+		{
 			MethodName: "SandboxGetCommandRouterAccess",
 			Handler:    _ModalClient_SandboxGetCommandRouterAccess_Handler,
 		},
@@ -11007,6 +11083,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SandboxList",
 			Handler:    _ModalClient_SandboxList_Handler,
+		},
+		{
+			MethodName: "SandboxListPage",
+			Handler:    _ModalClient_SandboxListPage_Handler,
 		},
 		{
 			MethodName: "SandboxListV2",

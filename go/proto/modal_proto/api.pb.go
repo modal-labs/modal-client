@@ -53569,6 +53569,178 @@ func (b0 SandboxCreateV2Response_builder) Build() *SandboxCreateV2Response {
 	return m0
 }
 
+// A Sandbox of either kind.
+type SandboxEntry struct {
+	state           protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Kind isSandboxEntry_Kind    `protobuf_oneof:"kind"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SandboxEntry) Reset() {
+	*x = SandboxEntry{}
+	mi := &file_modal_proto_api_proto_msgTypes[442]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxEntry) ProtoMessage() {}
+
+func (x *SandboxEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_api_proto_msgTypes[442]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SandboxEntry) GetSandbox() *SandboxInfo {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Kind.(*sandboxEntry_Sandbox); ok {
+			return x.Sandbox
+		}
+	}
+	return nil
+}
+
+func (x *SandboxEntry) GetPersistentSandbox() *SxSandboxInfo {
+	if x != nil {
+		if x, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox); ok {
+			return x.PersistentSandbox
+		}
+	}
+	return nil
+}
+
+func (x *SandboxEntry) SetSandbox(v *SandboxInfo) {
+	if v == nil {
+		x.xxx_hidden_Kind = nil
+		return
+	}
+	x.xxx_hidden_Kind = &sandboxEntry_Sandbox{v}
+}
+
+func (x *SandboxEntry) SetPersistentSandbox(v *SxSandboxInfo) {
+	if v == nil {
+		x.xxx_hidden_Kind = nil
+		return
+	}
+	x.xxx_hidden_Kind = &sandboxEntry_PersistentSandbox{v}
+}
+
+func (x *SandboxEntry) HasKind() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Kind != nil
+}
+
+func (x *SandboxEntry) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Kind.(*sandboxEntry_Sandbox)
+	return ok
+}
+
+func (x *SandboxEntry) HasPersistentSandbox() bool {
+	if x == nil {
+		return false
+	}
+	_, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox)
+	return ok
+}
+
+func (x *SandboxEntry) ClearKind() {
+	x.xxx_hidden_Kind = nil
+}
+
+func (x *SandboxEntry) ClearSandbox() {
+	if _, ok := x.xxx_hidden_Kind.(*sandboxEntry_Sandbox); ok {
+		x.xxx_hidden_Kind = nil
+	}
+}
+
+func (x *SandboxEntry) ClearPersistentSandbox() {
+	if _, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox); ok {
+		x.xxx_hidden_Kind = nil
+	}
+}
+
+const SandboxEntry_Kind_not_set_case case_SandboxEntry_Kind = 0
+const SandboxEntry_Sandbox_case case_SandboxEntry_Kind = 1
+const SandboxEntry_PersistentSandbox_case case_SandboxEntry_Kind = 2
+
+func (x *SandboxEntry) WhichKind() case_SandboxEntry_Kind {
+	if x == nil {
+		return SandboxEntry_Kind_not_set_case
+	}
+	switch x.xxx_hidden_Kind.(type) {
+	case *sandboxEntry_Sandbox:
+		return SandboxEntry_Sandbox_case
+	case *sandboxEntry_PersistentSandbox:
+		return SandboxEntry_PersistentSandbox_case
+	default:
+		return SandboxEntry_Kind_not_set_case
+	}
+}
+
+type SandboxEntry_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Fields of oneof xxx_hidden_Kind:
+	Sandbox           *SandboxInfo
+	PersistentSandbox *SxSandboxInfo
+	// -- end of xxx_hidden_Kind
+}
+
+func (b0 SandboxEntry_builder) Build() *SandboxEntry {
+	m0 := &SandboxEntry{}
+	b, x := &b0, m0
+	_, _ = b, x
+	if b.Sandbox != nil {
+		x.xxx_hidden_Kind = &sandboxEntry_Sandbox{b.Sandbox}
+	}
+	if b.PersistentSandbox != nil {
+		x.xxx_hidden_Kind = &sandboxEntry_PersistentSandbox{b.PersistentSandbox}
+	}
+	return m0
+}
+
+type case_SandboxEntry_Kind protoreflect.FieldNumber
+
+func (x case_SandboxEntry_Kind) String() string {
+	md := file_modal_proto_api_proto_msgTypes[442].Descriptor()
+	if x == 0 {
+		return "not set"
+	}
+	return protoimpl.X.MessageFieldStringOf(md, protoreflect.FieldNumber(x))
+}
+
+type isSandboxEntry_Kind interface {
+	isSandboxEntry_Kind()
+}
+
+type sandboxEntry_Sandbox struct {
+	Sandbox *SandboxInfo `protobuf:"bytes,1,opt,name=sandbox,proto3,oneof"`
+}
+
+type sandboxEntry_PersistentSandbox struct {
+	PersistentSandbox *SxSandboxInfo `protobuf:"bytes,2,opt,name=persistent_sandbox,json=persistentSandbox,proto3,oneof"`
+}
+
+func (*sandboxEntry_Sandbox) isSandboxEntry_Kind() {}
+
+func (*sandboxEntry_PersistentSandbox) isSandboxEntry_Kind() {}
+
 type SandboxEvent struct {
 	state                 protoimpl.MessageState    `protogen:"opaque.v1"`
 	xxx_hidden_EventOneof isSandboxEvent_EventOneof `protobuf_oneof:"event_oneof"`
@@ -53578,7 +53750,7 @@ type SandboxEvent struct {
 
 func (x *SandboxEvent) Reset() {
 	*x = SandboxEvent{}
-	mi := &file_modal_proto_api_proto_msgTypes[442]
+	mi := &file_modal_proto_api_proto_msgTypes[443]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -53590,7 +53762,7 @@ func (x *SandboxEvent) String() string {
 func (*SandboxEvent) ProtoMessage() {}
 
 func (x *SandboxEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[442]
+	mi := &file_modal_proto_api_proto_msgTypes[443]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -53755,7 +53927,7 @@ func (b0 SandboxEvent_builder) Build() *SandboxEvent {
 type case_SandboxEvent_EventOneof protoreflect.FieldNumber
 
 func (x case_SandboxEvent_EventOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[442].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[443].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -53802,7 +53974,7 @@ type SandboxExecEvent struct {
 
 func (x *SandboxExecEvent) Reset() {
 	*x = SandboxExecEvent{}
-	mi := &file_modal_proto_api_proto_msgTypes[443]
+	mi := &file_modal_proto_api_proto_msgTypes[444]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -53814,7 +53986,7 @@ func (x *SandboxExecEvent) String() string {
 func (*SandboxExecEvent) ProtoMessage() {}
 
 func (x *SandboxExecEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[443]
+	mi := &file_modal_proto_api_proto_msgTypes[444]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54038,6 +54210,175 @@ func (b0 SandboxExecEvent_builder) Build() *SandboxExecEvent {
 	return m0
 }
 
+type SandboxGetByNameRequest struct {
+	state                        protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Name              string                 `protobuf:"bytes,1,opt,name=name,proto3"`
+	xxx_hidden_AppName           string                 `protobuf:"bytes,2,opt,name=app_name,json=appName,proto3"`
+	xxx_hidden_EnvironmentName   string                 `protobuf:"bytes,3,opt,name=environment_name,json=environmentName,proto3"`
+	xxx_hidden_IncludeTerminated bool                   `protobuf:"varint,4,opt,name=include_terminated,json=includeTerminated,proto3"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
+}
+
+func (x *SandboxGetByNameRequest) Reset() {
+	*x = SandboxGetByNameRequest{}
+	mi := &file_modal_proto_api_proto_msgTypes[445]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxGetByNameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxGetByNameRequest) ProtoMessage() {}
+
+func (x *SandboxGetByNameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_api_proto_msgTypes[445]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SandboxGetByNameRequest) GetName() string {
+	if x != nil {
+		return x.xxx_hidden_Name
+	}
+	return ""
+}
+
+func (x *SandboxGetByNameRequest) GetAppName() string {
+	if x != nil {
+		return x.xxx_hidden_AppName
+	}
+	return ""
+}
+
+func (x *SandboxGetByNameRequest) GetEnvironmentName() string {
+	if x != nil {
+		return x.xxx_hidden_EnvironmentName
+	}
+	return ""
+}
+
+func (x *SandboxGetByNameRequest) GetIncludeTerminated() bool {
+	if x != nil {
+		return x.xxx_hidden_IncludeTerminated
+	}
+	return false
+}
+
+func (x *SandboxGetByNameRequest) SetName(v string) {
+	x.xxx_hidden_Name = v
+}
+
+func (x *SandboxGetByNameRequest) SetAppName(v string) {
+	x.xxx_hidden_AppName = v
+}
+
+func (x *SandboxGetByNameRequest) SetEnvironmentName(v string) {
+	x.xxx_hidden_EnvironmentName = v
+}
+
+func (x *SandboxGetByNameRequest) SetIncludeTerminated(v bool) {
+	x.xxx_hidden_IncludeTerminated = v
+}
+
+type SandboxGetByNameRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Name            string
+	AppName         string
+	EnvironmentName string
+	// When no Sandbox currently holds the name, return the most recently created
+	// Sandbox that had it.
+	IncludeTerminated bool
+}
+
+func (b0 SandboxGetByNameRequest_builder) Build() *SandboxGetByNameRequest {
+	m0 := &SandboxGetByNameRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Name = b.Name
+	x.xxx_hidden_AppName = b.AppName
+	x.xxx_hidden_EnvironmentName = b.EnvironmentName
+	x.xxx_hidden_IncludeTerminated = b.IncludeTerminated
+	return m0
+}
+
+type SandboxGetByNameResponse struct {
+	state              protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Sandbox *SandboxEntry          `protobuf:"bytes,1,opt,name=sandbox,proto3"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *SandboxGetByNameResponse) Reset() {
+	*x = SandboxGetByNameResponse{}
+	mi := &file_modal_proto_api_proto_msgTypes[446]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxGetByNameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxGetByNameResponse) ProtoMessage() {}
+
+func (x *SandboxGetByNameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_api_proto_msgTypes[446]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SandboxGetByNameResponse) GetSandbox() *SandboxEntry {
+	if x != nil {
+		return x.xxx_hidden_Sandbox
+	}
+	return nil
+}
+
+func (x *SandboxGetByNameResponse) SetSandbox(v *SandboxEntry) {
+	x.xxx_hidden_Sandbox = v
+}
+
+func (x *SandboxGetByNameResponse) HasSandbox() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_Sandbox != nil
+}
+
+func (x *SandboxGetByNameResponse) ClearSandbox() {
+	x.xxx_hidden_Sandbox = nil
+}
+
+type SandboxGetByNameResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	Sandbox *SandboxEntry
+}
+
+func (b0 SandboxGetByNameResponse_builder) Build() *SandboxGetByNameResponse {
+	m0 := &SandboxGetByNameResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Sandbox = b.Sandbox
+	return m0
+}
+
 // Used by the sandbox controller to get command router access for V2 sandboxes.
 // For all other use cases, use TaskGetCommandRouterAccess instead.
 type SandboxGetCommandRouterAccessRequest struct {
@@ -54049,7 +54390,7 @@ type SandboxGetCommandRouterAccessRequest struct {
 
 func (x *SandboxGetCommandRouterAccessRequest) Reset() {
 	*x = SandboxGetCommandRouterAccessRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[444]
+	mi := &file_modal_proto_api_proto_msgTypes[447]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54061,7 +54402,7 @@ func (x *SandboxGetCommandRouterAccessRequest) String() string {
 func (*SandboxGetCommandRouterAccessRequest) ProtoMessage() {}
 
 func (x *SandboxGetCommandRouterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[444]
+	mi := &file_modal_proto_api_proto_msgTypes[447]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54180,7 +54521,7 @@ func (b0 SandboxGetCommandRouterAccessRequest_builder) Build() *SandboxGetComman
 type case_SandboxGetCommandRouterAccessRequest_Target protoreflect.FieldNumber
 
 func (x case_SandboxGetCommandRouterAccessRequest_Target) String() string {
-	md := file_modal_proto_api_proto_msgTypes[444].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[447].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -54215,7 +54556,7 @@ type SandboxGetCommandRouterAccessResponse struct {
 
 func (x *SandboxGetCommandRouterAccessResponse) Reset() {
 	*x = SandboxGetCommandRouterAccessResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[445]
+	mi := &file_modal_proto_api_proto_msgTypes[448]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54227,7 +54568,7 @@ func (x *SandboxGetCommandRouterAccessResponse) String() string {
 func (*SandboxGetCommandRouterAccessResponse) ProtoMessage() {}
 
 func (x *SandboxGetCommandRouterAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[445]
+	mi := &file_modal_proto_api_proto_msgTypes[448]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54305,7 +54646,7 @@ type SandboxGetEventsRequest struct {
 
 func (x *SandboxGetEventsRequest) Reset() {
 	*x = SandboxGetEventsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[446]
+	mi := &file_modal_proto_api_proto_msgTypes[449]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54317,7 +54658,7 @@ func (x *SandboxGetEventsRequest) String() string {
 func (*SandboxGetEventsRequest) ProtoMessage() {}
 
 func (x *SandboxGetEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[446]
+	mi := &file_modal_proto_api_proto_msgTypes[449]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54496,7 +54837,7 @@ func (b0 SandboxGetEventsRequest_builder) Build() *SandboxGetEventsRequest {
 type case_SandboxGetEventsRequest_QueryOneof protoreflect.FieldNumber
 
 func (x case_SandboxGetEventsRequest_QueryOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[446].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[449].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -54529,7 +54870,7 @@ type SandboxGetEventsResponse struct {
 
 func (x *SandboxGetEventsResponse) Reset() {
 	*x = SandboxGetEventsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[447]
+	mi := &file_modal_proto_api_proto_msgTypes[450]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54541,7 +54882,7 @@ func (x *SandboxGetEventsResponse) String() string {
 func (*SandboxGetEventsResponse) ProtoMessage() {}
 
 func (x *SandboxGetEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[447]
+	mi := &file_modal_proto_api_proto_msgTypes[450]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54602,7 +54943,7 @@ type SandboxGetExitSnapshotRequest struct {
 
 func (x *SandboxGetExitSnapshotRequest) Reset() {
 	*x = SandboxGetExitSnapshotRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[448]
+	mi := &file_modal_proto_api_proto_msgTypes[451]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54614,7 +54955,7 @@ func (x *SandboxGetExitSnapshotRequest) String() string {
 func (*SandboxGetExitSnapshotRequest) ProtoMessage() {}
 
 func (x *SandboxGetExitSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[448]
+	mi := &file_modal_proto_api_proto_msgTypes[451]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54672,7 +55013,7 @@ type SandboxGetExitSnapshotResponse struct {
 
 func (x *SandboxGetExitSnapshotResponse) Reset() {
 	*x = SandboxGetExitSnapshotResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[449]
+	mi := &file_modal_proto_api_proto_msgTypes[452]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54684,7 +55025,7 @@ func (x *SandboxGetExitSnapshotResponse) String() string {
 func (*SandboxGetExitSnapshotResponse) ProtoMessage() {}
 
 func (x *SandboxGetExitSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[449]
+	mi := &file_modal_proto_api_proto_msgTypes[452]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54849,7 +55190,7 @@ func (b0 SandboxGetExitSnapshotResponse_builder) Build() *SandboxGetExitSnapshot
 type case_SandboxGetExitSnapshotResponse_Outcome protoreflect.FieldNumber
 
 func (x case_SandboxGetExitSnapshotResponse_Outcome) String() string {
-	md := file_modal_proto_api_proto_msgTypes[449].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[452].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -54890,7 +55231,7 @@ type SandboxGetFromNameRequest struct {
 
 func (x *SandboxGetFromNameRequest) Reset() {
 	*x = SandboxGetFromNameRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[450]
+	mi := &file_modal_proto_api_proto_msgTypes[453]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -54902,7 +55243,7 @@ func (x *SandboxGetFromNameRequest) String() string {
 func (*SandboxGetFromNameRequest) ProtoMessage() {}
 
 func (x *SandboxGetFromNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[450]
+	mi := &file_modal_proto_api_proto_msgTypes[453]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -54989,7 +55330,7 @@ type SandboxGetFromNameResponse struct {
 
 func (x *SandboxGetFromNameResponse) Reset() {
 	*x = SandboxGetFromNameResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[451]
+	mi := &file_modal_proto_api_proto_msgTypes[454]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55001,7 +55342,7 @@ func (x *SandboxGetFromNameResponse) String() string {
 func (*SandboxGetFromNameResponse) ProtoMessage() {}
 
 func (x *SandboxGetFromNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[451]
+	mi := &file_modal_proto_api_proto_msgTypes[454]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55073,7 +55414,7 @@ type SandboxGetLogsRequest struct {
 
 func (x *SandboxGetLogsRequest) Reset() {
 	*x = SandboxGetLogsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[452]
+	mi := &file_modal_proto_api_proto_msgTypes[455]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55085,7 +55426,7 @@ func (x *SandboxGetLogsRequest) String() string {
 func (*SandboxGetLogsRequest) ProtoMessage() {}
 
 func (x *SandboxGetLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[452]
+	mi := &file_modal_proto_api_proto_msgTypes[455]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55169,7 +55510,7 @@ type SandboxGetResourceUsageRequest struct {
 
 func (x *SandboxGetResourceUsageRequest) Reset() {
 	*x = SandboxGetResourceUsageRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[453]
+	mi := &file_modal_proto_api_proto_msgTypes[456]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55181,7 +55522,7 @@ func (x *SandboxGetResourceUsageRequest) String() string {
 func (*SandboxGetResourceUsageRequest) ProtoMessage() {}
 
 func (x *SandboxGetResourceUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[453]
+	mi := &file_modal_proto_api_proto_msgTypes[456]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55231,7 +55572,7 @@ type SandboxGetResourceUsageResponse struct {
 
 func (x *SandboxGetResourceUsageResponse) Reset() {
 	*x = SandboxGetResourceUsageResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[454]
+	mi := &file_modal_proto_api_proto_msgTypes[457]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55243,7 +55584,7 @@ func (x *SandboxGetResourceUsageResponse) String() string {
 func (*SandboxGetResourceUsageResponse) ProtoMessage() {}
 
 func (x *SandboxGetResourceUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[454]
+	mi := &file_modal_proto_api_proto_msgTypes[457]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55348,7 +55689,7 @@ type SandboxGetStatsRequest struct {
 
 func (x *SandboxGetStatsRequest) Reset() {
 	*x = SandboxGetStatsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[455]
+	mi := &file_modal_proto_api_proto_msgTypes[458]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55360,7 +55701,7 @@ func (x *SandboxGetStatsRequest) String() string {
 func (*SandboxGetStatsRequest) ProtoMessage() {}
 
 func (x *SandboxGetStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[455]
+	mi := &file_modal_proto_api_proto_msgTypes[458]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55467,7 +55808,7 @@ type SandboxGetStatsResponse struct {
 
 func (x *SandboxGetStatsResponse) Reset() {
 	*x = SandboxGetStatsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[456]
+	mi := &file_modal_proto_api_proto_msgTypes[459]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55479,7 +55820,7 @@ func (x *SandboxGetStatsResponse) String() string {
 func (*SandboxGetStatsResponse) ProtoMessage() {}
 
 func (x *SandboxGetStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[456]
+	mi := &file_modal_proto_api_proto_msgTypes[459]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55739,7 +56080,7 @@ type SandboxGetStatusRequest struct {
 
 func (x *SandboxGetStatusRequest) Reset() {
 	*x = SandboxGetStatusRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[457]
+	mi := &file_modal_proto_api_proto_msgTypes[460]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55751,7 +56092,7 @@ func (x *SandboxGetStatusRequest) String() string {
 func (*SandboxGetStatusRequest) ProtoMessage() {}
 
 func (x *SandboxGetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[457]
+	mi := &file_modal_proto_api_proto_msgTypes[460]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55796,7 +56137,7 @@ type SandboxGetStatusResponse struct {
 
 func (x *SandboxGetStatusResponse) Reset() {
 	*x = SandboxGetStatusResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[458]
+	mi := &file_modal_proto_api_proto_msgTypes[461]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55808,7 +56149,7 @@ func (x *SandboxGetStatusResponse) String() string {
 func (*SandboxGetStatusResponse) ProtoMessage() {}
 
 func (x *SandboxGetStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[458]
+	mi := &file_modal_proto_api_proto_msgTypes[461]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55868,7 +56209,7 @@ type SandboxGetTaskIdRequest struct {
 
 func (x *SandboxGetTaskIdRequest) Reset() {
 	*x = SandboxGetTaskIdRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[459]
+	mi := &file_modal_proto_api_proto_msgTypes[462]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55880,7 +56221,7 @@ func (x *SandboxGetTaskIdRequest) String() string {
 func (*SandboxGetTaskIdRequest) ProtoMessage() {}
 
 func (x *SandboxGetTaskIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[459]
+	mi := &file_modal_proto_api_proto_msgTypes[462]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -55970,7 +56311,7 @@ type SandboxGetTaskIdResponse struct {
 
 func (x *SandboxGetTaskIdResponse) Reset() {
 	*x = SandboxGetTaskIdResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[460]
+	mi := &file_modal_proto_api_proto_msgTypes[463]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -55982,7 +56323,7 @@ func (x *SandboxGetTaskIdResponse) String() string {
 func (*SandboxGetTaskIdResponse) ProtoMessage() {}
 
 func (x *SandboxGetTaskIdResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[460]
+	mi := &file_modal_proto_api_proto_msgTypes[463]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56075,7 +56416,7 @@ type SandboxGetTimeRangeStatsRequest struct {
 
 func (x *SandboxGetTimeRangeStatsRequest) Reset() {
 	*x = SandboxGetTimeRangeStatsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[461]
+	mi := &file_modal_proto_api_proto_msgTypes[464]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56087,7 +56428,7 @@ func (x *SandboxGetTimeRangeStatsRequest) String() string {
 func (*SandboxGetTimeRangeStatsRequest) ProtoMessage() {}
 
 func (x *SandboxGetTimeRangeStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[461]
+	mi := &file_modal_proto_api_proto_msgTypes[464]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56220,7 +56561,7 @@ type SandboxGetTimeRangeStatsResponse struct {
 
 func (x *SandboxGetTimeRangeStatsResponse) Reset() {
 	*x = SandboxGetTimeRangeStatsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[462]
+	mi := &file_modal_proto_api_proto_msgTypes[465]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56232,7 +56573,7 @@ func (x *SandboxGetTimeRangeStatsResponse) String() string {
 func (*SandboxGetTimeRangeStatsResponse) ProtoMessage() {}
 
 func (x *SandboxGetTimeRangeStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[462]
+	mi := &file_modal_proto_api_proto_msgTypes[465]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56293,7 +56634,7 @@ type SandboxGetTunnelsRequest struct {
 
 func (x *SandboxGetTunnelsRequest) Reset() {
 	*x = SandboxGetTunnelsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[463]
+	mi := &file_modal_proto_api_proto_msgTypes[466]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56305,7 +56646,7 @@ func (x *SandboxGetTunnelsRequest) String() string {
 func (*SandboxGetTunnelsRequest) ProtoMessage() {}
 
 func (x *SandboxGetTunnelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[463]
+	mi := &file_modal_proto_api_proto_msgTypes[466]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56364,7 +56705,7 @@ type SandboxGetTunnelsResponse struct {
 
 func (x *SandboxGetTunnelsResponse) Reset() {
 	*x = SandboxGetTunnelsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[464]
+	mi := &file_modal_proto_api_proto_msgTypes[467]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56376,7 +56717,7 @@ func (x *SandboxGetTunnelsResponse) String() string {
 func (*SandboxGetTunnelsResponse) ProtoMessage() {}
 
 func (x *SandboxGetTunnelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[464]
+	mi := &file_modal_proto_api_proto_msgTypes[467]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56448,7 +56789,7 @@ type SandboxHandleMetadata struct {
 
 func (x *SandboxHandleMetadata) Reset() {
 	*x = SandboxHandleMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[465]
+	mi := &file_modal_proto_api_proto_msgTypes[468]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56460,7 +56801,7 @@ func (x *SandboxHandleMetadata) String() string {
 func (*SandboxHandleMetadata) ProtoMessage() {}
 
 func (x *SandboxHandleMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[465]
+	mi := &file_modal_proto_api_proto_msgTypes[468]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56541,7 +56882,7 @@ type SandboxHttpEvent struct {
 
 func (x *SandboxHttpEvent) Reset() {
 	*x = SandboxHttpEvent{}
-	mi := &file_modal_proto_api_proto_msgTypes[466]
+	mi := &file_modal_proto_api_proto_msgTypes[469]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56553,7 +56894,7 @@ func (x *SandboxHttpEvent) String() string {
 func (*SandboxHttpEvent) ProtoMessage() {}
 
 func (x *SandboxHttpEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[466]
+	mi := &file_modal_proto_api_proto_msgTypes[469]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -56837,7 +57178,7 @@ type SandboxInfo struct {
 
 func (x *SandboxInfo) Reset() {
 	*x = SandboxInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[467]
+	mi := &file_modal_proto_api_proto_msgTypes[470]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56849,7 +57190,7 @@ func (x *SandboxInfo) String() string {
 func (*SandboxInfo) ProtoMessage() {}
 
 func (x *SandboxInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[467]
+	mi := &file_modal_proto_api_proto_msgTypes[470]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57171,6 +57512,185 @@ func (b0 SandboxInfo_builder) Build() *SandboxInfo {
 	return m0
 }
 
+type SandboxListPageRequest struct {
+	state                        protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_AppId             string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3"`
+	xxx_hidden_Tags              *[]*SandboxTag         `protobuf:"bytes,2,rep,name=tags,proto3"`
+	xxx_hidden_IncludeTerminated bool                   `protobuf:"varint,3,opt,name=include_terminated,json=includeTerminated,proto3"`
+	xxx_hidden_PageToken         string                 `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
+}
+
+func (x *SandboxListPageRequest) Reset() {
+	*x = SandboxListPageRequest{}
+	mi := &file_modal_proto_api_proto_msgTypes[471]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxListPageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxListPageRequest) ProtoMessage() {}
+
+func (x *SandboxListPageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_api_proto_msgTypes[471]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SandboxListPageRequest) GetAppId() string {
+	if x != nil {
+		return x.xxx_hidden_AppId
+	}
+	return ""
+}
+
+func (x *SandboxListPageRequest) GetTags() []*SandboxTag {
+	if x != nil {
+		if x.xxx_hidden_Tags != nil {
+			return *x.xxx_hidden_Tags
+		}
+	}
+	return nil
+}
+
+func (x *SandboxListPageRequest) GetIncludeTerminated() bool {
+	if x != nil {
+		return x.xxx_hidden_IncludeTerminated
+	}
+	return false
+}
+
+func (x *SandboxListPageRequest) GetPageToken() string {
+	if x != nil {
+		return x.xxx_hidden_PageToken
+	}
+	return ""
+}
+
+func (x *SandboxListPageRequest) SetAppId(v string) {
+	x.xxx_hidden_AppId = v
+}
+
+func (x *SandboxListPageRequest) SetTags(v []*SandboxTag) {
+	x.xxx_hidden_Tags = &v
+}
+
+func (x *SandboxListPageRequest) SetIncludeTerminated(v bool) {
+	x.xxx_hidden_IncludeTerminated = v
+}
+
+func (x *SandboxListPageRequest) SetPageToken(v string) {
+	x.xxx_hidden_PageToken = v
+}
+
+type SandboxListPageRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	AppId string
+	// Only Sandboxes that have at least these tags.
+	Tags []*SandboxTag
+	// Also list terminated Sandboxes.
+	IncludeTerminated bool
+	// A previous response's next_page_token; empty for the first page.
+	PageToken string
+}
+
+func (b0 SandboxListPageRequest_builder) Build() *SandboxListPageRequest {
+	m0 := &SandboxListPageRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_AppId = b.AppId
+	x.xxx_hidden_Tags = &b.Tags
+	x.xxx_hidden_IncludeTerminated = b.IncludeTerminated
+	x.xxx_hidden_PageToken = b.PageToken
+	return m0
+}
+
+type SandboxListPageResponse struct {
+	state                    protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Sandboxes     *[]*SandboxEntry       `protobuf:"bytes,1,rep,name=sandboxes,proto3"`
+	xxx_hidden_NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *SandboxListPageResponse) Reset() {
+	*x = SandboxListPageResponse{}
+	mi := &file_modal_proto_api_proto_msgTypes[472]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxListPageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxListPageResponse) ProtoMessage() {}
+
+func (x *SandboxListPageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_api_proto_msgTypes[472]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *SandboxListPageResponse) GetSandboxes() []*SandboxEntry {
+	if x != nil {
+		if x.xxx_hidden_Sandboxes != nil {
+			return *x.xxx_hidden_Sandboxes
+		}
+	}
+	return nil
+}
+
+func (x *SandboxListPageResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.xxx_hidden_NextPageToken
+	}
+	return ""
+}
+
+func (x *SandboxListPageResponse) SetSandboxes(v []*SandboxEntry) {
+	x.xxx_hidden_Sandboxes = &v
+}
+
+func (x *SandboxListPageResponse) SetNextPageToken(v string) {
+	x.xxx_hidden_NextPageToken = v
+}
+
+type SandboxListPageResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	// Newest first.
+	Sandboxes []*SandboxEntry
+	// Empty on the last page.
+	NextPageToken string
+}
+
+func (b0 SandboxListPageResponse_builder) Build() *SandboxListPageResponse {
+	m0 := &SandboxListPageResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_Sandboxes = &b.Sandboxes
+	x.xxx_hidden_NextPageToken = b.NextPageToken
+	return m0
+}
+
 type SandboxListRequest struct {
 	state                      protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_AppId           string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3"`
@@ -57184,7 +57704,7 @@ type SandboxListRequest struct {
 
 func (x *SandboxListRequest) Reset() {
 	*x = SandboxListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[468]
+	mi := &file_modal_proto_api_proto_msgTypes[473]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57196,7 +57716,7 @@ func (x *SandboxListRequest) String() string {
 func (*SandboxListRequest) ProtoMessage() {}
 
 func (x *SandboxListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[468]
+	mi := &file_modal_proto_api_proto_msgTypes[473]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57295,7 +57815,7 @@ type SandboxListResponse struct {
 
 func (x *SandboxListResponse) Reset() {
 	*x = SandboxListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[469]
+	mi := &file_modal_proto_api_proto_msgTypes[474]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57307,7 +57827,7 @@ func (x *SandboxListResponse) String() string {
 func (*SandboxListResponse) ProtoMessage() {}
 
 func (x *SandboxListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[469]
+	mi := &file_modal_proto_api_proto_msgTypes[474]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57359,7 +57879,7 @@ type SandboxRestoreRequest struct {
 
 func (x *SandboxRestoreRequest) Reset() {
 	*x = SandboxRestoreRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[470]
+	mi := &file_modal_proto_api_proto_msgTypes[475]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57371,7 +57891,7 @@ func (x *SandboxRestoreRequest) String() string {
 func (*SandboxRestoreRequest) ProtoMessage() {}
 
 func (x *SandboxRestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[470]
+	mi := &file_modal_proto_api_proto_msgTypes[475]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57483,7 +58003,7 @@ type SandboxRestoreResponse struct {
 
 func (x *SandboxRestoreResponse) Reset() {
 	*x = SandboxRestoreResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[471]
+	mi := &file_modal_proto_api_proto_msgTypes[476]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57495,7 +58015,7 @@ func (x *SandboxRestoreResponse) String() string {
 func (*SandboxRestoreResponse) ProtoMessage() {}
 
 func (x *SandboxRestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[471]
+	mi := &file_modal_proto_api_proto_msgTypes[476]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57543,7 +58063,7 @@ type SandboxRestoreV2Request struct {
 
 func (x *SandboxRestoreV2Request) Reset() {
 	*x = SandboxRestoreV2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[472]
+	mi := &file_modal_proto_api_proto_msgTypes[477]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57555,7 +58075,7 @@ func (x *SandboxRestoreV2Request) String() string {
 func (*SandboxRestoreV2Request) ProtoMessage() {}
 
 func (x *SandboxRestoreV2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[472]
+	mi := &file_modal_proto_api_proto_msgTypes[477]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57643,7 +58163,7 @@ type SandboxRestoreV2Response struct {
 
 func (x *SandboxRestoreV2Response) Reset() {
 	*x = SandboxRestoreV2Response{}
-	mi := &file_modal_proto_api_proto_msgTypes[473]
+	mi := &file_modal_proto_api_proto_msgTypes[478]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57655,7 +58175,7 @@ func (x *SandboxRestoreV2Response) String() string {
 func (*SandboxRestoreV2Response) ProtoMessage() {}
 
 func (x *SandboxRestoreV2Response) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[473]
+	mi := &file_modal_proto_api_proto_msgTypes[478]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57777,7 +58297,7 @@ type SandboxSetNameRequest struct {
 
 func (x *SandboxSetNameRequest) Reset() {
 	*x = SandboxSetNameRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[474]
+	mi := &file_modal_proto_api_proto_msgTypes[479]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57789,7 +58309,7 @@ func (x *SandboxSetNameRequest) String() string {
 func (*SandboxSetNameRequest) ProtoMessage() {}
 
 func (x *SandboxSetNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[474]
+	mi := &file_modal_proto_api_proto_msgTypes[479]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57846,7 +58366,7 @@ type SandboxSetNameResponse struct {
 
 func (x *SandboxSetNameResponse) Reset() {
 	*x = SandboxSetNameResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[475]
+	mi := &file_modal_proto_api_proto_msgTypes[480]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57858,7 +58378,7 @@ func (x *SandboxSetNameResponse) String() string {
 func (*SandboxSetNameResponse) ProtoMessage() {}
 
 func (x *SandboxSetNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[475]
+	mi := &file_modal_proto_api_proto_msgTypes[480]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57892,7 +58412,7 @@ type SandboxSetOutboundPolicyRequest struct {
 
 func (x *SandboxSetOutboundPolicyRequest) Reset() {
 	*x = SandboxSetOutboundPolicyRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[476]
+	mi := &file_modal_proto_api_proto_msgTypes[481]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -57904,7 +58424,7 @@ func (x *SandboxSetOutboundPolicyRequest) String() string {
 func (*SandboxSetOutboundPolicyRequest) ProtoMessage() {}
 
 func (x *SandboxSetOutboundPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[476]
+	mi := &file_modal_proto_api_proto_msgTypes[481]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57988,7 +58508,7 @@ type SandboxSetOutboundPolicyResponse struct {
 
 func (x *SandboxSetOutboundPolicyResponse) Reset() {
 	*x = SandboxSetOutboundPolicyResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[477]
+	mi := &file_modal_proto_api_proto_msgTypes[482]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58000,7 +58520,7 @@ func (x *SandboxSetOutboundPolicyResponse) String() string {
 func (*SandboxSetOutboundPolicyResponse) ProtoMessage() {}
 
 func (x *SandboxSetOutboundPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[477]
+	mi := &file_modal_proto_api_proto_msgTypes[482]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58032,7 +58552,7 @@ type SandboxSnapshotDeleteRequest struct {
 
 func (x *SandboxSnapshotDeleteRequest) Reset() {
 	*x = SandboxSnapshotDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[478]
+	mi := &file_modal_proto_api_proto_msgTypes[483]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58044,7 +58564,7 @@ func (x *SandboxSnapshotDeleteRequest) String() string {
 func (*SandboxSnapshotDeleteRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[478]
+	mi := &file_modal_proto_api_proto_msgTypes[483]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58090,7 +58610,7 @@ type SandboxSnapshotFsAsyncGetRequest struct {
 
 func (x *SandboxSnapshotFsAsyncGetRequest) Reset() {
 	*x = SandboxSnapshotFsAsyncGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[479]
+	mi := &file_modal_proto_api_proto_msgTypes[484]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58102,7 +58622,7 @@ func (x *SandboxSnapshotFsAsyncGetRequest) String() string {
 func (*SandboxSnapshotFsAsyncGetRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotFsAsyncGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[479]
+	mi := &file_modal_proto_api_proto_msgTypes[484]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58160,7 +58680,7 @@ type SandboxSnapshotFsAsyncRequest struct {
 
 func (x *SandboxSnapshotFsAsyncRequest) Reset() {
 	*x = SandboxSnapshotFsAsyncRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[480]
+	mi := &file_modal_proto_api_proto_msgTypes[485]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58172,7 +58692,7 @@ func (x *SandboxSnapshotFsAsyncRequest) String() string {
 func (*SandboxSnapshotFsAsyncRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotFsAsyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[480]
+	mi := &file_modal_proto_api_proto_msgTypes[485]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58217,7 +58737,7 @@ type SandboxSnapshotFsAsyncResponse struct {
 
 func (x *SandboxSnapshotFsAsyncResponse) Reset() {
 	*x = SandboxSnapshotFsAsyncResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[481]
+	mi := &file_modal_proto_api_proto_msgTypes[486]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58229,7 +58749,7 @@ func (x *SandboxSnapshotFsAsyncResponse) String() string {
 func (*SandboxSnapshotFsAsyncResponse) ProtoMessage() {}
 
 func (x *SandboxSnapshotFsAsyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[481]
+	mi := &file_modal_proto_api_proto_msgTypes[486]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58275,7 +58795,7 @@ type SandboxSnapshotFsRequest struct {
 
 func (x *SandboxSnapshotFsRequest) Reset() {
 	*x = SandboxSnapshotFsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[482]
+	mi := &file_modal_proto_api_proto_msgTypes[487]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58287,7 +58807,7 @@ func (x *SandboxSnapshotFsRequest) String() string {
 func (*SandboxSnapshotFsRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotFsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[482]
+	mi := &file_modal_proto_api_proto_msgTypes[487]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58347,7 +58867,7 @@ type SandboxSnapshotFsResponse struct {
 
 func (x *SandboxSnapshotFsResponse) Reset() {
 	*x = SandboxSnapshotFsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[483]
+	mi := &file_modal_proto_api_proto_msgTypes[488]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58359,7 +58879,7 @@ func (x *SandboxSnapshotFsResponse) String() string {
 func (*SandboxSnapshotFsResponse) ProtoMessage() {}
 
 func (x *SandboxSnapshotFsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[483]
+	mi := &file_modal_proto_api_proto_msgTypes[488]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58453,7 +58973,7 @@ type SandboxSnapshotGetRequest struct {
 
 func (x *SandboxSnapshotGetRequest) Reset() {
 	*x = SandboxSnapshotGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[484]
+	mi := &file_modal_proto_api_proto_msgTypes[489]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58465,7 +58985,7 @@ func (x *SandboxSnapshotGetRequest) String() string {
 func (*SandboxSnapshotGetRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[484]
+	mi := &file_modal_proto_api_proto_msgTypes[489]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58511,7 +59031,7 @@ type SandboxSnapshotGetResponse struct {
 
 func (x *SandboxSnapshotGetResponse) Reset() {
 	*x = SandboxSnapshotGetResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[485]
+	mi := &file_modal_proto_api_proto_msgTypes[490]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58523,7 +59043,7 @@ func (x *SandboxSnapshotGetResponse) String() string {
 func (*SandboxSnapshotGetResponse) ProtoMessage() {}
 
 func (x *SandboxSnapshotGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[485]
+	mi := &file_modal_proto_api_proto_msgTypes[490]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58592,7 +59112,7 @@ type SandboxSnapshotHandleMetadata struct {
 
 func (x *SandboxSnapshotHandleMetadata) Reset() {
 	*x = SandboxSnapshotHandleMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[486]
+	mi := &file_modal_proto_api_proto_msgTypes[491]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58604,7 +59124,7 @@ func (x *SandboxSnapshotHandleMetadata) String() string {
 func (*SandboxSnapshotHandleMetadata) ProtoMessage() {}
 
 func (x *SandboxSnapshotHandleMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[486]
+	mi := &file_modal_proto_api_proto_msgTypes[491]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58649,7 +59169,7 @@ type SandboxSnapshotRequest struct {
 
 func (x *SandboxSnapshotRequest) Reset() {
 	*x = SandboxSnapshotRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[487]
+	mi := &file_modal_proto_api_proto_msgTypes[492]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58661,7 +59181,7 @@ func (x *SandboxSnapshotRequest) String() string {
 func (*SandboxSnapshotRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[487]
+	mi := &file_modal_proto_api_proto_msgTypes[492]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58706,7 +59226,7 @@ type SandboxSnapshotResponse struct {
 
 func (x *SandboxSnapshotResponse) Reset() {
 	*x = SandboxSnapshotResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[488]
+	mi := &file_modal_proto_api_proto_msgTypes[493]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58718,7 +59238,7 @@ func (x *SandboxSnapshotResponse) String() string {
 func (*SandboxSnapshotResponse) ProtoMessage() {}
 
 func (x *SandboxSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[488]
+	mi := &file_modal_proto_api_proto_msgTypes[493]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58764,7 +59284,7 @@ type SandboxSnapshotWaitRequest struct {
 
 func (x *SandboxSnapshotWaitRequest) Reset() {
 	*x = SandboxSnapshotWaitRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[489]
+	mi := &file_modal_proto_api_proto_msgTypes[494]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58776,7 +59296,7 @@ func (x *SandboxSnapshotWaitRequest) String() string {
 func (*SandboxSnapshotWaitRequest) ProtoMessage() {}
 
 func (x *SandboxSnapshotWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[489]
+	mi := &file_modal_proto_api_proto_msgTypes[494]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58834,7 +59354,7 @@ type SandboxSnapshotWaitResponse struct {
 
 func (x *SandboxSnapshotWaitResponse) Reset() {
 	*x = SandboxSnapshotWaitResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[490]
+	mi := &file_modal_proto_api_proto_msgTypes[495]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58846,7 +59366,7 @@ func (x *SandboxSnapshotWaitResponse) String() string {
 func (*SandboxSnapshotWaitResponse) ProtoMessage() {}
 
 func (x *SandboxSnapshotWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[490]
+	mi := &file_modal_proto_api_proto_msgTypes[495]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58906,7 +59426,7 @@ type SandboxStatsGroup struct {
 
 func (x *SandboxStatsGroup) Reset() {
 	*x = SandboxStatsGroup{}
-	mi := &file_modal_proto_api_proto_msgTypes[491]
+	mi := &file_modal_proto_api_proto_msgTypes[496]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -58918,7 +59438,7 @@ func (x *SandboxStatsGroup) String() string {
 func (*SandboxStatsGroup) ProtoMessage() {}
 
 func (x *SandboxStatsGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[491]
+	mi := &file_modal_proto_api_proto_msgTypes[496]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59038,7 +59558,7 @@ type SandboxStatus struct {
 
 func (x *SandboxStatus) Reset() {
 	*x = SandboxStatus{}
-	mi := &file_modal_proto_api_proto_msgTypes[492]
+	mi := &file_modal_proto_api_proto_msgTypes[497]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59050,7 +59570,7 @@ func (x *SandboxStatus) String() string {
 func (*SandboxStatus) ProtoMessage() {}
 
 func (x *SandboxStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[492]
+	mi := &file_modal_proto_api_proto_msgTypes[497]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59314,7 +59834,7 @@ type SandboxStdinWriteRequest struct {
 
 func (x *SandboxStdinWriteRequest) Reset() {
 	*x = SandboxStdinWriteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[493]
+	mi := &file_modal_proto_api_proto_msgTypes[498]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59326,7 +59846,7 @@ func (x *SandboxStdinWriteRequest) String() string {
 func (*SandboxStdinWriteRequest) ProtoMessage() {}
 
 func (x *SandboxStdinWriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[493]
+	mi := &file_modal_proto_api_proto_msgTypes[498]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59412,7 +59932,7 @@ type SandboxStdinWriteResponse struct {
 
 func (x *SandboxStdinWriteResponse) Reset() {
 	*x = SandboxStdinWriteResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[494]
+	mi := &file_modal_proto_api_proto_msgTypes[499]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59424,7 +59944,7 @@ func (x *SandboxStdinWriteResponse) String() string {
 func (*SandboxStdinWriteResponse) ProtoMessage() {}
 
 func (x *SandboxStdinWriteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[494]
+	mi := &file_modal_proto_api_proto_msgTypes[499]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59457,7 +59977,7 @@ type SandboxTag struct {
 
 func (x *SandboxTag) Reset() {
 	*x = SandboxTag{}
-	mi := &file_modal_proto_api_proto_msgTypes[495]
+	mi := &file_modal_proto_api_proto_msgTypes[500]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59469,7 +59989,7 @@ func (x *SandboxTag) String() string {
 func (*SandboxTag) ProtoMessage() {}
 
 func (x *SandboxTag) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[495]
+	mi := &file_modal_proto_api_proto_msgTypes[500]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59527,7 +60047,7 @@ type SandboxTagsGetRequest struct {
 
 func (x *SandboxTagsGetRequest) Reset() {
 	*x = SandboxTagsGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[496]
+	mi := &file_modal_proto_api_proto_msgTypes[501]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59539,7 +60059,7 @@ func (x *SandboxTagsGetRequest) String() string {
 func (*SandboxTagsGetRequest) ProtoMessage() {}
 
 func (x *SandboxTagsGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[496]
+	mi := &file_modal_proto_api_proto_msgTypes[501]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59584,7 +60104,7 @@ type SandboxTagsGetResponse struct {
 
 func (x *SandboxTagsGetResponse) Reset() {
 	*x = SandboxTagsGetResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[497]
+	mi := &file_modal_proto_api_proto_msgTypes[502]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59596,7 +60116,7 @@ func (x *SandboxTagsGetResponse) String() string {
 func (*SandboxTagsGetResponse) ProtoMessage() {}
 
 func (x *SandboxTagsGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[497]
+	mi := &file_modal_proto_api_proto_msgTypes[502]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59645,7 +60165,7 @@ type SandboxTagsSetRequest struct {
 
 func (x *SandboxTagsSetRequest) Reset() {
 	*x = SandboxTagsSetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[498]
+	mi := &file_modal_proto_api_proto_msgTypes[503]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59657,7 +60177,7 @@ func (x *SandboxTagsSetRequest) String() string {
 func (*SandboxTagsSetRequest) ProtoMessage() {}
 
 func (x *SandboxTagsSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[498]
+	mi := &file_modal_proto_api_proto_msgTypes[503]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59739,7 +60259,7 @@ type SandboxTcpEvent struct {
 
 func (x *SandboxTcpEvent) Reset() {
 	*x = SandboxTcpEvent{}
-	mi := &file_modal_proto_api_proto_msgTypes[499]
+	mi := &file_modal_proto_api_proto_msgTypes[504]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59751,7 +60271,7 @@ func (x *SandboxTcpEvent) String() string {
 func (*SandboxTcpEvent) ProtoMessage() {}
 
 func (x *SandboxTcpEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[499]
+	mi := &file_modal_proto_api_proto_msgTypes[504]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -59971,7 +60491,7 @@ type SandboxTerminateRequest struct {
 
 func (x *SandboxTerminateRequest) Reset() {
 	*x = SandboxTerminateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[500]
+	mi := &file_modal_proto_api_proto_msgTypes[505]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -59983,7 +60503,7 @@ func (x *SandboxTerminateRequest) String() string {
 func (*SandboxTerminateRequest) ProtoMessage() {}
 
 func (x *SandboxTerminateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[500]
+	mi := &file_modal_proto_api_proto_msgTypes[505]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60028,7 +60548,7 @@ type SandboxTerminateResponse struct {
 
 func (x *SandboxTerminateResponse) Reset() {
 	*x = SandboxTerminateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[501]
+	mi := &file_modal_proto_api_proto_msgTypes[506]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60040,7 +60560,7 @@ func (x *SandboxTerminateResponse) String() string {
 func (*SandboxTerminateResponse) ProtoMessage() {}
 
 func (x *SandboxTerminateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[501]
+	mi := &file_modal_proto_api_proto_msgTypes[506]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60097,7 +60617,7 @@ type SandboxWaitRequest struct {
 
 func (x *SandboxWaitRequest) Reset() {
 	*x = SandboxWaitRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[502]
+	mi := &file_modal_proto_api_proto_msgTypes[507]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60109,7 +60629,7 @@ func (x *SandboxWaitRequest) String() string {
 func (*SandboxWaitRequest) ProtoMessage() {}
 
 func (x *SandboxWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[502]
+	mi := &file_modal_proto_api_proto_msgTypes[507]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60168,7 +60688,7 @@ type SandboxWaitResponse struct {
 
 func (x *SandboxWaitResponse) Reset() {
 	*x = SandboxWaitResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[503]
+	mi := &file_modal_proto_api_proto_msgTypes[508]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60180,7 +60700,7 @@ func (x *SandboxWaitResponse) String() string {
 func (*SandboxWaitResponse) ProtoMessage() {}
 
 func (x *SandboxWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[503]
+	mi := &file_modal_proto_api_proto_msgTypes[508]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60261,7 +60781,7 @@ type SandboxWaitUntilReadyRequest struct {
 
 func (x *SandboxWaitUntilReadyRequest) Reset() {
 	*x = SandboxWaitUntilReadyRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[504]
+	mi := &file_modal_proto_api_proto_msgTypes[509]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60273,7 +60793,7 @@ func (x *SandboxWaitUntilReadyRequest) String() string {
 func (*SandboxWaitUntilReadyRequest) ProtoMessage() {}
 
 func (x *SandboxWaitUntilReadyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[504]
+	mi := &file_modal_proto_api_proto_msgTypes[509]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60331,7 +60851,7 @@ type SandboxWaitUntilReadyResponse struct {
 
 func (x *SandboxWaitUntilReadyResponse) Reset() {
 	*x = SandboxWaitUntilReadyResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[505]
+	mi := &file_modal_proto_api_proto_msgTypes[510]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60343,7 +60863,7 @@ func (x *SandboxWaitUntilReadyResponse) String() string {
 func (*SandboxWaitUntilReadyResponse) ProtoMessage() {}
 
 func (x *SandboxWaitUntilReadyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[505]
+	mi := &file_modal_proto_api_proto_msgTypes[510]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60388,7 +60908,7 @@ type Schedule struct {
 
 func (x *Schedule) Reset() {
 	*x = Schedule{}
-	mi := &file_modal_proto_api_proto_msgTypes[506]
+	mi := &file_modal_proto_api_proto_msgTypes[511]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60400,7 +60920,7 @@ func (x *Schedule) String() string {
 func (*Schedule) ProtoMessage() {}
 
 func (x *Schedule) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[506]
+	mi := &file_modal_proto_api_proto_msgTypes[511]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60527,7 +61047,7 @@ func (b0 Schedule_builder) Build() *Schedule {
 type case_Schedule_ScheduleOneof protoreflect.FieldNumber
 
 func (x case_Schedule_ScheduleOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[506].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[511].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -60566,7 +61086,7 @@ type SchedulerPlacement struct {
 
 func (x *SchedulerPlacement) Reset() {
 	*x = SchedulerPlacement{}
-	mi := &file_modal_proto_api_proto_msgTypes[507]
+	mi := &file_modal_proto_api_proto_msgTypes[512]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60578,7 +61098,7 @@ func (x *SchedulerPlacement) String() string {
 func (*SchedulerPlacement) ProtoMessage() {}
 
 func (x *SchedulerPlacement) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[507]
+	mi := &file_modal_proto_api_proto_msgTypes[512]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60729,7 +61249,7 @@ type SecretCreateRequest struct {
 
 func (x *SecretCreateRequest) Reset() {
 	*x = SecretCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[508]
+	mi := &file_modal_proto_api_proto_msgTypes[513]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60741,7 +61261,7 @@ func (x *SecretCreateRequest) String() string {
 func (*SecretCreateRequest) ProtoMessage() {}
 
 func (x *SecretCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[508]
+	mi := &file_modal_proto_api_proto_msgTypes[513]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60825,7 +61345,7 @@ type SecretCreateResponse struct {
 
 func (x *SecretCreateResponse) Reset() {
 	*x = SecretCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[509]
+	mi := &file_modal_proto_api_proto_msgTypes[514]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60837,7 +61357,7 @@ func (x *SecretCreateResponse) String() string {
 func (*SecretCreateResponse) ProtoMessage() {}
 
 func (x *SecretCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[509]
+	mi := &file_modal_proto_api_proto_msgTypes[514]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60882,7 +61402,7 @@ type SecretDeleteRequest struct {
 
 func (x *SecretDeleteRequest) Reset() {
 	*x = SecretDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[510]
+	mi := &file_modal_proto_api_proto_msgTypes[515]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60894,7 +61414,7 @@ func (x *SecretDeleteRequest) String() string {
 func (*SecretDeleteRequest) ProtoMessage() {}
 
 func (x *SecretDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[510]
+	mi := &file_modal_proto_api_proto_msgTypes[515]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60939,7 +61459,7 @@ type SecretGetInfoRequest struct {
 
 func (x *SecretGetInfoRequest) Reset() {
 	*x = SecretGetInfoRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[511]
+	mi := &file_modal_proto_api_proto_msgTypes[516]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -60951,7 +61471,7 @@ func (x *SecretGetInfoRequest) String() string {
 func (*SecretGetInfoRequest) ProtoMessage() {}
 
 func (x *SecretGetInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[511]
+	mi := &file_modal_proto_api_proto_msgTypes[516]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60996,7 +61516,7 @@ type SecretGetInfoResponse struct {
 
 func (x *SecretGetInfoResponse) Reset() {
 	*x = SecretGetInfoResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[512]
+	mi := &file_modal_proto_api_proto_msgTypes[517]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61008,7 +61528,7 @@ func (x *SecretGetInfoResponse) String() string {
 func (*SecretGetInfoResponse) ProtoMessage() {}
 
 func (x *SecretGetInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[512]
+	mi := &file_modal_proto_api_proto_msgTypes[517]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61069,7 +61589,7 @@ type SecretGetOrCreateRequest struct {
 
 func (x *SecretGetOrCreateRequest) Reset() {
 	*x = SecretGetOrCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[513]
+	mi := &file_modal_proto_api_proto_msgTypes[518]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61081,7 +61601,7 @@ func (x *SecretGetOrCreateRequest) String() string {
 func (*SecretGetOrCreateRequest) ProtoMessage() {}
 
 func (x *SecretGetOrCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[513]
+	mi := &file_modal_proto_api_proto_msgTypes[518]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61192,7 +61712,7 @@ type SecretGetOrCreateResponse struct {
 
 func (x *SecretGetOrCreateResponse) Reset() {
 	*x = SecretGetOrCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[514]
+	mi := &file_modal_proto_api_proto_msgTypes[519]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61204,7 +61724,7 @@ func (x *SecretGetOrCreateResponse) String() string {
 func (*SecretGetOrCreateResponse) ProtoMessage() {}
 
 func (x *SecretGetOrCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[514]
+	mi := &file_modal_proto_api_proto_msgTypes[519]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61278,7 +61798,7 @@ type SecretListItem struct {
 
 func (x *SecretListItem) Reset() {
 	*x = SecretListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[515]
+	mi := &file_modal_proto_api_proto_msgTypes[520]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61290,7 +61810,7 @@ func (x *SecretListItem) String() string {
 func (*SecretListItem) ProtoMessage() {}
 
 func (x *SecretListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[515]
+	mi := &file_modal_proto_api_proto_msgTypes[520]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61412,7 +61932,7 @@ type SecretListRequest struct {
 
 func (x *SecretListRequest) Reset() {
 	*x = SecretListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[516]
+	mi := &file_modal_proto_api_proto_msgTypes[521]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61424,7 +61944,7 @@ func (x *SecretListRequest) String() string {
 func (*SecretListRequest) ProtoMessage() {}
 
 func (x *SecretListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[516]
+	mi := &file_modal_proto_api_proto_msgTypes[521]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61494,7 +62014,7 @@ type SecretListResponse struct {
 
 func (x *SecretListResponse) Reset() {
 	*x = SecretListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[517]
+	mi := &file_modal_proto_api_proto_msgTypes[522]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61506,7 +62026,7 @@ func (x *SecretListResponse) String() string {
 func (*SecretListResponse) ProtoMessage() {}
 
 func (x *SecretListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[517]
+	mi := &file_modal_proto_api_proto_msgTypes[522]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61571,7 +62091,7 @@ type SecretMetadata struct {
 
 func (x *SecretMetadata) Reset() {
 	*x = SecretMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[518]
+	mi := &file_modal_proto_api_proto_msgTypes[523]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61583,7 +62103,7 @@ func (x *SecretMetadata) String() string {
 func (*SecretMetadata) ProtoMessage() {}
 
 func (x *SecretMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[518]
+	mi := &file_modal_proto_api_proto_msgTypes[523]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61705,7 +62225,7 @@ type SecretSource struct {
 
 func (x *SecretSource) Reset() {
 	*x = SecretSource{}
-	mi := &file_modal_proto_api_proto_msgTypes[519]
+	mi := &file_modal_proto_api_proto_msgTypes[524]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61717,7 +62237,7 @@ func (x *SecretSource) String() string {
 func (*SecretSource) ProtoMessage() {}
 
 func (x *SecretSource) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[519]
+	mi := &file_modal_proto_api_proto_msgTypes[524]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61842,7 +62362,7 @@ func (b0 SecretSource_builder) Build() *SecretSource {
 type case_SecretSource_Source protoreflect.FieldNumber
 
 func (x case_SecretSource_Source) String() string {
-	md := file_modal_proto_api_proto_msgTypes[519].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[524].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -61877,7 +62397,7 @@ type SecretUpdateRequest struct {
 
 func (x *SecretUpdateRequest) Reset() {
 	*x = SecretUpdateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[520]
+	mi := &file_modal_proto_api_proto_msgTypes[525]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61889,7 +62409,7 @@ func (x *SecretUpdateRequest) String() string {
 func (*SecretUpdateRequest) ProtoMessage() {}
 
 func (x *SecretUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[520]
+	mi := &file_modal_proto_api_proto_msgTypes[525]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61952,7 +62472,7 @@ type ServerCountRequestsRequest struct {
 
 func (x *ServerCountRequestsRequest) Reset() {
 	*x = ServerCountRequestsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[521]
+	mi := &file_modal_proto_api_proto_msgTypes[526]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -61964,7 +62484,7 @@ func (x *ServerCountRequestsRequest) String() string {
 func (*ServerCountRequestsRequest) ProtoMessage() {}
 
 func (x *ServerCountRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[521]
+	mi := &file_modal_proto_api_proto_msgTypes[526]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62070,7 +62590,7 @@ type ServerCountRequestsResponse struct {
 
 func (x *ServerCountRequestsResponse) Reset() {
 	*x = ServerCountRequestsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[522]
+	mi := &file_modal_proto_api_proto_msgTypes[527]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62082,7 +62602,7 @@ func (x *ServerCountRequestsResponse) String() string {
 func (*ServerCountRequestsResponse) ProtoMessage() {}
 
 func (x *ServerCountRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[522]
+	mi := &file_modal_proto_api_proto_msgTypes[527]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62137,7 +62657,7 @@ type ServerGetMetricsRequest struct {
 
 func (x *ServerGetMetricsRequest) Reset() {
 	*x = ServerGetMetricsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[523]
+	mi := &file_modal_proto_api_proto_msgTypes[528]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62149,7 +62669,7 @@ func (x *ServerGetMetricsRequest) String() string {
 func (*ServerGetMetricsRequest) ProtoMessage() {}
 
 func (x *ServerGetMetricsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[523]
+	mi := &file_modal_proto_api_proto_msgTypes[528]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62290,7 +62810,7 @@ type ServerGetMetricsResponse struct {
 
 func (x *ServerGetMetricsResponse) Reset() {
 	*x = ServerGetMetricsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[524]
+	mi := &file_modal_proto_api_proto_msgTypes[529]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62302,7 +62822,7 @@ func (x *ServerGetMetricsResponse) String() string {
 func (*ServerGetMetricsResponse) ProtoMessage() {}
 
 func (x *ServerGetMetricsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[524]
+	mi := &file_modal_proto_api_proto_msgTypes[529]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62415,7 +62935,7 @@ type ServerGetTimeRangeStatsRequest struct {
 
 func (x *ServerGetTimeRangeStatsRequest) Reset() {
 	*x = ServerGetTimeRangeStatsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[525]
+	mi := &file_modal_proto_api_proto_msgTypes[530]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62427,7 +62947,7 @@ func (x *ServerGetTimeRangeStatsRequest) String() string {
 func (*ServerGetTimeRangeStatsRequest) ProtoMessage() {}
 
 func (x *ServerGetTimeRangeStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[525]
+	mi := &file_modal_proto_api_proto_msgTypes[530]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62564,7 +63084,7 @@ type ServerGetTimeRangeStatsResponse struct {
 
 func (x *ServerGetTimeRangeStatsResponse) Reset() {
 	*x = ServerGetTimeRangeStatsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[526]
+	mi := &file_modal_proto_api_proto_msgTypes[531]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62576,7 +63096,7 @@ func (x *ServerGetTimeRangeStatsResponse) String() string {
 func (*ServerGetTimeRangeStatsResponse) ProtoMessage() {}
 
 func (x *ServerGetTimeRangeStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[526]
+	mi := &file_modal_proto_api_proto_msgTypes[531]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62808,7 +63328,7 @@ type ServerRequestFetchRequest struct {
 
 func (x *ServerRequestFetchRequest) Reset() {
 	*x = ServerRequestFetchRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[527]
+	mi := &file_modal_proto_api_proto_msgTypes[532]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -62820,7 +63340,7 @@ func (x *ServerRequestFetchRequest) String() string {
 func (*ServerRequestFetchRequest) ProtoMessage() {}
 
 func (x *ServerRequestFetchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[527]
+	mi := &file_modal_proto_api_proto_msgTypes[532]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62960,7 +63480,7 @@ func (b0 ServerRequestFetchRequest_builder) Build() *ServerRequestFetchRequest {
 type case_ServerRequestFetchRequest_QueryOneof protoreflect.FieldNumber
 
 func (x case_ServerRequestFetchRequest_QueryOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[527].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[532].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -62992,7 +63512,7 @@ type ServerRequestFetchResponse struct {
 
 func (x *ServerRequestFetchResponse) Reset() {
 	*x = ServerRequestFetchResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[528]
+	mi := &file_modal_proto_api_proto_msgTypes[533]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63004,7 +63524,7 @@ func (x *ServerRequestFetchResponse) String() string {
 func (*ServerRequestFetchResponse) ProtoMessage() {}
 
 func (x *ServerRequestFetchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[528]
+	mi := &file_modal_proto_api_proto_msgTypes[533]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63057,7 +63577,7 @@ type ServerRequestInfo struct {
 
 func (x *ServerRequestInfo) Reset() {
 	*x = ServerRequestInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[529]
+	mi := &file_modal_proto_api_proto_msgTypes[534]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63069,7 +63589,7 @@ func (x *ServerRequestInfo) String() string {
 func (*ServerRequestInfo) ProtoMessage() {}
 
 func (x *ServerRequestInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[529]
+	mi := &file_modal_proto_api_proto_msgTypes[534]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63192,7 +63712,7 @@ type ServiceUser struct {
 
 func (x *ServiceUser) Reset() {
 	*x = ServiceUser{}
-	mi := &file_modal_proto_api_proto_msgTypes[530]
+	mi := &file_modal_proto_api_proto_msgTypes[535]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63204,7 +63724,7 @@ func (x *ServiceUser) String() string {
 func (*ServiceUser) ProtoMessage() {}
 
 func (x *ServiceUser) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[530]
+	mi := &file_modal_proto_api_proto_msgTypes[535]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63443,7 +63963,7 @@ type ServiceUserCreateRequest struct {
 
 func (x *ServiceUserCreateRequest) Reset() {
 	*x = ServiceUserCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[531]
+	mi := &file_modal_proto_api_proto_msgTypes[536]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63455,7 +63975,7 @@ func (x *ServiceUserCreateRequest) String() string {
 func (*ServiceUserCreateRequest) ProtoMessage() {}
 
 func (x *ServiceUserCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[531]
+	mi := &file_modal_proto_api_proto_msgTypes[536]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63543,7 +64063,7 @@ type ServiceUserCreateResponse struct {
 
 func (x *ServiceUserCreateResponse) Reset() {
 	*x = ServiceUserCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[532]
+	mi := &file_modal_proto_api_proto_msgTypes[537]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63555,7 +64075,7 @@ func (x *ServiceUserCreateResponse) String() string {
 func (*ServiceUserCreateResponse) ProtoMessage() {}
 
 func (x *ServiceUserCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[532]
+	mi := &file_modal_proto_api_proto_msgTypes[537]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63651,7 +64171,7 @@ type ServiceUserDeleteRequest struct {
 
 func (x *ServiceUserDeleteRequest) Reset() {
 	*x = ServiceUserDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[533]
+	mi := &file_modal_proto_api_proto_msgTypes[538]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63663,7 +64183,7 @@ func (x *ServiceUserDeleteRequest) String() string {
 func (*ServiceUserDeleteRequest) ProtoMessage() {}
 
 func (x *ServiceUserDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[533]
+	mi := &file_modal_proto_api_proto_msgTypes[538]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63723,7 +64243,7 @@ type ServiceUserIdentity struct {
 
 func (x *ServiceUserIdentity) Reset() {
 	*x = ServiceUserIdentity{}
-	mi := &file_modal_proto_api_proto_msgTypes[534]
+	mi := &file_modal_proto_api_proto_msgTypes[539]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63735,7 +64255,7 @@ func (x *ServiceUserIdentity) String() string {
 func (*ServiceUserIdentity) ProtoMessage() {}
 
 func (x *ServiceUserIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[534]
+	mi := &file_modal_proto_api_proto_msgTypes[539]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63817,7 +64337,7 @@ type ServiceUserInfoRequest struct {
 
 func (x *ServiceUserInfoRequest) Reset() {
 	*x = ServiceUserInfoRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[535]
+	mi := &file_modal_proto_api_proto_msgTypes[540]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63829,7 +64349,7 @@ func (x *ServiceUserInfoRequest) String() string {
 func (*ServiceUserInfoRequest) ProtoMessage() {}
 
 func (x *ServiceUserInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[535]
+	mi := &file_modal_proto_api_proto_msgTypes[540]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63874,7 +64394,7 @@ type ServiceUserInfoResponse struct {
 
 func (x *ServiceUserInfoResponse) Reset() {
 	*x = ServiceUserInfoResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[536]
+	mi := &file_modal_proto_api_proto_msgTypes[541]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63886,7 +64406,7 @@ func (x *ServiceUserInfoResponse) String() string {
 func (*ServiceUserInfoResponse) ProtoMessage() {}
 
 func (x *ServiceUserInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[536]
+	mi := &file_modal_proto_api_proto_msgTypes[541]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -63942,7 +64462,7 @@ type ServiceUserListResponse struct {
 
 func (x *ServiceUserListResponse) Reset() {
 	*x = ServiceUserListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[537]
+	mi := &file_modal_proto_api_proto_msgTypes[542]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -63954,7 +64474,7 @@ func (x *ServiceUserListResponse) String() string {
 func (*ServiceUserListResponse) ProtoMessage() {}
 
 func (x *ServiceUserListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[537]
+	mi := &file_modal_proto_api_proto_msgTypes[542]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64004,7 +64524,7 @@ type ServiceUserRotateRequest struct {
 
 func (x *ServiceUserRotateRequest) Reset() {
 	*x = ServiceUserRotateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[538]
+	mi := &file_modal_proto_api_proto_msgTypes[543]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64016,7 +64536,7 @@ func (x *ServiceUserRotateRequest) String() string {
 func (*ServiceUserRotateRequest) ProtoMessage() {}
 
 func (x *ServiceUserRotateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[538]
+	mi := &file_modal_proto_api_proto_msgTypes[543]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64100,7 +64620,7 @@ type ServiceUserRotateResponse struct {
 
 func (x *ServiceUserRotateResponse) Reset() {
 	*x = ServiceUserRotateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[539]
+	mi := &file_modal_proto_api_proto_msgTypes[544]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64112,7 +64632,7 @@ func (x *ServiceUserRotateResponse) String() string {
 func (*ServiceUserRotateResponse) ProtoMessage() {}
 
 func (x *ServiceUserRotateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[539]
+	mi := &file_modal_proto_api_proto_msgTypes[544]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64159,7 +64679,7 @@ type SharedVolumeDeleteRequest struct {
 
 func (x *SharedVolumeDeleteRequest) Reset() {
 	*x = SharedVolumeDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[540]
+	mi := &file_modal_proto_api_proto_msgTypes[545]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64171,7 +64691,7 @@ func (x *SharedVolumeDeleteRequest) String() string {
 func (*SharedVolumeDeleteRequest) ProtoMessage() {}
 
 func (x *SharedVolumeDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[540]
+	mi := &file_modal_proto_api_proto_msgTypes[545]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64217,7 +64737,7 @@ type SharedVolumeGetFileRequest struct {
 
 func (x *SharedVolumeGetFileRequest) Reset() {
 	*x = SharedVolumeGetFileRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[541]
+	mi := &file_modal_proto_api_proto_msgTypes[546]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64229,7 +64749,7 @@ func (x *SharedVolumeGetFileRequest) String() string {
 func (*SharedVolumeGetFileRequest) ProtoMessage() {}
 
 func (x *SharedVolumeGetFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[541]
+	mi := &file_modal_proto_api_proto_msgTypes[546]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64287,7 +64807,7 @@ type SharedVolumeGetFileResponse struct {
 
 func (x *SharedVolumeGetFileResponse) Reset() {
 	*x = SharedVolumeGetFileResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[542]
+	mi := &file_modal_proto_api_proto_msgTypes[547]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64299,7 +64819,7 @@ func (x *SharedVolumeGetFileResponse) String() string {
 func (*SharedVolumeGetFileResponse) ProtoMessage() {}
 
 func (x *SharedVolumeGetFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[542]
+	mi := &file_modal_proto_api_proto_msgTypes[547]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64421,7 +64941,7 @@ func (b0 SharedVolumeGetFileResponse_builder) Build() *SharedVolumeGetFileRespon
 type case_SharedVolumeGetFileResponse_DataOneof protoreflect.FieldNumber
 
 func (x case_SharedVolumeGetFileResponse_DataOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[542].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[547].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -64456,7 +64976,7 @@ type SharedVolumeGetOrCreateRequest struct {
 
 func (x *SharedVolumeGetOrCreateRequest) Reset() {
 	*x = SharedVolumeGetOrCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[543]
+	mi := &file_modal_proto_api_proto_msgTypes[548]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64468,7 +64988,7 @@ func (x *SharedVolumeGetOrCreateRequest) String() string {
 func (*SharedVolumeGetOrCreateRequest) ProtoMessage() {}
 
 func (x *SharedVolumeGetOrCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[543]
+	mi := &file_modal_proto_api_proto_msgTypes[548]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64552,7 +65072,7 @@ type SharedVolumeGetOrCreateResponse struct {
 
 func (x *SharedVolumeGetOrCreateResponse) Reset() {
 	*x = SharedVolumeGetOrCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[544]
+	mi := &file_modal_proto_api_proto_msgTypes[549]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64564,7 +65084,7 @@ func (x *SharedVolumeGetOrCreateResponse) String() string {
 func (*SharedVolumeGetOrCreateResponse) ProtoMessage() {}
 
 func (x *SharedVolumeGetOrCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[544]
+	mi := &file_modal_proto_api_proto_msgTypes[549]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64609,7 +65129,7 @@ type SharedVolumeHeartbeatRequest struct {
 
 func (x *SharedVolumeHeartbeatRequest) Reset() {
 	*x = SharedVolumeHeartbeatRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[545]
+	mi := &file_modal_proto_api_proto_msgTypes[550]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64621,7 +65141,7 @@ func (x *SharedVolumeHeartbeatRequest) String() string {
 func (*SharedVolumeHeartbeatRequest) ProtoMessage() {}
 
 func (x *SharedVolumeHeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[545]
+	mi := &file_modal_proto_api_proto_msgTypes[550]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64667,7 +65187,7 @@ type SharedVolumeListFilesRequest struct {
 
 func (x *SharedVolumeListFilesRequest) Reset() {
 	*x = SharedVolumeListFilesRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[546]
+	mi := &file_modal_proto_api_proto_msgTypes[551]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64679,7 +65199,7 @@ func (x *SharedVolumeListFilesRequest) String() string {
 func (*SharedVolumeListFilesRequest) ProtoMessage() {}
 
 func (x *SharedVolumeListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[546]
+	mi := &file_modal_proto_api_proto_msgTypes[551]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64737,7 +65257,7 @@ type SharedVolumeListFilesResponse struct {
 
 func (x *SharedVolumeListFilesResponse) Reset() {
 	*x = SharedVolumeListFilesResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[547]
+	mi := &file_modal_proto_api_proto_msgTypes[552]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64749,7 +65269,7 @@ func (x *SharedVolumeListFilesResponse) String() string {
 func (*SharedVolumeListFilesResponse) ProtoMessage() {}
 
 func (x *SharedVolumeListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[547]
+	mi := &file_modal_proto_api_proto_msgTypes[552]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64799,7 +65319,7 @@ type SharedVolumeListItem struct {
 
 func (x *SharedVolumeListItem) Reset() {
 	*x = SharedVolumeListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[548]
+	mi := &file_modal_proto_api_proto_msgTypes[553]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64811,7 +65331,7 @@ func (x *SharedVolumeListItem) String() string {
 func (*SharedVolumeListItem) ProtoMessage() {}
 
 func (x *SharedVolumeListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[548]
+	mi := &file_modal_proto_api_proto_msgTypes[553]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64895,7 +65415,7 @@ type SharedVolumeListRequest struct {
 
 func (x *SharedVolumeListRequest) Reset() {
 	*x = SharedVolumeListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[549]
+	mi := &file_modal_proto_api_proto_msgTypes[554]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64907,7 +65427,7 @@ func (x *SharedVolumeListRequest) String() string {
 func (*SharedVolumeListRequest) ProtoMessage() {}
 
 func (x *SharedVolumeListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[549]
+	mi := &file_modal_proto_api_proto_msgTypes[554]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -64953,7 +65473,7 @@ type SharedVolumeListResponse struct {
 
 func (x *SharedVolumeListResponse) Reset() {
 	*x = SharedVolumeListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[550]
+	mi := &file_modal_proto_api_proto_msgTypes[555]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -64965,7 +65485,7 @@ func (x *SharedVolumeListResponse) String() string {
 func (*SharedVolumeListResponse) ProtoMessage() {}
 
 func (x *SharedVolumeListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[550]
+	mi := &file_modal_proto_api_proto_msgTypes[555]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65027,7 +65547,7 @@ type SharedVolumeMount struct {
 
 func (x *SharedVolumeMount) Reset() {
 	*x = SharedVolumeMount{}
-	mi := &file_modal_proto_api_proto_msgTypes[551]
+	mi := &file_modal_proto_api_proto_msgTypes[556]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65039,7 +65559,7 @@ func (x *SharedVolumeMount) String() string {
 func (*SharedVolumeMount) ProtoMessage() {}
 
 func (x *SharedVolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[551]
+	mi := &file_modal_proto_api_proto_msgTypes[556]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65114,7 +65634,7 @@ type SharedVolumePutFileRequest struct {
 
 func (x *SharedVolumePutFileRequest) Reset() {
 	*x = SharedVolumePutFileRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[552]
+	mi := &file_modal_proto_api_proto_msgTypes[557]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65126,7 +65646,7 @@ func (x *SharedVolumePutFileRequest) String() string {
 func (*SharedVolumePutFileRequest) ProtoMessage() {}
 
 func (x *SharedVolumePutFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[552]
+	mi := &file_modal_proto_api_proto_msgTypes[557]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65300,7 +65820,7 @@ func (b0 SharedVolumePutFileRequest_builder) Build() *SharedVolumePutFileRequest
 type case_SharedVolumePutFileRequest_DataOneof protoreflect.FieldNumber
 
 func (x case_SharedVolumePutFileRequest_DataOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[552].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[557].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -65332,7 +65852,7 @@ type SharedVolumePutFileResponse struct {
 
 func (x *SharedVolumePutFileResponse) Reset() {
 	*x = SharedVolumePutFileResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[553]
+	mi := &file_modal_proto_api_proto_msgTypes[558]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65344,7 +65864,7 @@ func (x *SharedVolumePutFileResponse) String() string {
 func (*SharedVolumePutFileResponse) ProtoMessage() {}
 
 func (x *SharedVolumePutFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[553]
+	mi := &file_modal_proto_api_proto_msgTypes[558]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65391,7 +65911,7 @@ type SharedVolumeRemoveFileRequest struct {
 
 func (x *SharedVolumeRemoveFileRequest) Reset() {
 	*x = SharedVolumeRemoveFileRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[554]
+	mi := &file_modal_proto_api_proto_msgTypes[559]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65403,7 +65923,7 @@ func (x *SharedVolumeRemoveFileRequest) String() string {
 func (*SharedVolumeRemoveFileRequest) ProtoMessage() {}
 
 func (x *SharedVolumeRemoveFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[554]
+	mi := &file_modal_proto_api_proto_msgTypes[559]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65474,7 +65994,7 @@ type SnapshotDeleteRequest struct {
 
 func (x *SnapshotDeleteRequest) Reset() {
 	*x = SnapshotDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[555]
+	mi := &file_modal_proto_api_proto_msgTypes[560]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65486,7 +66006,7 @@ func (x *SnapshotDeleteRequest) String() string {
 func (*SnapshotDeleteRequest) ProtoMessage() {}
 
 func (x *SnapshotDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[555]
+	mi := &file_modal_proto_api_proto_msgTypes[560]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65530,7 +66050,7 @@ type SnapshotDeleteResponse struct {
 
 func (x *SnapshotDeleteResponse) Reset() {
 	*x = SnapshotDeleteResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[556]
+	mi := &file_modal_proto_api_proto_msgTypes[561]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65542,7 +66062,7 @@ func (x *SnapshotDeleteResponse) String() string {
 func (*SnapshotDeleteResponse) ProtoMessage() {}
 
 func (x *SnapshotDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[556]
+	mi := &file_modal_proto_api_proto_msgTypes[561]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65574,7 +66094,7 @@ type SnapshotGetRequest struct {
 
 func (x *SnapshotGetRequest) Reset() {
 	*x = SnapshotGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[557]
+	mi := &file_modal_proto_api_proto_msgTypes[562]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65586,7 +66106,7 @@ func (x *SnapshotGetRequest) String() string {
 func (*SnapshotGetRequest) ProtoMessage() {}
 
 func (x *SnapshotGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[557]
+	mi := &file_modal_proto_api_proto_msgTypes[562]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65631,7 +66151,7 @@ type SnapshotGetResponse struct {
 
 func (x *SnapshotGetResponse) Reset() {
 	*x = SnapshotGetResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[558]
+	mi := &file_modal_proto_api_proto_msgTypes[563]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65643,7 +66163,7 @@ func (x *SnapshotGetResponse) String() string {
 func (*SnapshotGetResponse) ProtoMessage() {}
 
 func (x *SnapshotGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[558]
+	mi := &file_modal_proto_api_proto_msgTypes[563]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65708,7 +66228,7 @@ type SnapshotMetadata struct {
 
 func (x *SnapshotMetadata) Reset() {
 	*x = SnapshotMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[559]
+	mi := &file_modal_proto_api_proto_msgTypes[564]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65720,7 +66240,7 @@ func (x *SnapshotMetadata) String() string {
 func (*SnapshotMetadata) ProtoMessage() {}
 
 func (x *SnapshotMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[559]
+	mi := &file_modal_proto_api_proto_msgTypes[564]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -65937,7 +66457,7 @@ type SnapshotSpec struct {
 
 func (x *SnapshotSpec) Reset() {
 	*x = SnapshotSpec{}
-	mi := &file_modal_proto_api_proto_msgTypes[560]
+	mi := &file_modal_proto_api_proto_msgTypes[565]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -65949,7 +66469,7 @@ func (x *SnapshotSpec) String() string {
 func (*SnapshotSpec) ProtoMessage() {}
 
 func (x *SnapshotSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[560]
+	mi := &file_modal_proto_api_proto_msgTypes[565]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66022,7 +66542,7 @@ type SnapshotWaitRequest struct {
 
 func (x *SnapshotWaitRequest) Reset() {
 	*x = SnapshotWaitRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[561]
+	mi := &file_modal_proto_api_proto_msgTypes[566]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66034,7 +66554,7 @@ func (x *SnapshotWaitRequest) String() string {
 func (*SnapshotWaitRequest) ProtoMessage() {}
 
 func (x *SnapshotWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[561]
+	mi := &file_modal_proto_api_proto_msgTypes[566]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66094,7 +66614,7 @@ type SnapshotWaitResponse struct {
 
 func (x *SnapshotWaitResponse) Reset() {
 	*x = SnapshotWaitResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[562]
+	mi := &file_modal_proto_api_proto_msgTypes[567]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66106,7 +66626,7 @@ func (x *SnapshotWaitResponse) String() string {
 func (*SnapshotWaitResponse) ProtoMessage() {}
 
 func (x *SnapshotWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[562]
+	mi := &file_modal_proto_api_proto_msgTypes[567]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66171,7 +66691,7 @@ type SpindleTokenMetricsLogRequest struct {
 
 func (x *SpindleTokenMetricsLogRequest) Reset() {
 	*x = SpindleTokenMetricsLogRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[563]
+	mi := &file_modal_proto_api_proto_msgTypes[568]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66183,7 +66703,7 @@ func (x *SpindleTokenMetricsLogRequest) String() string {
 func (*SpindleTokenMetricsLogRequest) ProtoMessage() {}
 
 func (x *SpindleTokenMetricsLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[563]
+	mi := &file_modal_proto_api_proto_msgTypes[568]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66346,7 +66866,7 @@ type StatsPercentile struct {
 
 func (x *StatsPercentile) Reset() {
 	*x = StatsPercentile{}
-	mi := &file_modal_proto_api_proto_msgTypes[564]
+	mi := &file_modal_proto_api_proto_msgTypes[569]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66358,7 +66878,7 @@ func (x *StatsPercentile) String() string {
 func (*StatsPercentile) ProtoMessage() {}
 
 func (x *StatsPercentile) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[564]
+	mi := &file_modal_proto_api_proto_msgTypes[569]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66418,7 +66938,7 @@ type StatsPercentileDistribution struct {
 
 func (x *StatsPercentileDistribution) Reset() {
 	*x = StatsPercentileDistribution{}
-	mi := &file_modal_proto_api_proto_msgTypes[565]
+	mi := &file_modal_proto_api_proto_msgTypes[570]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66430,7 +66950,7 @@ func (x *StatsPercentileDistribution) String() string {
 func (*StatsPercentileDistribution) ProtoMessage() {}
 
 func (x *StatsPercentileDistribution) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[565]
+	mi := &file_modal_proto_api_proto_msgTypes[570]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66491,7 +67011,7 @@ type StringMap struct {
 
 func (x *StringMap) Reset() {
 	*x = StringMap{}
-	mi := &file_modal_proto_api_proto_msgTypes[566]
+	mi := &file_modal_proto_api_proto_msgTypes[571]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66503,7 +67023,7 @@ func (x *StringMap) String() string {
 func (*StringMap) ProtoMessage() {}
 
 func (x *StringMap) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[566]
+	mi := &file_modal_proto_api_proto_msgTypes[571]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66552,7 +67072,7 @@ type SxSandboxCreateConnectTokenRequest struct {
 
 func (x *SxSandboxCreateConnectTokenRequest) Reset() {
 	*x = SxSandboxCreateConnectTokenRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[567]
+	mi := &file_modal_proto_api_proto_msgTypes[572]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66564,7 +67084,7 @@ func (x *SxSandboxCreateConnectTokenRequest) String() string {
 func (*SxSandboxCreateConnectTokenRequest) ProtoMessage() {}
 
 func (x *SxSandboxCreateConnectTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[567]
+	mi := &file_modal_proto_api_proto_msgTypes[572]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66653,7 +67173,7 @@ type SxSandboxCreateConnectTokenResponse struct {
 
 func (x *SxSandboxCreateConnectTokenResponse) Reset() {
 	*x = SxSandboxCreateConnectTokenResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[568]
+	mi := &file_modal_proto_api_proto_msgTypes[573]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66665,7 +67185,7 @@ func (x *SxSandboxCreateConnectTokenResponse) String() string {
 func (*SxSandboxCreateConnectTokenResponse) ProtoMessage() {}
 
 func (x *SxSandboxCreateConnectTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[568]
+	mi := &file_modal_proto_api_proto_msgTypes[573]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66726,7 +67246,7 @@ type SxSandboxCreateRequest struct {
 
 func (x *SxSandboxCreateRequest) Reset() {
 	*x = SxSandboxCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[569]
+	mi := &file_modal_proto_api_proto_msgTypes[574]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66738,7 +67258,7 @@ func (x *SxSandboxCreateRequest) String() string {
 func (*SxSandboxCreateRequest) ProtoMessage() {}
 
 func (x *SxSandboxCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[569]
+	mi := &file_modal_proto_api_proto_msgTypes[574]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66827,7 +67347,7 @@ type SxSandboxCreateResponse struct {
 
 func (x *SxSandboxCreateResponse) Reset() {
 	*x = SxSandboxCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[570]
+	mi := &file_modal_proto_api_proto_msgTypes[575]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66839,7 +67359,7 @@ func (x *SxSandboxCreateResponse) String() string {
 func (*SxSandboxCreateResponse) ProtoMessage() {}
 
 func (x *SxSandboxCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[570]
+	mi := &file_modal_proto_api_proto_msgTypes[575]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -66923,7 +67443,7 @@ type SxSandboxGetRequest struct {
 
 func (x *SxSandboxGetRequest) Reset() {
 	*x = SxSandboxGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[571]
+	mi := &file_modal_proto_api_proto_msgTypes[576]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -66935,7 +67455,7 @@ func (x *SxSandboxGetRequest) String() string {
 func (*SxSandboxGetRequest) ProtoMessage() {}
 
 func (x *SxSandboxGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[571]
+	mi := &file_modal_proto_api_proto_msgTypes[576]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67058,7 +67578,7 @@ func (b0 SxSandboxGetRequest_builder) Build() *SxSandboxGetRequest {
 type case_SxSandboxGetRequest_Lookup protoreflect.FieldNumber
 
 func (x case_SxSandboxGetRequest_Lookup) String() string {
-	md := file_modal_proto_api_proto_msgTypes[571].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[576].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -67095,7 +67615,7 @@ type SxSandboxGetResponse struct {
 
 func (x *SxSandboxGetResponse) Reset() {
 	*x = SxSandboxGetResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[572]
+	mi := &file_modal_proto_api_proto_msgTypes[577]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67107,7 +67627,7 @@ func (x *SxSandboxGetResponse) String() string {
 func (*SxSandboxGetResponse) ProtoMessage() {}
 
 func (x *SxSandboxGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[572]
+	mi := &file_modal_proto_api_proto_msgTypes[577]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67237,6 +67757,8 @@ type SxSandboxInfo struct {
 	xxx_hidden_TimeoutSecs           uint32                 `protobuf:"varint,8,opt,name=timeout_secs,json=timeoutSecs,proto3"`
 	xxx_hidden_CurrentSessionExpired bool                   `protobuf:"varint,9,opt,name=current_session_expired,json=currentSessionExpired,proto3"`
 	xxx_hidden_Tags                  *[]*SandboxTag         `protobuf:"bytes,10,rep,name=tags,proto3"`
+	xxx_hidden_CreatedAt             *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3"`
+	xxx_hidden_Name                  string                 `protobuf:"bytes,12,opt,name=name,proto3"`
 	XXX_raceDetectHookData           protoimpl.RaceDetectHookData
 	XXX_presence                     [1]uint32
 	unknownFields                    protoimpl.UnknownFields
@@ -67245,7 +67767,7 @@ type SxSandboxInfo struct {
 
 func (x *SxSandboxInfo) Reset() {
 	*x = SxSandboxInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[573]
+	mi := &file_modal_proto_api_proto_msgTypes[578]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67257,7 +67779,7 @@ func (x *SxSandboxInfo) String() string {
 func (*SxSandboxInfo) ProtoMessage() {}
 
 func (x *SxSandboxInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[573]
+	mi := &file_modal_proto_api_proto_msgTypes[578]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67343,13 +67865,27 @@ func (x *SxSandboxInfo) GetTags() []*SandboxTag {
 	return nil
 }
 
+func (x *SxSandboxInfo) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.xxx_hidden_CreatedAt
+	}
+	return nil
+}
+
+func (x *SxSandboxInfo) GetName() string {
+	if x != nil {
+		return x.xxx_hidden_Name
+	}
+	return ""
+}
+
 func (x *SxSandboxInfo) SetSxId(v string) {
 	x.xxx_hidden_SxId = v
 }
 
 func (x *SxSandboxInfo) SetCurrentSandboxId(v string) {
 	x.xxx_hidden_CurrentSandboxId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 10)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 12)
 }
 
 func (x *SxSandboxInfo) SetTerminatedAt(v *timestamppb.Timestamp) {
@@ -67384,6 +67920,14 @@ func (x *SxSandboxInfo) SetTags(v []*SandboxTag) {
 	x.xxx_hidden_Tags = &v
 }
 
+func (x *SxSandboxInfo) SetCreatedAt(v *timestamppb.Timestamp) {
+	x.xxx_hidden_CreatedAt = v
+}
+
+func (x *SxSandboxInfo) SetName(v string) {
+	x.xxx_hidden_Name = v
+}
+
 func (x *SxSandboxInfo) HasCurrentSandboxId() bool {
 	if x == nil {
 		return false
@@ -67405,6 +67949,13 @@ func (x *SxSandboxInfo) HasResourceInfo() bool {
 	return x.xxx_hidden_ResourceInfo != nil
 }
 
+func (x *SxSandboxInfo) HasCreatedAt() bool {
+	if x == nil {
+		return false
+	}
+	return x.xxx_hidden_CreatedAt != nil
+}
+
 func (x *SxSandboxInfo) ClearCurrentSandboxId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
 	x.xxx_hidden_CurrentSandboxId = nil
@@ -67416,6 +67967,10 @@ func (x *SxSandboxInfo) ClearTerminatedAt() {
 
 func (x *SxSandboxInfo) ClearResourceInfo() {
 	x.xxx_hidden_ResourceInfo = nil
+}
+
+func (x *SxSandboxInfo) ClearCreatedAt() {
+	x.xxx_hidden_CreatedAt = nil
 }
 
 type SxSandboxInfo_builder struct {
@@ -67440,7 +67995,10 @@ type SxSandboxInfo_builder struct {
 	// terminated. False doesn't mean that it accepts work: the session itself rejects work it can't take.
 	CurrentSessionExpired bool
 	// The tags the SX Sandbox was created with.
-	Tags []*SandboxTag
+	Tags      []*SandboxTag
+	CreatedAt *timestamppb.Timestamp
+	// Empty if the SX Sandbox has no name.
+	Name string
 }
 
 func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
@@ -67449,7 +68007,7 @@ func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
 	_, _ = b, x
 	x.xxx_hidden_SxId = b.SxId
 	if b.CurrentSandboxId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 10)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 12)
 		x.xxx_hidden_CurrentSandboxId = b.CurrentSandboxId
 	}
 	x.xxx_hidden_TerminatedAt = b.TerminatedAt
@@ -67460,6 +68018,8 @@ func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
 	x.xxx_hidden_TimeoutSecs = b.TimeoutSecs
 	x.xxx_hidden_CurrentSessionExpired = b.CurrentSessionExpired
 	x.xxx_hidden_Tags = &b.Tags
+	x.xxx_hidden_CreatedAt = b.CreatedAt
+	x.xxx_hidden_Name = b.Name
 	return m0
 }
 
@@ -67474,7 +68034,7 @@ type SxSandboxNameLookup struct {
 
 func (x *SxSandboxNameLookup) Reset() {
 	*x = SxSandboxNameLookup{}
-	mi := &file_modal_proto_api_proto_msgTypes[574]
+	mi := &file_modal_proto_api_proto_msgTypes[579]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67486,7 +68046,7 @@ func (x *SxSandboxNameLookup) String() string {
 func (*SxSandboxNameLookup) ProtoMessage() {}
 
 func (x *SxSandboxNameLookup) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[574]
+	mi := &file_modal_proto_api_proto_msgTypes[579]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67560,7 +68120,7 @@ type SxSandboxPauseRequest struct {
 
 func (x *SxSandboxPauseRequest) Reset() {
 	*x = SxSandboxPauseRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[575]
+	mi := &file_modal_proto_api_proto_msgTypes[580]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67572,7 +68132,7 @@ func (x *SxSandboxPauseRequest) String() string {
 func (*SxSandboxPauseRequest) ProtoMessage() {}
 
 func (x *SxSandboxPauseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[575]
+	mi := &file_modal_proto_api_proto_msgTypes[580]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67651,7 +68211,7 @@ type SxSandboxPauseResponse struct {
 
 func (x *SxSandboxPauseResponse) Reset() {
 	*x = SxSandboxPauseResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[576]
+	mi := &file_modal_proto_api_proto_msgTypes[581]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67663,7 +68223,7 @@ func (x *SxSandboxPauseResponse) String() string {
 func (*SxSandboxPauseResponse) ProtoMessage() {}
 
 func (x *SxSandboxPauseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[576]
+	mi := &file_modal_proto_api_proto_msgTypes[581]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67754,7 +68314,7 @@ type SxSandboxResumeRequest struct {
 
 func (x *SxSandboxResumeRequest) Reset() {
 	*x = SxSandboxResumeRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[577]
+	mi := &file_modal_proto_api_proto_msgTypes[582]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67766,7 +68326,7 @@ func (x *SxSandboxResumeRequest) String() string {
 func (*SxSandboxResumeRequest) ProtoMessage() {}
 
 func (x *SxSandboxResumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[577]
+	mi := &file_modal_proto_api_proto_msgTypes[582]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67812,7 +68372,7 @@ type SxSandboxResumeResponse struct {
 
 func (x *SxSandboxResumeResponse) Reset() {
 	*x = SxSandboxResumeResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[578]
+	mi := &file_modal_proto_api_proto_msgTypes[583]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67824,7 +68384,7 @@ func (x *SxSandboxResumeResponse) String() string {
 func (*SxSandboxResumeResponse) ProtoMessage() {}
 
 func (x *SxSandboxResumeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[578]
+	mi := &file_modal_proto_api_proto_msgTypes[583]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67895,7 +68455,7 @@ type SxSandboxTerminateRequest struct {
 
 func (x *SxSandboxTerminateRequest) Reset() {
 	*x = SxSandboxTerminateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[579]
+	mi := &file_modal_proto_api_proto_msgTypes[584]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67907,7 +68467,7 @@ func (x *SxSandboxTerminateRequest) String() string {
 func (*SxSandboxTerminateRequest) ProtoMessage() {}
 
 func (x *SxSandboxTerminateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[579]
+	mi := &file_modal_proto_api_proto_msgTypes[584]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -67955,7 +68515,7 @@ type SxSandboxTerminateResponse struct {
 
 func (x *SxSandboxTerminateResponse) Reset() {
 	*x = SxSandboxTerminateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[580]
+	mi := &file_modal_proto_api_proto_msgTypes[585]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -67967,7 +68527,7 @@ func (x *SxSandboxTerminateResponse) String() string {
 func (*SxSandboxTerminateResponse) ProtoMessage() {}
 
 func (x *SxSandboxTerminateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[580]
+	mi := &file_modal_proto_api_proto_msgTypes[585]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68057,7 +68617,7 @@ type SxSandboxTunnelsListRequest struct {
 
 func (x *SxSandboxTunnelsListRequest) Reset() {
 	*x = SxSandboxTunnelsListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[581]
+	mi := &file_modal_proto_api_proto_msgTypes[586]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68069,7 +68629,7 @@ func (x *SxSandboxTunnelsListRequest) String() string {
 func (*SxSandboxTunnelsListRequest) ProtoMessage() {}
 
 func (x *SxSandboxTunnelsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[581]
+	mi := &file_modal_proto_api_proto_msgTypes[586]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68114,7 +68674,7 @@ type SxSandboxTunnelsListResponse struct {
 
 func (x *SxSandboxTunnelsListResponse) Reset() {
 	*x = SxSandboxTunnelsListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[582]
+	mi := &file_modal_proto_api_proto_msgTypes[587]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68126,7 +68686,7 @@ func (x *SxSandboxTunnelsListResponse) String() string {
 func (*SxSandboxTunnelsListResponse) ProtoMessage() {}
 
 func (x *SxSandboxTunnelsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[582]
+	mi := &file_modal_proto_api_proto_msgTypes[587]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68175,7 +68735,7 @@ type TaskClusterHelloRequest struct {
 
 func (x *TaskClusterHelloRequest) Reset() {
 	*x = TaskClusterHelloRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[583]
+	mi := &file_modal_proto_api_proto_msgTypes[588]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68187,7 +68747,7 @@ func (x *TaskClusterHelloRequest) String() string {
 func (*TaskClusterHelloRequest) ProtoMessage() {}
 
 func (x *TaskClusterHelloRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[583]
+	mi := &file_modal_proto_api_proto_msgTypes[588]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68263,7 +68823,7 @@ type TaskClusterHelloResponse struct {
 
 func (x *TaskClusterHelloResponse) Reset() {
 	*x = TaskClusterHelloResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[584]
+	mi := &file_modal_proto_api_proto_msgTypes[589]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68275,7 +68835,7 @@ func (x *TaskClusterHelloResponse) String() string {
 func (*TaskClusterHelloResponse) ProtoMessage() {}
 
 func (x *TaskClusterHelloResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[584]
+	mi := &file_modal_proto_api_proto_msgTypes[589]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68389,7 +68949,7 @@ type TaskCurrentInputsResponse struct {
 
 func (x *TaskCurrentInputsResponse) Reset() {
 	*x = TaskCurrentInputsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[585]
+	mi := &file_modal_proto_api_proto_msgTypes[590]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68401,7 +68961,7 @@ func (x *TaskCurrentInputsResponse) String() string {
 func (*TaskCurrentInputsResponse) ProtoMessage() {}
 
 func (x *TaskCurrentInputsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[585]
+	mi := &file_modal_proto_api_proto_msgTypes[590]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68449,7 +69009,7 @@ type TaskGetCommandRouterAccessRequest struct {
 
 func (x *TaskGetCommandRouterAccessRequest) Reset() {
 	*x = TaskGetCommandRouterAccessRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[586]
+	mi := &file_modal_proto_api_proto_msgTypes[591]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68461,7 +69021,7 @@ func (x *TaskGetCommandRouterAccessRequest) String() string {
 func (*TaskGetCommandRouterAccessRequest) ProtoMessage() {}
 
 func (x *TaskGetCommandRouterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[586]
+	mi := &file_modal_proto_api_proto_msgTypes[591]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68507,7 +69067,7 @@ type TaskGetCommandRouterAccessResponse struct {
 
 func (x *TaskGetCommandRouterAccessResponse) Reset() {
 	*x = TaskGetCommandRouterAccessResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[587]
+	mi := &file_modal_proto_api_proto_msgTypes[592]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68519,7 +69079,7 @@ func (x *TaskGetCommandRouterAccessResponse) String() string {
 func (*TaskGetCommandRouterAccessResponse) ProtoMessage() {}
 
 func (x *TaskGetCommandRouterAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[587]
+	mi := &file_modal_proto_api_proto_msgTypes[592]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68577,7 +69137,7 @@ type TaskGetInfoRequest struct {
 
 func (x *TaskGetInfoRequest) Reset() {
 	*x = TaskGetInfoRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[588]
+	mi := &file_modal_proto_api_proto_msgTypes[593]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68589,7 +69149,7 @@ func (x *TaskGetInfoRequest) String() string {
 func (*TaskGetInfoRequest) ProtoMessage() {}
 
 func (x *TaskGetInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[588]
+	mi := &file_modal_proto_api_proto_msgTypes[593]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68635,7 +69195,7 @@ type TaskGetInfoResponse struct {
 
 func (x *TaskGetInfoResponse) Reset() {
 	*x = TaskGetInfoResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[589]
+	mi := &file_modal_proto_api_proto_msgTypes[594]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68647,7 +69207,7 @@ func (x *TaskGetInfoResponse) String() string {
 func (*TaskGetInfoResponse) ProtoMessage() {}
 
 func (x *TaskGetInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[589]
+	mi := &file_modal_proto_api_proto_msgTypes[594]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68724,7 +69284,7 @@ type TaskInfo struct {
 
 func (x *TaskInfo) Reset() {
 	*x = TaskInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[590]
+	mi := &file_modal_proto_api_proto_msgTypes[595]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68736,7 +69296,7 @@ func (x *TaskInfo) String() string {
 func (*TaskInfo) ProtoMessage() {}
 
 func (x *TaskInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[590]
+	mi := &file_modal_proto_api_proto_msgTypes[595]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68908,7 +69468,7 @@ type TaskListRequest struct {
 
 func (x *TaskListRequest) Reset() {
 	*x = TaskListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[591]
+	mi := &file_modal_proto_api_proto_msgTypes[596]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68920,7 +69480,7 @@ func (x *TaskListRequest) String() string {
 func (*TaskListRequest) ProtoMessage() {}
 
 func (x *TaskListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[591]
+	mi := &file_modal_proto_api_proto_msgTypes[596]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -68978,7 +69538,7 @@ type TaskListResponse struct {
 
 func (x *TaskListResponse) Reset() {
 	*x = TaskListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[592]
+	mi := &file_modal_proto_api_proto_msgTypes[597]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -68990,7 +69550,7 @@ func (x *TaskListResponse) String() string {
 func (*TaskListResponse) ProtoMessage() {}
 
 func (x *TaskListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[592]
+	mi := &file_modal_proto_api_proto_msgTypes[597]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69046,7 +69606,7 @@ type TaskLogs struct {
 
 func (x *TaskLogs) Reset() {
 	*x = TaskLogs{}
-	mi := &file_modal_proto_api_proto_msgTypes[593]
+	mi := &file_modal_proto_api_proto_msgTypes[598]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69058,7 +69618,7 @@ func (x *TaskLogs) String() string {
 func (*TaskLogs) ProtoMessage() {}
 
 func (x *TaskLogs) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[593]
+	mi := &file_modal_proto_api_proto_msgTypes[598]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69243,7 +69803,7 @@ type TaskLogsBatch struct {
 
 func (x *TaskLogsBatch) Reset() {
 	*x = TaskLogsBatch{}
-	mi := &file_modal_proto_api_proto_msgTypes[594]
+	mi := &file_modal_proto_api_proto_msgTypes[599]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69255,7 +69815,7 @@ func (x *TaskLogsBatch) String() string {
 func (*TaskLogsBatch) ProtoMessage() {}
 
 func (x *TaskLogsBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[594]
+	mi := &file_modal_proto_api_proto_msgTypes[599]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69461,7 +70021,7 @@ type TaskProgress struct {
 
 func (x *TaskProgress) Reset() {
 	*x = TaskProgress{}
-	mi := &file_modal_proto_api_proto_msgTypes[595]
+	mi := &file_modal_proto_api_proto_msgTypes[600]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69473,7 +70033,7 @@ func (x *TaskProgress) String() string {
 func (*TaskProgress) ProtoMessage() {}
 
 func (x *TaskProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[595]
+	mi := &file_modal_proto_api_proto_msgTypes[600]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69558,7 +70118,7 @@ type TaskResultRequest struct {
 
 func (x *TaskResultRequest) Reset() {
 	*x = TaskResultRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[596]
+	mi := &file_modal_proto_api_proto_msgTypes[601]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69570,7 +70130,7 @@ func (x *TaskResultRequest) String() string {
 func (*TaskResultRequest) ProtoMessage() {}
 
 func (x *TaskResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[596]
+	mi := &file_modal_proto_api_proto_msgTypes[601]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69643,7 +70203,7 @@ type TaskStats struct {
 
 func (x *TaskStats) Reset() {
 	*x = TaskStats{}
-	mi := &file_modal_proto_api_proto_msgTypes[597]
+	mi := &file_modal_proto_api_proto_msgTypes[602]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69655,7 +70215,7 @@ func (x *TaskStats) String() string {
 func (*TaskStats) ProtoMessage() {}
 
 func (x *TaskStats) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[597]
+	mi := &file_modal_proto_api_proto_msgTypes[602]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69756,7 +70316,7 @@ type TaskTemplate struct {
 
 func (x *TaskTemplate) Reset() {
 	*x = TaskTemplate{}
-	mi := &file_modal_proto_api_proto_msgTypes[598]
+	mi := &file_modal_proto_api_proto_msgTypes[603]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69768,7 +70328,7 @@ func (x *TaskTemplate) String() string {
 func (*TaskTemplate) ProtoMessage() {}
 
 func (x *TaskTemplate) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[598]
+	mi := &file_modal_proto_api_proto_msgTypes[603]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69877,7 +70437,7 @@ type TemplateListRequest struct {
 
 func (x *TemplateListRequest) Reset() {
 	*x = TemplateListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[599]
+	mi := &file_modal_proto_api_proto_msgTypes[604]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69889,7 +70449,7 @@ func (x *TemplateListRequest) String() string {
 func (*TemplateListRequest) ProtoMessage() {}
 
 func (x *TemplateListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[599]
+	mi := &file_modal_proto_api_proto_msgTypes[604]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69921,7 +70481,7 @@ type TemplateListResponse struct {
 
 func (x *TemplateListResponse) Reset() {
 	*x = TemplateListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[600]
+	mi := &file_modal_proto_api_proto_msgTypes[605]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69933,7 +70493,7 @@ func (x *TemplateListResponse) String() string {
 func (*TemplateListResponse) ProtoMessage() {}
 
 func (x *TemplateListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[600]
+	mi := &file_modal_proto_api_proto_msgTypes[605]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69981,7 +70541,7 @@ type TokenCreateResponse struct {
 
 func (x *TokenCreateResponse) Reset() {
 	*x = TokenCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[601]
+	mi := &file_modal_proto_api_proto_msgTypes[606]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -69993,7 +70553,7 @@ func (x *TokenCreateResponse) String() string {
 func (*TokenCreateResponse) ProtoMessage() {}
 
 func (x *TokenCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[601]
+	mi := &file_modal_proto_api_proto_msgTypes[606]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70053,7 +70613,7 @@ type TokenDeleteRequest struct {
 
 func (x *TokenDeleteRequest) Reset() {
 	*x = TokenDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[602]
+	mi := &file_modal_proto_api_proto_msgTypes[607]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70065,7 +70625,7 @@ func (x *TokenDeleteRequest) String() string {
 func (*TokenDeleteRequest) ProtoMessage() {}
 
 func (x *TokenDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[602]
+	mi := &file_modal_proto_api_proto_msgTypes[607]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70136,7 +70696,7 @@ type TokenDeleteResponse struct {
 
 func (x *TokenDeleteResponse) Reset() {
 	*x = TokenDeleteResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[603]
+	mi := &file_modal_proto_api_proto_msgTypes[608]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70148,7 +70708,7 @@ func (x *TokenDeleteResponse) String() string {
 func (*TokenDeleteResponse) ProtoMessage() {}
 
 func (x *TokenDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[603]
+	mi := &file_modal_proto_api_proto_msgTypes[608]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70193,7 +70753,7 @@ type TokenDisableRequest struct {
 
 func (x *TokenDisableRequest) Reset() {
 	*x = TokenDisableRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[604]
+	mi := &file_modal_proto_api_proto_msgTypes[609]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70205,7 +70765,7 @@ func (x *TokenDisableRequest) String() string {
 func (*TokenDisableRequest) ProtoMessage() {}
 
 func (x *TokenDisableRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[604]
+	mi := &file_modal_proto_api_proto_msgTypes[609]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70250,7 +70810,7 @@ type TokenEnableRequest struct {
 
 func (x *TokenEnableRequest) Reset() {
 	*x = TokenEnableRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[605]
+	mi := &file_modal_proto_api_proto_msgTypes[610]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70262,7 +70822,7 @@ func (x *TokenEnableRequest) String() string {
 func (*TokenEnableRequest) ProtoMessage() {}
 
 func (x *TokenEnableRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[605]
+	mi := &file_modal_proto_api_proto_msgTypes[610]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70310,7 +70870,7 @@ type TokenFlowCreateRequest struct {
 
 func (x *TokenFlowCreateRequest) Reset() {
 	*x = TokenFlowCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[606]
+	mi := &file_modal_proto_api_proto_msgTypes[611]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70322,7 +70882,7 @@ func (x *TokenFlowCreateRequest) String() string {
 func (*TokenFlowCreateRequest) ProtoMessage() {}
 
 func (x *TokenFlowCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[606]
+	mi := &file_modal_proto_api_proto_msgTypes[611]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70409,7 +70969,7 @@ type TokenFlowCreateResponse struct {
 
 func (x *TokenFlowCreateResponse) Reset() {
 	*x = TokenFlowCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[607]
+	mi := &file_modal_proto_api_proto_msgTypes[612]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70421,7 +70981,7 @@ func (x *TokenFlowCreateResponse) String() string {
 func (*TokenFlowCreateResponse) ProtoMessage() {}
 
 func (x *TokenFlowCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[607]
+	mi := &file_modal_proto_api_proto_msgTypes[612]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70507,7 +71067,7 @@ type TokenFlowWaitRequest struct {
 
 func (x *TokenFlowWaitRequest) Reset() {
 	*x = TokenFlowWaitRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[608]
+	mi := &file_modal_proto_api_proto_msgTypes[613]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70519,7 +71079,7 @@ func (x *TokenFlowWaitRequest) String() string {
 func (*TokenFlowWaitRequest) ProtoMessage() {}
 
 func (x *TokenFlowWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[608]
+	mi := &file_modal_proto_api_proto_msgTypes[613]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70593,7 +71153,7 @@ type TokenFlowWaitResponse struct {
 
 func (x *TokenFlowWaitResponse) Reset() {
 	*x = TokenFlowWaitResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[609]
+	mi := &file_modal_proto_api_proto_msgTypes[614]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70605,7 +71165,7 @@ func (x *TokenFlowWaitResponse) String() string {
 func (*TokenFlowWaitResponse) ProtoMessage() {}
 
 func (x *TokenFlowWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[609]
+	mi := &file_modal_proto_api_proto_msgTypes[614]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70688,7 +71248,7 @@ type TokenInfoGetRequest struct {
 
 func (x *TokenInfoGetRequest) Reset() {
 	*x = TokenInfoGetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[610]
+	mi := &file_modal_proto_api_proto_msgTypes[615]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70700,7 +71260,7 @@ func (x *TokenInfoGetRequest) String() string {
 func (*TokenInfoGetRequest) ProtoMessage() {}
 
 func (x *TokenInfoGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[610]
+	mi := &file_modal_proto_api_proto_msgTypes[615]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70738,7 +71298,7 @@ type TokenInfoGetResponse struct {
 
 func (x *TokenInfoGetResponse) Reset() {
 	*x = TokenInfoGetResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[611]
+	mi := &file_modal_proto_api_proto_msgTypes[616]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -70750,7 +71310,7 @@ func (x *TokenInfoGetResponse) String() string {
 func (*TokenInfoGetResponse) ProtoMessage() {}
 
 func (x *TokenInfoGetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[611]
+	mi := &file_modal_proto_api_proto_msgTypes[616]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -70978,7 +71538,7 @@ func (b0 TokenInfoGetResponse_builder) Build() *TokenInfoGetResponse {
 type case_TokenInfoGetResponse_Identity protoreflect.FieldNumber
 
 func (x case_TokenInfoGetResponse_Identity) String() string {
-	md := file_modal_proto_api_proto_msgTypes[611].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[616].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -71010,7 +71570,7 @@ type TokensListResponse struct {
 
 func (x *TokensListResponse) Reset() {
 	*x = TokensListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[612]
+	mi := &file_modal_proto_api_proto_msgTypes[617]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71022,7 +71582,7 @@ func (x *TokensListResponse) String() string {
 func (*TokensListResponse) ProtoMessage() {}
 
 func (x *TokensListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[612]
+	mi := &file_modal_proto_api_proto_msgTypes[617]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71075,7 +71635,7 @@ type TunnelData struct {
 
 func (x *TunnelData) Reset() {
 	*x = TunnelData{}
-	mi := &file_modal_proto_api_proto_msgTypes[613]
+	mi := &file_modal_proto_api_proto_msgTypes[618]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71087,7 +71647,7 @@ func (x *TunnelData) String() string {
 func (*TunnelData) ProtoMessage() {}
 
 func (x *TunnelData) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[613]
+	mi := &file_modal_proto_api_proto_msgTypes[618]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71223,7 +71783,7 @@ type TunnelStartRequest struct {
 
 func (x *TunnelStartRequest) Reset() {
 	*x = TunnelStartRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[614]
+	mi := &file_modal_proto_api_proto_msgTypes[619]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71235,7 +71795,7 @@ func (x *TunnelStartRequest) String() string {
 func (*TunnelStartRequest) ProtoMessage() {}
 
 func (x *TunnelStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[614]
+	mi := &file_modal_proto_api_proto_msgTypes[619]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71329,7 +71889,7 @@ type TunnelStartResponse struct {
 
 func (x *TunnelStartResponse) Reset() {
 	*x = TunnelStartResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[615]
+	mi := &file_modal_proto_api_proto_msgTypes[620]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71341,7 +71901,7 @@ func (x *TunnelStartResponse) String() string {
 func (*TunnelStartResponse) ProtoMessage() {}
 
 func (x *TunnelStartResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[615]
+	mi := &file_modal_proto_api_proto_msgTypes[620]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71460,7 +72020,7 @@ type TunnelStopRequest struct {
 
 func (x *TunnelStopRequest) Reset() {
 	*x = TunnelStopRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[616]
+	mi := &file_modal_proto_api_proto_msgTypes[621]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71472,7 +72032,7 @@ func (x *TunnelStopRequest) String() string {
 func (*TunnelStopRequest) ProtoMessage() {}
 
 func (x *TunnelStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[616]
+	mi := &file_modal_proto_api_proto_msgTypes[621]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71517,7 +72077,7 @@ type TunnelStopResponse struct {
 
 func (x *TunnelStopResponse) Reset() {
 	*x = TunnelStopResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[617]
+	mi := &file_modal_proto_api_proto_msgTypes[622]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71529,7 +72089,7 @@ func (x *TunnelStopResponse) String() string {
 func (*TunnelStopResponse) ProtoMessage() {}
 
 func (x *TunnelStopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[617]
+	mi := &file_modal_proto_api_proto_msgTypes[622]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71574,7 +72134,7 @@ type UploadUrlList struct {
 
 func (x *UploadUrlList) Reset() {
 	*x = UploadUrlList{}
-	mi := &file_modal_proto_api_proto_msgTypes[618]
+	mi := &file_modal_proto_api_proto_msgTypes[623]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71586,7 +72146,7 @@ func (x *UploadUrlList) String() string {
 func (*UploadUrlList) ProtoMessage() {}
 
 func (x *UploadUrlList) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[618]
+	mi := &file_modal_proto_api_proto_msgTypes[623]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71635,7 +72195,7 @@ type UserActionInfo struct {
 
 func (x *UserActionInfo) Reset() {
 	*x = UserActionInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[619]
+	mi := &file_modal_proto_api_proto_msgTypes[624]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71647,7 +72207,7 @@ func (x *UserActionInfo) String() string {
 func (*UserActionInfo) ProtoMessage() {}
 
 func (x *UserActionInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[619]
+	mi := &file_modal_proto_api_proto_msgTypes[624]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71735,7 +72295,7 @@ type UserGroupEnvironmentSetRequest struct {
 
 func (x *UserGroupEnvironmentSetRequest) Reset() {
 	*x = UserGroupEnvironmentSetRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[620]
+	mi := &file_modal_proto_api_proto_msgTypes[625]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71747,7 +72307,7 @@ func (x *UserGroupEnvironmentSetRequest) String() string {
 func (*UserGroupEnvironmentSetRequest) ProtoMessage() {}
 
 func (x *UserGroupEnvironmentSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[620]
+	mi := &file_modal_proto_api_proto_msgTypes[625]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71833,7 +72393,7 @@ type UserIdentity struct {
 
 func (x *UserIdentity) Reset() {
 	*x = UserIdentity{}
-	mi := &file_modal_proto_api_proto_msgTypes[621]
+	mi := &file_modal_proto_api_proto_msgTypes[626]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71845,7 +72405,7 @@ func (x *UserIdentity) String() string {
 func (*UserIdentity) ProtoMessage() {}
 
 func (x *UserIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[621]
+	mi := &file_modal_proto_api_proto_msgTypes[626]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -71906,7 +72466,7 @@ type VolumeCommitRequest struct {
 
 func (x *VolumeCommitRequest) Reset() {
 	*x = VolumeCommitRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[622]
+	mi := &file_modal_proto_api_proto_msgTypes[627]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -71918,7 +72478,7 @@ func (x *VolumeCommitRequest) String() string {
 func (*VolumeCommitRequest) ProtoMessage() {}
 
 func (x *VolumeCommitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[622]
+	mi := &file_modal_proto_api_proto_msgTypes[627]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72000,7 +72560,7 @@ type VolumeCommitResponse struct {
 
 func (x *VolumeCommitResponse) Reset() {
 	*x = VolumeCommitResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[623]
+	mi := &file_modal_proto_api_proto_msgTypes[628]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72012,7 +72572,7 @@ func (x *VolumeCommitResponse) String() string {
 func (*VolumeCommitResponse) ProtoMessage() {}
 
 func (x *VolumeCommitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[623]
+	mi := &file_modal_proto_api_proto_msgTypes[628]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72060,7 +72620,7 @@ type VolumeCopyFiles2Request struct {
 
 func (x *VolumeCopyFiles2Request) Reset() {
 	*x = VolumeCopyFiles2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[624]
+	mi := &file_modal_proto_api_proto_msgTypes[629]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72072,7 +72632,7 @@ func (x *VolumeCopyFiles2Request) String() string {
 func (*VolumeCopyFiles2Request) ProtoMessage() {}
 
 func (x *VolumeCopyFiles2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[624]
+	mi := &file_modal_proto_api_proto_msgTypes[629]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72159,7 +72719,7 @@ type VolumeCopyFilesRequest struct {
 
 func (x *VolumeCopyFilesRequest) Reset() {
 	*x = VolumeCopyFilesRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[625]
+	mi := &file_modal_proto_api_proto_msgTypes[630]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72171,7 +72731,7 @@ func (x *VolumeCopyFilesRequest) String() string {
 func (*VolumeCopyFilesRequest) ProtoMessage() {}
 
 func (x *VolumeCopyFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[625]
+	mi := &file_modal_proto_api_proto_msgTypes[630]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72255,7 +72815,7 @@ type VolumeCreateOptions struct {
 
 func (x *VolumeCreateOptions) Reset() {
 	*x = VolumeCreateOptions{}
-	mi := &file_modal_proto_api_proto_msgTypes[626]
+	mi := &file_modal_proto_api_proto_msgTypes[631]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72267,7 +72827,7 @@ func (x *VolumeCreateOptions) String() string {
 func (*VolumeCreateOptions) ProtoMessage() {}
 
 func (x *VolumeCreateOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[626]
+	mi := &file_modal_proto_api_proto_msgTypes[631]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72313,7 +72873,7 @@ type VolumeDeleteRequest struct {
 
 func (x *VolumeDeleteRequest) Reset() {
 	*x = VolumeDeleteRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[627]
+	mi := &file_modal_proto_api_proto_msgTypes[632]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72325,7 +72885,7 @@ func (x *VolumeDeleteRequest) String() string {
 func (*VolumeDeleteRequest) ProtoMessage() {}
 
 func (x *VolumeDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[627]
+	mi := &file_modal_proto_api_proto_msgTypes[632]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72386,7 +72946,7 @@ type VolumeGetByIdRequest struct {
 
 func (x *VolumeGetByIdRequest) Reset() {
 	*x = VolumeGetByIdRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[628]
+	mi := &file_modal_proto_api_proto_msgTypes[633]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72398,7 +72958,7 @@ func (x *VolumeGetByIdRequest) String() string {
 func (*VolumeGetByIdRequest) ProtoMessage() {}
 
 func (x *VolumeGetByIdRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[628]
+	mi := &file_modal_proto_api_proto_msgTypes[633]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72444,7 +73004,7 @@ type VolumeGetByIdResponse struct {
 
 func (x *VolumeGetByIdResponse) Reset() {
 	*x = VolumeGetByIdResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[629]
+	mi := &file_modal_proto_api_proto_msgTypes[634]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72456,7 +73016,7 @@ func (x *VolumeGetByIdResponse) String() string {
 func (*VolumeGetByIdResponse) ProtoMessage() {}
 
 func (x *VolumeGetByIdResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[629]
+	mi := &file_modal_proto_api_proto_msgTypes[634]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72529,7 +73089,7 @@ type VolumeGetFile2Request struct {
 
 func (x *VolumeGetFile2Request) Reset() {
 	*x = VolumeGetFile2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[630]
+	mi := &file_modal_proto_api_proto_msgTypes[635]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72541,7 +73101,7 @@ func (x *VolumeGetFile2Request) String() string {
 func (*VolumeGetFile2Request) ProtoMessage() {}
 
 func (x *VolumeGetFile2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[630]
+	mi := &file_modal_proto_api_proto_msgTypes[635]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72643,7 +73203,7 @@ type VolumeGetFile2Response struct {
 
 func (x *VolumeGetFile2Response) Reset() {
 	*x = VolumeGetFile2Response{}
-	mi := &file_modal_proto_api_proto_msgTypes[631]
+	mi := &file_modal_proto_api_proto_msgTypes[636]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72655,7 +73215,7 @@ func (x *VolumeGetFile2Response) String() string {
 func (*VolumeGetFile2Response) ProtoMessage() {}
 
 func (x *VolumeGetFile2Response) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[631]
+	mi := &file_modal_proto_api_proto_msgTypes[636]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72742,7 +73302,7 @@ type VolumeGetFileRequest struct {
 
 func (x *VolumeGetFileRequest) Reset() {
 	*x = VolumeGetFileRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[632]
+	mi := &file_modal_proto_api_proto_msgTypes[637]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72754,7 +73314,7 @@ func (x *VolumeGetFileRequest) String() string {
 func (*VolumeGetFileRequest) ProtoMessage() {}
 
 func (x *VolumeGetFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[632]
+	mi := &file_modal_proto_api_proto_msgTypes[637]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -72841,7 +73401,7 @@ type VolumeGetFileResponse struct {
 
 func (x *VolumeGetFileResponse) Reset() {
 	*x = VolumeGetFileResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[633]
+	mi := &file_modal_proto_api_proto_msgTypes[638]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -72853,7 +73413,7 @@ func (x *VolumeGetFileResponse) String() string {
 func (*VolumeGetFileResponse) ProtoMessage() {}
 
 func (x *VolumeGetFileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[633]
+	mi := &file_modal_proto_api_proto_msgTypes[638]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73014,7 +73574,7 @@ func (b0 VolumeGetFileResponse_builder) Build() *VolumeGetFileResponse {
 type case_VolumeGetFileResponse_DataOneof protoreflect.FieldNumber
 
 func (x case_VolumeGetFileResponse_DataOneof) String() string {
-	md := file_modal_proto_api_proto_msgTypes[633].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[638].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -73051,7 +73611,7 @@ type VolumeGetOrCreateRequest struct {
 
 func (x *VolumeGetOrCreateRequest) Reset() {
 	*x = VolumeGetOrCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[634]
+	mi := &file_modal_proto_api_proto_msgTypes[639]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73063,7 +73623,7 @@ func (x *VolumeGetOrCreateRequest) String() string {
 func (*VolumeGetOrCreateRequest) ProtoMessage() {}
 
 func (x *VolumeGetOrCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[634]
+	mi := &file_modal_proto_api_proto_msgTypes[639]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73186,7 +73746,7 @@ type VolumeGetOrCreateResponse struct {
 
 func (x *VolumeGetOrCreateResponse) Reset() {
 	*x = VolumeGetOrCreateResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[635]
+	mi := &file_modal_proto_api_proto_msgTypes[640]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73198,7 +73758,7 @@ func (x *VolumeGetOrCreateResponse) String() string {
 func (*VolumeGetOrCreateResponse) ProtoMessage() {}
 
 func (x *VolumeGetOrCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[635]
+	mi := &file_modal_proto_api_proto_msgTypes[640]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73280,7 +73840,7 @@ type VolumeHeartbeatRequest struct {
 
 func (x *VolumeHeartbeatRequest) Reset() {
 	*x = VolumeHeartbeatRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[636]
+	mi := &file_modal_proto_api_proto_msgTypes[641]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73292,7 +73852,7 @@ func (x *VolumeHeartbeatRequest) String() string {
 func (*VolumeHeartbeatRequest) ProtoMessage() {}
 
 func (x *VolumeHeartbeatRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[636]
+	mi := &file_modal_proto_api_proto_msgTypes[641]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73342,7 +73902,7 @@ type VolumeListFiles2Request struct {
 
 func (x *VolumeListFiles2Request) Reset() {
 	*x = VolumeListFiles2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[637]
+	mi := &file_modal_proto_api_proto_msgTypes[642]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73354,7 +73914,7 @@ func (x *VolumeListFiles2Request) String() string {
 func (*VolumeListFiles2Request) ProtoMessage() {}
 
 func (x *VolumeListFiles2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[637]
+	mi := &file_modal_proto_api_proto_msgTypes[642]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73454,7 +74014,7 @@ type VolumeListFiles2Response struct {
 
 func (x *VolumeListFiles2Response) Reset() {
 	*x = VolumeListFiles2Response{}
-	mi := &file_modal_proto_api_proto_msgTypes[638]
+	mi := &file_modal_proto_api_proto_msgTypes[643]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73466,7 +74026,7 @@ func (x *VolumeListFiles2Response) String() string {
 func (*VolumeListFiles2Response) ProtoMessage() {}
 
 func (x *VolumeListFiles2Response) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[638]
+	mi := &file_modal_proto_api_proto_msgTypes[643]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73518,7 +74078,7 @@ type VolumeListFilesRequest struct {
 
 func (x *VolumeListFilesRequest) Reset() {
 	*x = VolumeListFilesRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[639]
+	mi := &file_modal_proto_api_proto_msgTypes[644]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73530,7 +74090,7 @@ func (x *VolumeListFilesRequest) String() string {
 func (*VolumeListFilesRequest) ProtoMessage() {}
 
 func (x *VolumeListFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[639]
+	mi := &file_modal_proto_api_proto_msgTypes[644]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73630,7 +74190,7 @@ type VolumeListFilesResponse struct {
 
 func (x *VolumeListFilesResponse) Reset() {
 	*x = VolumeListFilesResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[640]
+	mi := &file_modal_proto_api_proto_msgTypes[645]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73642,7 +74202,7 @@ func (x *VolumeListFilesResponse) String() string {
 func (*VolumeListFilesResponse) ProtoMessage() {}
 
 func (x *VolumeListFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[640]
+	mi := &file_modal_proto_api_proto_msgTypes[645]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73692,7 +74252,7 @@ type VolumeListItem struct {
 
 func (x *VolumeListItem) Reset() {
 	*x = VolumeListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[641]
+	mi := &file_modal_proto_api_proto_msgTypes[646]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73704,7 +74264,7 @@ func (x *VolumeListItem) String() string {
 func (*VolumeListItem) ProtoMessage() {}
 
 func (x *VolumeListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[641]
+	mi := &file_modal_proto_api_proto_msgTypes[646]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73800,7 +74360,7 @@ type VolumeListRequest struct {
 
 func (x *VolumeListRequest) Reset() {
 	*x = VolumeListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[642]
+	mi := &file_modal_proto_api_proto_msgTypes[647]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73812,7 +74372,7 @@ func (x *VolumeListRequest) String() string {
 func (*VolumeListRequest) ProtoMessage() {}
 
 func (x *VolumeListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[642]
+	mi := &file_modal_proto_api_proto_msgTypes[647]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73882,7 +74442,7 @@ type VolumeListResponse struct {
 
 func (x *VolumeListResponse) Reset() {
 	*x = VolumeListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[643]
+	mi := &file_modal_proto_api_proto_msgTypes[648]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73894,7 +74454,7 @@ func (x *VolumeListResponse) String() string {
 func (*VolumeListResponse) ProtoMessage() {}
 
 func (x *VolumeListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[643]
+	mi := &file_modal_proto_api_proto_msgTypes[648]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -73956,7 +74516,7 @@ type VolumeMetadata struct {
 
 func (x *VolumeMetadata) Reset() {
 	*x = VolumeMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[644]
+	mi := &file_modal_proto_api_proto_msgTypes[649]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -73968,7 +74528,7 @@ func (x *VolumeMetadata) String() string {
 func (*VolumeMetadata) ProtoMessage() {}
 
 func (x *VolumeMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[644]
+	mi := &file_modal_proto_api_proto_msgTypes[649]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74056,7 +74616,7 @@ type VolumeMount struct {
 
 func (x *VolumeMount) Reset() {
 	*x = VolumeMount{}
-	mi := &file_modal_proto_api_proto_msgTypes[645]
+	mi := &file_modal_proto_api_proto_msgTypes[650]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74068,7 +74628,7 @@ func (x *VolumeMount) String() string {
 func (*VolumeMount) ProtoMessage() {}
 
 func (x *VolumeMount) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[645]
+	mi := &file_modal_proto_api_proto_msgTypes[650]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74186,7 +74746,7 @@ type VolumePutFiles2Request struct {
 
 func (x *VolumePutFiles2Request) Reset() {
 	*x = VolumePutFiles2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[646]
+	mi := &file_modal_proto_api_proto_msgTypes[651]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74198,7 +74758,7 @@ func (x *VolumePutFiles2Request) String() string {
 func (*VolumePutFiles2Request) ProtoMessage() {}
 
 func (x *VolumePutFiles2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[646]
+	mi := &file_modal_proto_api_proto_msgTypes[651]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74275,7 +74835,7 @@ type VolumePutFiles2Response struct {
 
 func (x *VolumePutFiles2Response) Reset() {
 	*x = VolumePutFiles2Response{}
-	mi := &file_modal_proto_api_proto_msgTypes[647]
+	mi := &file_modal_proto_api_proto_msgTypes[652]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74287,7 +74847,7 @@ func (x *VolumePutFiles2Response) String() string {
 func (*VolumePutFiles2Response) ProtoMessage() {}
 
 func (x *VolumePutFiles2Response) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[647]
+	mi := &file_modal_proto_api_proto_msgTypes[652]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74345,7 +74905,7 @@ type VolumePutFilesRequest struct {
 
 func (x *VolumePutFilesRequest) Reset() {
 	*x = VolumePutFilesRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[648]
+	mi := &file_modal_proto_api_proto_msgTypes[653]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74357,7 +74917,7 @@ func (x *VolumePutFilesRequest) String() string {
 func (*VolumePutFilesRequest) ProtoMessage() {}
 
 func (x *VolumePutFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[648]
+	mi := &file_modal_proto_api_proto_msgTypes[653]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74458,7 +75018,7 @@ type VolumeReloadRequest struct {
 
 func (x *VolumeReloadRequest) Reset() {
 	*x = VolumeReloadRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[649]
+	mi := &file_modal_proto_api_proto_msgTypes[654]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74470,7 +75030,7 @@ func (x *VolumeReloadRequest) String() string {
 func (*VolumeReloadRequest) ProtoMessage() {}
 
 func (x *VolumeReloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[649]
+	mi := &file_modal_proto_api_proto_msgTypes[654]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74519,7 +75079,7 @@ type VolumeRemoveFile2Request struct {
 
 func (x *VolumeRemoveFile2Request) Reset() {
 	*x = VolumeRemoveFile2Request{}
-	mi := &file_modal_proto_api_proto_msgTypes[650]
+	mi := &file_modal_proto_api_proto_msgTypes[655]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74531,7 +75091,7 @@ func (x *VolumeRemoveFile2Request) String() string {
 func (*VolumeRemoveFile2Request) ProtoMessage() {}
 
 func (x *VolumeRemoveFile2Request) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[650]
+	mi := &file_modal_proto_api_proto_msgTypes[655]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74604,7 +75164,7 @@ type VolumeRemoveFileRequest struct {
 
 func (x *VolumeRemoveFileRequest) Reset() {
 	*x = VolumeRemoveFileRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[651]
+	mi := &file_modal_proto_api_proto_msgTypes[656]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74616,7 +75176,7 @@ func (x *VolumeRemoveFileRequest) String() string {
 func (*VolumeRemoveFileRequest) ProtoMessage() {}
 
 func (x *VolumeRemoveFileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[651]
+	mi := &file_modal_proto_api_proto_msgTypes[656]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74688,7 +75248,7 @@ type VolumeRenameRequest struct {
 
 func (x *VolumeRenameRequest) Reset() {
 	*x = VolumeRenameRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[652]
+	mi := &file_modal_proto_api_proto_msgTypes[657]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74700,7 +75260,7 @@ func (x *VolumeRenameRequest) String() string {
 func (*VolumeRenameRequest) ProtoMessage() {}
 
 func (x *VolumeRenameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[652]
+	mi := &file_modal_proto_api_proto_msgTypes[657]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74759,7 +75319,7 @@ type Warning struct {
 
 func (x *Warning) Reset() {
 	*x = Warning{}
-	mi := &file_modal_proto_api_proto_msgTypes[653]
+	mi := &file_modal_proto_api_proto_msgTypes[658]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74771,7 +75331,7 @@ func (x *Warning) String() string {
 func (*Warning) ProtoMessage() {}
 
 func (x *Warning) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[653]
+	mi := &file_modal_proto_api_proto_msgTypes[658]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74831,7 +75391,7 @@ type WebUrlInfo struct {
 
 func (x *WebUrlInfo) Reset() {
 	*x = WebUrlInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[654]
+	mi := &file_modal_proto_api_proto_msgTypes[659]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74843,7 +75403,7 @@ func (x *WebUrlInfo) String() string {
 func (*WebUrlInfo) ProtoMessage() {}
 
 func (x *WebUrlInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[654]
+	mi := &file_modal_proto_api_proto_msgTypes[659]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74926,7 +75486,7 @@ type WebhookConfig struct {
 
 func (x *WebhookConfig) Reset() {
 	*x = WebhookConfig{}
-	mi := &file_modal_proto_api_proto_msgTypes[655]
+	mi := &file_modal_proto_api_proto_msgTypes[660]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -74938,7 +75498,7 @@ func (x *WebhookConfig) String() string {
 func (*WebhookConfig) ProtoMessage() {}
 
 func (x *WebhookConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[655]
+	mi := &file_modal_proto_api_proto_msgTypes[660]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75107,7 +75667,7 @@ type WebhookToken struct {
 
 func (x *WebhookToken) Reset() {
 	*x = WebhookToken{}
-	mi := &file_modal_proto_api_proto_msgTypes[656]
+	mi := &file_modal_proto_api_proto_msgTypes[661]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75119,7 +75679,7 @@ func (x *WebhookToken) String() string {
 func (*WebhookToken) ProtoMessage() {}
 
 func (x *WebhookToken) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[656]
+	mi := &file_modal_proto_api_proto_msgTypes[661]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75241,7 +75801,7 @@ type WebhookTokenCreateRequest struct {
 
 func (x *WebhookTokenCreateRequest) Reset() {
 	*x = WebhookTokenCreateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[657]
+	mi := &file_modal_proto_api_proto_msgTypes[662]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75253,7 +75813,7 @@ func (x *WebhookTokenCreateRequest) String() string {
 func (*WebhookTokenCreateRequest) ProtoMessage() {}
 
 func (x *WebhookTokenCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[657]
+	mi := &file_modal_proto_api_proto_msgTypes[662]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75312,7 +75872,7 @@ type WebhookTokenEnvironmentAddRequest struct {
 
 func (x *WebhookTokenEnvironmentAddRequest) Reset() {
 	*x = WebhookTokenEnvironmentAddRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[658]
+	mi := &file_modal_proto_api_proto_msgTypes[663]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75324,7 +75884,7 @@ func (x *WebhookTokenEnvironmentAddRequest) String() string {
 func (*WebhookTokenEnvironmentAddRequest) ProtoMessage() {}
 
 func (x *WebhookTokenEnvironmentAddRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[658]
+	mi := &file_modal_proto_api_proto_msgTypes[663]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75382,7 +75942,7 @@ type WebhookTokenEnvironmentListRequest struct {
 
 func (x *WebhookTokenEnvironmentListRequest) Reset() {
 	*x = WebhookTokenEnvironmentListRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[659]
+	mi := &file_modal_proto_api_proto_msgTypes[664]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75394,7 +75954,7 @@ func (x *WebhookTokenEnvironmentListRequest) String() string {
 func (*WebhookTokenEnvironmentListRequest) ProtoMessage() {}
 
 func (x *WebhookTokenEnvironmentListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[659]
+	mi := &file_modal_proto_api_proto_msgTypes[664]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75439,7 +75999,7 @@ type WebhookTokenEnvironmentListResponse struct {
 
 func (x *WebhookTokenEnvironmentListResponse) Reset() {
 	*x = WebhookTokenEnvironmentListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[660]
+	mi := &file_modal_proto_api_proto_msgTypes[665]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75451,7 +76011,7 @@ func (x *WebhookTokenEnvironmentListResponse) String() string {
 func (*WebhookTokenEnvironmentListResponse) ProtoMessage() {}
 
 func (x *WebhookTokenEnvironmentListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[660]
+	mi := &file_modal_proto_api_proto_msgTypes[665]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75497,7 +76057,7 @@ type WebhookTokenEnvironmentRemoveRequest struct {
 
 func (x *WebhookTokenEnvironmentRemoveRequest) Reset() {
 	*x = WebhookTokenEnvironmentRemoveRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[661]
+	mi := &file_modal_proto_api_proto_msgTypes[666]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75509,7 +76069,7 @@ func (x *WebhookTokenEnvironmentRemoveRequest) String() string {
 func (*WebhookTokenEnvironmentRemoveRequest) ProtoMessage() {}
 
 func (x *WebhookTokenEnvironmentRemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[661]
+	mi := &file_modal_proto_api_proto_msgTypes[666]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75567,7 +76127,7 @@ type WebhookTokenListForEnvironmentRequest struct {
 
 func (x *WebhookTokenListForEnvironmentRequest) Reset() {
 	*x = WebhookTokenListForEnvironmentRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[662]
+	mi := &file_modal_proto_api_proto_msgTypes[667]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75579,7 +76139,7 @@ func (x *WebhookTokenListForEnvironmentRequest) String() string {
 func (*WebhookTokenListForEnvironmentRequest) ProtoMessage() {}
 
 func (x *WebhookTokenListForEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[662]
+	mi := &file_modal_proto_api_proto_msgTypes[667]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75624,7 +76184,7 @@ type WebhookTokenListResponse struct {
 
 func (x *WebhookTokenListResponse) Reset() {
 	*x = WebhookTokenListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[663]
+	mi := &file_modal_proto_api_proto_msgTypes[668]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75636,7 +76196,7 @@ func (x *WebhookTokenListResponse) String() string {
 func (*WebhookTokenListResponse) ProtoMessage() {}
 
 func (x *WebhookTokenListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[663]
+	mi := &file_modal_proto_api_proto_msgTypes[668]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75686,7 +76246,7 @@ type WebhookTokenUpdateRequest struct {
 
 func (x *WebhookTokenUpdateRequest) Reset() {
 	*x = WebhookTokenUpdateRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[664]
+	mi := &file_modal_proto_api_proto_msgTypes[669]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75698,7 +76258,7 @@ func (x *WebhookTokenUpdateRequest) String() string {
 func (*WebhookTokenUpdateRequest) ProtoMessage() {}
 
 func (x *WebhookTokenUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[664]
+	mi := &file_modal_proto_api_proto_msgTypes[669]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75774,7 +76334,7 @@ type WorkspaceBillingRatesRequest struct {
 
 func (x *WorkspaceBillingRatesRequest) Reset() {
 	*x = WorkspaceBillingRatesRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[665]
+	mi := &file_modal_proto_api_proto_msgTypes[670]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75786,7 +76346,7 @@ func (x *WorkspaceBillingRatesRequest) String() string {
 func (*WorkspaceBillingRatesRequest) ProtoMessage() {}
 
 func (x *WorkspaceBillingRatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[665]
+	mi := &file_modal_proto_api_proto_msgTypes[670]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75821,7 +76381,7 @@ type WorkspaceBillingRatesResponse struct {
 
 func (x *WorkspaceBillingRatesResponse) Reset() {
 	*x = WorkspaceBillingRatesResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[666]
+	mi := &file_modal_proto_api_proto_msgTypes[671]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75833,7 +76393,7 @@ func (x *WorkspaceBillingRatesResponse) String() string {
 func (*WorkspaceBillingRatesResponse) ProtoMessage() {}
 
 func (x *WorkspaceBillingRatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[666]
+	mi := &file_modal_proto_api_proto_msgTypes[671]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -75924,7 +76484,7 @@ type WorkspaceBillingReportItem struct {
 
 func (x *WorkspaceBillingReportItem) Reset() {
 	*x = WorkspaceBillingReportItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[667]
+	mi := &file_modal_proto_api_proto_msgTypes[672]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -75936,7 +76496,7 @@ func (x *WorkspaceBillingReportItem) String() string {
 func (*WorkspaceBillingReportItem) ProtoMessage() {}
 
 func (x *WorkspaceBillingReportItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[667]
+	mi := &file_modal_proto_api_proto_msgTypes[672]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76075,7 +76635,7 @@ type WorkspaceBillingReportRequest struct {
 
 func (x *WorkspaceBillingReportRequest) Reset() {
 	*x = WorkspaceBillingReportRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[668]
+	mi := &file_modal_proto_api_proto_msgTypes[673]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76087,7 +76647,7 @@ func (x *WorkspaceBillingReportRequest) String() string {
 func (*WorkspaceBillingReportRequest) ProtoMessage() {}
 
 func (x *WorkspaceBillingReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[668]
+	mi := &file_modal_proto_api_proto_msgTypes[673]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76220,7 +76780,7 @@ type WorkspaceBillingSummaryRequest struct {
 
 func (x *WorkspaceBillingSummaryRequest) Reset() {
 	*x = WorkspaceBillingSummaryRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[669]
+	mi := &file_modal_proto_api_proto_msgTypes[674]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76232,7 +76792,7 @@ func (x *WorkspaceBillingSummaryRequest) String() string {
 func (*WorkspaceBillingSummaryRequest) ProtoMessage() {}
 
 func (x *WorkspaceBillingSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[669]
+	mi := &file_modal_proto_api_proto_msgTypes[674]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76294,7 +76854,7 @@ type WorkspaceBillingSummaryResponse struct {
 
 func (x *WorkspaceBillingSummaryResponse) Reset() {
 	*x = WorkspaceBillingSummaryResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[670]
+	mi := &file_modal_proto_api_proto_msgTypes[675]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76306,7 +76866,7 @@ func (x *WorkspaceBillingSummaryResponse) String() string {
 func (*WorkspaceBillingSummaryResponse) ProtoMessage() {}
 
 func (x *WorkspaceBillingSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[670]
+	mi := &file_modal_proto_api_proto_msgTypes[675]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76440,7 +77000,7 @@ type WorkspaceDashboardUrlRequest struct {
 
 func (x *WorkspaceDashboardUrlRequest) Reset() {
 	*x = WorkspaceDashboardUrlRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[671]
+	mi := &file_modal_proto_api_proto_msgTypes[676]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76452,7 +77012,7 @@ func (x *WorkspaceDashboardUrlRequest) String() string {
 func (*WorkspaceDashboardUrlRequest) ProtoMessage() {}
 
 func (x *WorkspaceDashboardUrlRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[671]
+	mi := &file_modal_proto_api_proto_msgTypes[676]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76497,7 +77057,7 @@ type WorkspaceDashboardUrlResponse struct {
 
 func (x *WorkspaceDashboardUrlResponse) Reset() {
 	*x = WorkspaceDashboardUrlResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[672]
+	mi := &file_modal_proto_api_proto_msgTypes[677]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76509,7 +77069,7 @@ func (x *WorkspaceDashboardUrlResponse) String() string {
 func (*WorkspaceDashboardUrlResponse) ProtoMessage() {}
 
 func (x *WorkspaceDashboardUrlResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[672]
+	mi := &file_modal_proto_api_proto_msgTypes[677]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76564,7 +77124,7 @@ type WorkspaceMembersListItem struct {
 
 func (x *WorkspaceMembersListItem) Reset() {
 	*x = WorkspaceMembersListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[673]
+	mi := &file_modal_proto_api_proto_msgTypes[678]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76576,7 +77136,7 @@ func (x *WorkspaceMembersListItem) String() string {
 func (*WorkspaceMembersListItem) ProtoMessage() {}
 
 func (x *WorkspaceMembersListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[673]
+	mi := &file_modal_proto_api_proto_msgTypes[678]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76751,7 +77311,7 @@ type WorkspaceMembersListResponse struct {
 
 func (x *WorkspaceMembersListResponse) Reset() {
 	*x = WorkspaceMembersListResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[674]
+	mi := &file_modal_proto_api_proto_msgTypes[679]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76763,7 +77323,7 @@ func (x *WorkspaceMembersListResponse) String() string {
 func (*WorkspaceMembersListResponse) ProtoMessage() {}
 
 func (x *WorkspaceMembersListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[674]
+	mi := &file_modal_proto_api_proto_msgTypes[679]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76811,7 +77371,7 @@ type WorkspaceNameLookupResponse struct {
 
 func (x *WorkspaceNameLookupResponse) Reset() {
 	*x = WorkspaceNameLookupResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[675]
+	mi := &file_modal_proto_api_proto_msgTypes[680]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76823,7 +77383,7 @@ func (x *WorkspaceNameLookupResponse) String() string {
 func (*WorkspaceNameLookupResponse) ProtoMessage() {}
 
 func (x *WorkspaceNameLookupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[675]
+	mi := &file_modal_proto_api_proto_msgTypes[680]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -76889,7 +77449,7 @@ type WorkspaceRoleDefinition struct {
 
 func (x *WorkspaceRoleDefinition) Reset() {
 	*x = WorkspaceRoleDefinition{}
-	mi := &file_modal_proto_api_proto_msgTypes[676]
+	mi := &file_modal_proto_api_proto_msgTypes[681]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -76901,7 +77461,7 @@ func (x *WorkspaceRoleDefinition) String() string {
 func (*WorkspaceRoleDefinition) ProtoMessage() {}
 
 func (x *WorkspaceRoleDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[676]
+	mi := &file_modal_proto_api_proto_msgTypes[681]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77011,7 +77571,7 @@ type WorkspaceSetDefaultEnvironmentRequest struct {
 
 func (x *WorkspaceSetDefaultEnvironmentRequest) Reset() {
 	*x = WorkspaceSetDefaultEnvironmentRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[677]
+	mi := &file_modal_proto_api_proto_msgTypes[682]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77023,7 +77583,7 @@ func (x *WorkspaceSetDefaultEnvironmentRequest) String() string {
 func (*WorkspaceSetDefaultEnvironmentRequest) ProtoMessage() {}
 
 func (x *WorkspaceSetDefaultEnvironmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[677]
+	mi := &file_modal_proto_api_proto_msgTypes[682]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77070,7 +77630,7 @@ type WorkspaceSetDefaultEnvironmentSettingsRequest struct {
 
 func (x *WorkspaceSetDefaultEnvironmentSettingsRequest) Reset() {
 	*x = WorkspaceSetDefaultEnvironmentSettingsRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[678]
+	mi := &file_modal_proto_api_proto_msgTypes[683]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77082,7 +77642,7 @@ func (x *WorkspaceSetDefaultEnvironmentSettingsRequest) String() string {
 func (*WorkspaceSetDefaultEnvironmentSettingsRequest) ProtoMessage() {}
 
 func (x *WorkspaceSetDefaultEnvironmentSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[678]
+	mi := &file_modal_proto_api_proto_msgTypes[683]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77147,7 +77707,7 @@ type WorkspaceSetDefaultEnvironmentSettingsResponse struct {
 
 func (x *WorkspaceSetDefaultEnvironmentSettingsResponse) Reset() {
 	*x = WorkspaceSetDefaultEnvironmentSettingsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[679]
+	mi := &file_modal_proto_api_proto_msgTypes[684]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77159,7 +77719,7 @@ func (x *WorkspaceSetDefaultEnvironmentSettingsResponse) String() string {
 func (*WorkspaceSetDefaultEnvironmentSettingsResponse) ProtoMessage() {}
 
 func (x *WorkspaceSetDefaultEnvironmentSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[679]
+	mi := &file_modal_proto_api_proto_msgTypes[684]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77215,7 +77775,7 @@ type WorkspaceSetImageBuilderVersionRequest struct {
 
 func (x *WorkspaceSetImageBuilderVersionRequest) Reset() {
 	*x = WorkspaceSetImageBuilderVersionRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[680]
+	mi := &file_modal_proto_api_proto_msgTypes[685]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77227,7 +77787,7 @@ func (x *WorkspaceSetImageBuilderVersionRequest) String() string {
 func (*WorkspaceSetImageBuilderVersionRequest) ProtoMessage() {}
 
 func (x *WorkspaceSetImageBuilderVersionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[680]
+	mi := &file_modal_proto_api_proto_msgTypes[685]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77272,7 +77832,7 @@ type WorkspaceSetImageBuilderVersionResponse struct {
 
 func (x *WorkspaceSetImageBuilderVersionResponse) Reset() {
 	*x = WorkspaceSetImageBuilderVersionResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[681]
+	mi := &file_modal_proto_api_proto_msgTypes[686]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77284,7 +77844,7 @@ func (x *WorkspaceSetImageBuilderVersionResponse) String() string {
 func (*WorkspaceSetImageBuilderVersionResponse) ProtoMessage() {}
 
 func (x *WorkspaceSetImageBuilderVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[681]
+	mi := &file_modal_proto_api_proto_msgTypes[686]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77330,7 +77890,7 @@ type WorkspaceSettingsResponse struct {
 
 func (x *WorkspaceSettingsResponse) Reset() {
 	*x = WorkspaceSettingsResponse{}
-	mi := &file_modal_proto_api_proto_msgTypes[682]
+	mi := &file_modal_proto_api_proto_msgTypes[687]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77342,7 +77902,7 @@ func (x *WorkspaceSettingsResponse) String() string {
 func (*WorkspaceSettingsResponse) ProtoMessage() {}
 
 func (x *WorkspaceSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[682]
+	mi := &file_modal_proto_api_proto_msgTypes[687]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77403,7 +77963,7 @@ type AppCountLogsResponse_LogBucket struct {
 
 func (x *AppCountLogsResponse_LogBucket) Reset() {
 	*x = AppCountLogsResponse_LogBucket{}
-	mi := &file_modal_proto_api_proto_msgTypes[683]
+	mi := &file_modal_proto_api_proto_msgTypes[688]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77415,7 +77975,7 @@ func (x *AppCountLogsResponse_LogBucket) String() string {
 func (*AppCountLogsResponse_LogBucket) ProtoMessage() {}
 
 func (x *AppCountLogsResponse_LogBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[683]
+	mi := &file_modal_proto_api_proto_msgTypes[688]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77516,7 +78076,7 @@ type AppGetInfoResponse_FunctionInfoSummary struct {
 
 func (x *AppGetInfoResponse_FunctionInfoSummary) Reset() {
 	*x = AppGetInfoResponse_FunctionInfoSummary{}
-	mi := &file_modal_proto_api_proto_msgTypes[686]
+	mi := &file_modal_proto_api_proto_msgTypes[691]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77528,7 +78088,7 @@ func (x *AppGetInfoResponse_FunctionInfoSummary) String() string {
 func (*AppGetInfoResponse_FunctionInfoSummary) ProtoMessage() {}
 
 func (x *AppGetInfoResponse_FunctionInfoSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[686]
+	mi := &file_modal_proto_api_proto_msgTypes[691]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77663,7 +78223,7 @@ type AppListResponse_AppListItem struct {
 
 func (x *AppListResponse_AppListItem) Reset() {
 	*x = AppListResponse_AppListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[693]
+	mi := &file_modal_proto_api_proto_msgTypes[698]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77675,7 +78235,7 @@ func (x *AppListResponse_AppListItem) String() string {
 func (*AppListResponse_AppListItem) ProtoMessage() {}
 
 func (x *AppListResponse_AppListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[693]
+	mi := &file_modal_proto_api_proto_msgTypes[698]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -77832,7 +78392,7 @@ type Asgi_Http struct {
 
 func (x *Asgi_Http) Reset() {
 	*x = Asgi_Http{}
-	mi := &file_modal_proto_api_proto_msgTypes[701]
+	mi := &file_modal_proto_api_proto_msgTypes[706]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -77844,7 +78404,7 @@ func (x *Asgi_Http) String() string {
 func (*Asgi_Http) ProtoMessage() {}
 
 func (x *Asgi_Http) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[701]
+	mi := &file_modal_proto_api_proto_msgTypes[706]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78020,7 +78580,7 @@ type Asgi_HttpRequest struct {
 
 func (x *Asgi_HttpRequest) Reset() {
 	*x = Asgi_HttpRequest{}
-	mi := &file_modal_proto_api_proto_msgTypes[702]
+	mi := &file_modal_proto_api_proto_msgTypes[707]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78032,7 +78592,7 @@ func (x *Asgi_HttpRequest) String() string {
 func (*Asgi_HttpRequest) ProtoMessage() {}
 
 func (x *Asgi_HttpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[702]
+	mi := &file_modal_proto_api_proto_msgTypes[707]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78096,7 +78656,7 @@ type Asgi_HttpResponseStart struct {
 
 func (x *Asgi_HttpResponseStart) Reset() {
 	*x = Asgi_HttpResponseStart{}
-	mi := &file_modal_proto_api_proto_msgTypes[703]
+	mi := &file_modal_proto_api_proto_msgTypes[708]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78108,7 +78668,7 @@ func (x *Asgi_HttpResponseStart) String() string {
 func (*Asgi_HttpResponseStart) ProtoMessage() {}
 
 func (x *Asgi_HttpResponseStart) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[703]
+	mi := &file_modal_proto_api_proto_msgTypes[708]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78181,7 +78741,7 @@ type Asgi_HttpResponseBody struct {
 
 func (x *Asgi_HttpResponseBody) Reset() {
 	*x = Asgi_HttpResponseBody{}
-	mi := &file_modal_proto_api_proto_msgTypes[704]
+	mi := &file_modal_proto_api_proto_msgTypes[709]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78193,7 +78753,7 @@ func (x *Asgi_HttpResponseBody) String() string {
 func (*Asgi_HttpResponseBody) ProtoMessage() {}
 
 func (x *Asgi_HttpResponseBody) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[704]
+	mi := &file_modal_proto_api_proto_msgTypes[709]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78256,7 +78816,7 @@ type Asgi_HttpResponseTrailers struct {
 
 func (x *Asgi_HttpResponseTrailers) Reset() {
 	*x = Asgi_HttpResponseTrailers{}
-	mi := &file_modal_proto_api_proto_msgTypes[705]
+	mi := &file_modal_proto_api_proto_msgTypes[710]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78268,7 +78828,7 @@ func (x *Asgi_HttpResponseTrailers) String() string {
 func (*Asgi_HttpResponseTrailers) ProtoMessage() {}
 
 func (x *Asgi_HttpResponseTrailers) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[705]
+	mi := &file_modal_proto_api_proto_msgTypes[710]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78326,7 +78886,7 @@ type Asgi_HttpDisconnect struct {
 
 func (x *Asgi_HttpDisconnect) Reset() {
 	*x = Asgi_HttpDisconnect{}
-	mi := &file_modal_proto_api_proto_msgTypes[706]
+	mi := &file_modal_proto_api_proto_msgTypes[711]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78338,7 +78898,7 @@ func (x *Asgi_HttpDisconnect) String() string {
 func (*Asgi_HttpDisconnect) ProtoMessage() {}
 
 func (x *Asgi_HttpDisconnect) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[706]
+	mi := &file_modal_proto_api_proto_msgTypes[711]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78380,7 +78940,7 @@ type Asgi_Websocket struct {
 
 func (x *Asgi_Websocket) Reset() {
 	*x = Asgi_Websocket{}
-	mi := &file_modal_proto_api_proto_msgTypes[707]
+	mi := &file_modal_proto_api_proto_msgTypes[712]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78392,7 +78952,7 @@ func (x *Asgi_Websocket) String() string {
 func (*Asgi_Websocket) ProtoMessage() {}
 
 func (x *Asgi_Websocket) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[707]
+	mi := &file_modal_proto_api_proto_msgTypes[712]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78566,7 +79126,7 @@ type Asgi_WebsocketConnect struct {
 
 func (x *Asgi_WebsocketConnect) Reset() {
 	*x = Asgi_WebsocketConnect{}
-	mi := &file_modal_proto_api_proto_msgTypes[708]
+	mi := &file_modal_proto_api_proto_msgTypes[713]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78578,7 +79138,7 @@ func (x *Asgi_WebsocketConnect) String() string {
 func (*Asgi_WebsocketConnect) ProtoMessage() {}
 
 func (x *Asgi_WebsocketConnect) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[708]
+	mi := &file_modal_proto_api_proto_msgTypes[713]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78614,7 +79174,7 @@ type Asgi_WebsocketAccept struct {
 
 func (x *Asgi_WebsocketAccept) Reset() {
 	*x = Asgi_WebsocketAccept{}
-	mi := &file_modal_proto_api_proto_msgTypes[709]
+	mi := &file_modal_proto_api_proto_msgTypes[714]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78626,7 +79186,7 @@ func (x *Asgi_WebsocketAccept) String() string {
 func (*Asgi_WebsocketAccept) ProtoMessage() {}
 
 func (x *Asgi_WebsocketAccept) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[709]
+	mi := &file_modal_proto_api_proto_msgTypes[714]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78704,7 +79264,7 @@ type Asgi_WebsocketReceive struct {
 
 func (x *Asgi_WebsocketReceive) Reset() {
 	*x = Asgi_WebsocketReceive{}
-	mi := &file_modal_proto_api_proto_msgTypes[710]
+	mi := &file_modal_proto_api_proto_msgTypes[715]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78716,7 +79276,7 @@ func (x *Asgi_WebsocketReceive) String() string {
 func (*Asgi_WebsocketReceive) ProtoMessage() {}
 
 func (x *Asgi_WebsocketReceive) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[710]
+	mi := &file_modal_proto_api_proto_msgTypes[715]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -78838,7 +79398,7 @@ func (b0 Asgi_WebsocketReceive_builder) Build() *Asgi_WebsocketReceive {
 type case_Asgi_WebsocketReceive_Content protoreflect.FieldNumber
 
 func (x case_Asgi_WebsocketReceive_Content) String() string {
-	md := file_modal_proto_api_proto_msgTypes[710].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[715].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -78871,7 +79431,7 @@ type Asgi_WebsocketSend struct {
 
 func (x *Asgi_WebsocketSend) Reset() {
 	*x = Asgi_WebsocketSend{}
-	mi := &file_modal_proto_api_proto_msgTypes[711]
+	mi := &file_modal_proto_api_proto_msgTypes[716]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -78883,7 +79443,7 @@ func (x *Asgi_WebsocketSend) String() string {
 func (*Asgi_WebsocketSend) ProtoMessage() {}
 
 func (x *Asgi_WebsocketSend) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[711]
+	mi := &file_modal_proto_api_proto_msgTypes[716]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79005,7 +79565,7 @@ func (b0 Asgi_WebsocketSend_builder) Build() *Asgi_WebsocketSend {
 type case_Asgi_WebsocketSend_Content protoreflect.FieldNumber
 
 func (x case_Asgi_WebsocketSend_Content) String() string {
-	md := file_modal_proto_api_proto_msgTypes[711].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[716].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -79040,7 +79600,7 @@ type Asgi_WebsocketDisconnect struct {
 
 func (x *Asgi_WebsocketDisconnect) Reset() {
 	*x = Asgi_WebsocketDisconnect{}
-	mi := &file_modal_proto_api_proto_msgTypes[712]
+	mi := &file_modal_proto_api_proto_msgTypes[717]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79052,7 +79612,7 @@ func (x *Asgi_WebsocketDisconnect) String() string {
 func (*Asgi_WebsocketDisconnect) ProtoMessage() {}
 
 func (x *Asgi_WebsocketDisconnect) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[712]
+	mi := &file_modal_proto_api_proto_msgTypes[717]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79117,7 +79677,7 @@ type Asgi_WebsocketClose struct {
 
 func (x *Asgi_WebsocketClose) Reset() {
 	*x = Asgi_WebsocketClose{}
-	mi := &file_modal_proto_api_proto_msgTypes[713]
+	mi := &file_modal_proto_api_proto_msgTypes[718]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79129,7 +79689,7 @@ func (x *Asgi_WebsocketClose) String() string {
 func (*Asgi_WebsocketClose) ProtoMessage() {}
 
 func (x *Asgi_WebsocketClose) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[713]
+	mi := &file_modal_proto_api_proto_msgTypes[718]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79207,7 +79767,7 @@ type ClusterReservation_Task struct {
 
 func (x *ClusterReservation_Task) Reset() {
 	*x = ClusterReservation_Task{}
-	mi := &file_modal_proto_api_proto_msgTypes[715]
+	mi := &file_modal_proto_api_proto_msgTypes[720]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79219,7 +79779,7 @@ func (x *ClusterReservation_Task) String() string {
 func (*ClusterReservation_Task) ProtoMessage() {}
 
 func (x *ClusterReservation_Task) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[715]
+	mi := &file_modal_proto_api_proto_msgTypes[720]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79306,7 +79866,7 @@ type DictListResponse_DictInfo struct {
 
 func (x *DictListResponse_DictInfo) Reset() {
 	*x = DictListResponse_DictInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[717]
+	mi := &file_modal_proto_api_proto_msgTypes[722]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79318,7 +79878,7 @@ func (x *DictListResponse_DictInfo) String() string {
 func (*DictListResponse_DictInfo) ProtoMessage() {}
 
 func (x *DictListResponse_DictInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[717]
+	mi := &file_modal_proto_api_proto_msgTypes[722]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79413,7 +79973,7 @@ type EndpointComputeRegionSpec_ExplicitRegions struct {
 
 func (x *EndpointComputeRegionSpec_ExplicitRegions) Reset() {
 	*x = EndpointComputeRegionSpec_ExplicitRegions{}
-	mi := &file_modal_proto_api_proto_msgTypes[718]
+	mi := &file_modal_proto_api_proto_msgTypes[723]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79425,7 +79985,7 @@ func (x *EndpointComputeRegionSpec_ExplicitRegions) String() string {
 func (*EndpointComputeRegionSpec_ExplicitRegions) ProtoMessage() {}
 
 func (x *EndpointComputeRegionSpec_ExplicitRegions) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[718]
+	mi := &file_modal_proto_api_proto_msgTypes[723]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79480,7 +80040,7 @@ type EndpointGetInfoResponse_EndpointInfoSummary struct {
 
 func (x *EndpointGetInfoResponse_EndpointInfoSummary) Reset() {
 	*x = EndpointGetInfoResponse_EndpointInfoSummary{}
-	mi := &file_modal_proto_api_proto_msgTypes[719]
+	mi := &file_modal_proto_api_proto_msgTypes[724]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79492,7 +80052,7 @@ func (x *EndpointGetInfoResponse_EndpointInfoSummary) String() string {
 func (*EndpointGetInfoResponse_EndpointInfoSummary) ProtoMessage() {}
 
 func (x *EndpointGetInfoResponse_EndpointInfoSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[719]
+	mi := &file_modal_proto_api_proto_msgTypes[724]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79682,7 +80242,7 @@ type EndpointGetInfoResponse_EndpointHandleMetadata struct {
 
 func (x *EndpointGetInfoResponse_EndpointHandleMetadata) Reset() {
 	*x = EndpointGetInfoResponse_EndpointHandleMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[720]
+	mi := &file_modal_proto_api_proto_msgTypes[725]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79694,7 +80254,7 @@ func (x *EndpointGetInfoResponse_EndpointHandleMetadata) String() string {
 func (*EndpointGetInfoResponse_EndpointHandleMetadata) ProtoMessage() {}
 
 func (x *EndpointGetInfoResponse_EndpointHandleMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[720]
+	mi := &file_modal_proto_api_proto_msgTypes[725]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79772,7 +80332,7 @@ type EnvironmentGetManagedResponse_PrincipalEnvRole struct {
 
 func (x *EnvironmentGetManagedResponse_PrincipalEnvRole) Reset() {
 	*x = EnvironmentGetManagedResponse_PrincipalEnvRole{}
-	mi := &file_modal_proto_api_proto_msgTypes[723]
+	mi := &file_modal_proto_api_proto_msgTypes[728]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79784,7 +80344,7 @@ func (x *EnvironmentGetManagedResponse_PrincipalEnvRole) String() string {
 func (*EnvironmentGetManagedResponse_PrincipalEnvRole) ProtoMessage() {}
 
 func (x *EnvironmentGetManagedResponse_PrincipalEnvRole) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[723]
+	mi := &file_modal_proto_api_proto_msgTypes[728]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -79935,7 +80495,7 @@ type EnvironmentGetRolesResponse_Principal struct {
 
 func (x *EnvironmentGetRolesResponse_Principal) Reset() {
 	*x = EnvironmentGetRolesResponse_Principal{}
-	mi := &file_modal_proto_api_proto_msgTypes[724]
+	mi := &file_modal_proto_api_proto_msgTypes[729]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -79947,7 +80507,7 @@ func (x *EnvironmentGetRolesResponse_Principal) String() string {
 func (*EnvironmentGetRolesResponse_Principal) ProtoMessage() {}
 
 func (x *EnvironmentGetRolesResponse_Principal) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[724]
+	mi := &file_modal_proto_api_proto_msgTypes[729]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80209,7 +80769,7 @@ type ExperimentalOutboundPolicy_HeaderReplacement struct {
 
 func (x *ExperimentalOutboundPolicy_HeaderReplacement) Reset() {
 	*x = ExperimentalOutboundPolicy_HeaderReplacement{}
-	mi := &file_modal_proto_api_proto_msgTypes[725]
+	mi := &file_modal_proto_api_proto_msgTypes[730]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80221,7 +80781,7 @@ func (x *ExperimentalOutboundPolicy_HeaderReplacement) String() string {
 func (*ExperimentalOutboundPolicy_HeaderReplacement) ProtoMessage() {}
 
 func (x *ExperimentalOutboundPolicy_HeaderReplacement) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[725]
+	mi := &file_modal_proto_api_proto_msgTypes[730]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80303,7 +80863,7 @@ type FlashContainerListResponse_Container struct {
 
 func (x *FlashContainerListResponse_Container) Reset() {
 	*x = FlashContainerListResponse_Container{}
-	mi := &file_modal_proto_api_proto_msgTypes[727]
+	mi := &file_modal_proto_api_proto_msgTypes[732]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80315,7 +80875,7 @@ func (x *FlashContainerListResponse_Container) String() string {
 func (*FlashContainerListResponse_Container) ProtoMessage() {}
 
 func (x *FlashContainerListResponse_Container) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[727]
+	mi := &file_modal_proto_api_proto_msgTypes[732]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80387,7 +80947,7 @@ type FunctionCallCountResponse_InputBucket struct {
 
 func (x *FunctionCallCountResponse_InputBucket) Reset() {
 	*x = FunctionCallCountResponse_InputBucket{}
-	mi := &file_modal_proto_api_proto_msgTypes[730]
+	mi := &file_modal_proto_api_proto_msgTypes[735]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80399,7 +80959,7 @@ func (x *FunctionCallCountResponse_InputBucket) String() string {
 func (*FunctionCallCountResponse_InputBucket) ProtoMessage() {}
 
 func (x *FunctionCallCountResponse_InputBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[730]
+	mi := &file_modal_proto_api_proto_msgTypes[735]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80471,7 +81031,7 @@ type FunctionCallFetchRequest_Range struct {
 
 func (x *FunctionCallFetchRequest_Range) Reset() {
 	*x = FunctionCallFetchRequest_Range{}
-	mi := &file_modal_proto_api_proto_msgTypes[731]
+	mi := &file_modal_proto_api_proto_msgTypes[736]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80483,7 +81043,7 @@ func (x *FunctionCallFetchRequest_Range) String() string {
 func (*FunctionCallFetchRequest_Range) ProtoMessage() {}
 
 func (x *FunctionCallFetchRequest_Range) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[731]
+	mi := &file_modal_proto_api_proto_msgTypes[736]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80577,7 +81137,7 @@ type FunctionCallFetchRequest_Tail struct {
 
 func (x *FunctionCallFetchRequest_Tail) Reset() {
 	*x = FunctionCallFetchRequest_Tail{}
-	mi := &file_modal_proto_api_proto_msgTypes[732]
+	mi := &file_modal_proto_api_proto_msgTypes[737]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80589,7 +81149,7 @@ func (x *FunctionCallFetchRequest_Tail) String() string {
 func (*FunctionCallFetchRequest_Tail) ProtoMessage() {}
 
 func (x *FunctionCallFetchRequest_Tail) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[732]
+	mi := &file_modal_proto_api_proto_msgTypes[737]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80636,7 +81196,7 @@ type FunctionData_RankedFunction struct {
 
 func (x *FunctionData_RankedFunction) Reset() {
 	*x = FunctionData_RankedFunction{}
-	mi := &file_modal_proto_api_proto_msgTypes[734]
+	mi := &file_modal_proto_api_proto_msgTypes[739]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80648,7 +81208,7 @@ func (x *FunctionData_RankedFunction) String() string {
 func (*FunctionData_RankedFunction) ProtoMessage() {}
 
 func (x *FunctionData_RankedFunction) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[734]
+	mi := &file_modal_proto_api_proto_msgTypes[739]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80720,7 +81280,7 @@ type NotebookOutput_ExecuteResult struct {
 
 func (x *NotebookOutput_ExecuteResult) Reset() {
 	*x = NotebookOutput_ExecuteResult{}
-	mi := &file_modal_proto_api_proto_msgTypes[742]
+	mi := &file_modal_proto_api_proto_msgTypes[747]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80732,7 +81292,7 @@ func (x *NotebookOutput_ExecuteResult) String() string {
 func (*NotebookOutput_ExecuteResult) ProtoMessage() {}
 
 func (x *NotebookOutput_ExecuteResult) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[742]
+	mi := &file_modal_proto_api_proto_msgTypes[747]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80830,7 +81390,7 @@ type NotebookOutput_DisplayData struct {
 
 func (x *NotebookOutput_DisplayData) Reset() {
 	*x = NotebookOutput_DisplayData{}
-	mi := &file_modal_proto_api_proto_msgTypes[743]
+	mi := &file_modal_proto_api_proto_msgTypes[748]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80842,7 +81402,7 @@ func (x *NotebookOutput_DisplayData) String() string {
 func (*NotebookOutput_DisplayData) ProtoMessage() {}
 
 func (x *NotebookOutput_DisplayData) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[743]
+	mi := &file_modal_proto_api_proto_msgTypes[748]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -80957,7 +81517,7 @@ type NotebookOutput_Stream struct {
 
 func (x *NotebookOutput_Stream) Reset() {
 	*x = NotebookOutput_Stream{}
-	mi := &file_modal_proto_api_proto_msgTypes[744]
+	mi := &file_modal_proto_api_proto_msgTypes[749]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -80969,7 +81529,7 @@ func (x *NotebookOutput_Stream) String() string {
 func (*NotebookOutput_Stream) ProtoMessage() {}
 
 func (x *NotebookOutput_Stream) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[744]
+	mi := &file_modal_proto_api_proto_msgTypes[749]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81030,7 +81590,7 @@ type NotebookOutput_Error struct {
 
 func (x *NotebookOutput_Error) Reset() {
 	*x = NotebookOutput_Error{}
-	mi := &file_modal_proto_api_proto_msgTypes[745]
+	mi := &file_modal_proto_api_proto_msgTypes[750]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81042,7 +81602,7 @@ func (x *NotebookOutput_Error) String() string {
 func (*NotebookOutput_Error) ProtoMessage() {}
 
 func (x *NotebookOutput_Error) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[745]
+	mi := &file_modal_proto_api_proto_msgTypes[750]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81115,7 +81675,7 @@ type OutboundPolicy_PortRange struct {
 
 func (x *OutboundPolicy_PortRange) Reset() {
 	*x = OutboundPolicy_PortRange{}
-	mi := &file_modal_proto_api_proto_msgTypes[746]
+	mi := &file_modal_proto_api_proto_msgTypes[751]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81127,7 +81687,7 @@ func (x *OutboundPolicy_PortRange) String() string {
 func (*OutboundPolicy_PortRange) ProtoMessage() {}
 
 func (x *OutboundPolicy_PortRange) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[746]
+	mi := &file_modal_proto_api_proto_msgTypes[751]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81189,7 +81749,7 @@ type OutboundPolicy_IPRoute struct {
 
 func (x *OutboundPolicy_IPRoute) Reset() {
 	*x = OutboundPolicy_IPRoute{}
-	mi := &file_modal_proto_api_proto_msgTypes[747]
+	mi := &file_modal_proto_api_proto_msgTypes[752]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81201,7 +81761,7 @@ func (x *OutboundPolicy_IPRoute) String() string {
 func (*OutboundPolicy_IPRoute) ProtoMessage() {}
 
 func (x *OutboundPolicy_IPRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[747]
+	mi := &file_modal_proto_api_proto_msgTypes[752]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81305,7 +81865,7 @@ type OutboundPolicy_TLSRoute struct {
 
 func (x *OutboundPolicy_TLSRoute) Reset() {
 	*x = OutboundPolicy_TLSRoute{}
-	mi := &file_modal_proto_api_proto_msgTypes[748]
+	mi := &file_modal_proto_api_proto_msgTypes[753]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81317,7 +81877,7 @@ func (x *OutboundPolicy_TLSRoute) String() string {
 func (*OutboundPolicy_TLSRoute) ProtoMessage() {}
 
 func (x *OutboundPolicy_TLSRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[748]
+	mi := &file_modal_proto_api_proto_msgTypes[753]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81423,7 +81983,7 @@ type OutboundPolicy_HTTPSRoute struct {
 
 func (x *OutboundPolicy_HTTPSRoute) Reset() {
 	*x = OutboundPolicy_HTTPSRoute{}
-	mi := &file_modal_proto_api_proto_msgTypes[749]
+	mi := &file_modal_proto_api_proto_msgTypes[754]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81435,7 +81995,7 @@ func (x *OutboundPolicy_HTTPSRoute) String() string {
 func (*OutboundPolicy_HTTPSRoute) ProtoMessage() {}
 
 func (x *OutboundPolicy_HTTPSRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[749]
+	mi := &file_modal_proto_api_proto_msgTypes[754]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81551,7 +82111,7 @@ type OutboundPolicy_AnyRoute struct {
 
 func (x *OutboundPolicy_AnyRoute) Reset() {
 	*x = OutboundPolicy_AnyRoute{}
-	mi := &file_modal_proto_api_proto_msgTypes[750]
+	mi := &file_modal_proto_api_proto_msgTypes[755]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81563,7 +82123,7 @@ func (x *OutboundPolicy_AnyRoute) String() string {
 func (*OutboundPolicy_AnyRoute) ProtoMessage() {}
 
 func (x *OutboundPolicy_AnyRoute) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[750]
+	mi := &file_modal_proto_api_proto_msgTypes[755]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81620,7 +82180,7 @@ type OutboundPolicy_HeaderReplacement struct {
 
 func (x *OutboundPolicy_HeaderReplacement) Reset() {
 	*x = OutboundPolicy_HeaderReplacement{}
-	mi := &file_modal_proto_api_proto_msgTypes[751]
+	mi := &file_modal_proto_api_proto_msgTypes[756]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81632,7 +82192,7 @@ func (x *OutboundPolicy_HeaderReplacement) String() string {
 func (*OutboundPolicy_HeaderReplacement) ProtoMessage() {}
 
 func (x *OutboundPolicy_HeaderReplacement) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[751]
+	mi := &file_modal_proto_api_proto_msgTypes[756]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81770,7 +82330,7 @@ func (b0 OutboundPolicy_HeaderReplacement_builder) Build() *OutboundPolicy_Heade
 type case_OutboundPolicy_HeaderReplacement_Secret protoreflect.FieldNumber
 
 func (x case_OutboundPolicy_HeaderReplacement_Secret) String() string {
-	md := file_modal_proto_api_proto_msgTypes[751].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[756].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -81804,7 +82364,7 @@ type OutboundPolicy_Redirect struct {
 
 func (x *OutboundPolicy_Redirect) Reset() {
 	*x = OutboundPolicy_Redirect{}
-	mi := &file_modal_proto_api_proto_msgTypes[752]
+	mi := &file_modal_proto_api_proto_msgTypes[757]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -81816,7 +82376,7 @@ func (x *OutboundPolicy_Redirect) String() string {
 func (*OutboundPolicy_Redirect) ProtoMessage() {}
 
 func (x *OutboundPolicy_Redirect) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[752]
+	mi := &file_modal_proto_api_proto_msgTypes[757]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -81981,7 +82541,7 @@ func (b0 OutboundPolicy_Redirect_builder) Build() *OutboundPolicy_Redirect {
 type case_OutboundPolicy_Redirect_Redirect protoreflect.FieldNumber
 
 func (x case_OutboundPolicy_Redirect_Redirect) String() string {
-	md := file_modal_proto_api_proto_msgTypes[752].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[757].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -82019,7 +82579,7 @@ type OutboundPolicy_Route struct {
 
 func (x *OutboundPolicy_Route) Reset() {
 	*x = OutboundPolicy_Route{}
-	mi := &file_modal_proto_api_proto_msgTypes[753]
+	mi := &file_modal_proto_api_proto_msgTypes[758]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82031,7 +82591,7 @@ func (x *OutboundPolicy_Route) String() string {
 func (*OutboundPolicy_Route) ProtoMessage() {}
 
 func (x *OutboundPolicy_Route) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[753]
+	mi := &file_modal_proto_api_proto_msgTypes[758]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82234,7 +82794,7 @@ func (b0 OutboundPolicy_Route_builder) Build() *OutboundPolicy_Route {
 type case_OutboundPolicy_Route_Route protoreflect.FieldNumber
 
 func (x case_OutboundPolicy_Route_Route) String() string {
-	md := file_modal_proto_api_proto_msgTypes[753].Descriptor()
+	md := file_modal_proto_api_proto_msgTypes[758].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -82278,7 +82838,7 @@ type OutboundPolicy_TLSDecryption struct {
 
 func (x *OutboundPolicy_TLSDecryption) Reset() {
 	*x = OutboundPolicy_TLSDecryption{}
-	mi := &file_modal_proto_api_proto_msgTypes[754]
+	mi := &file_modal_proto_api_proto_msgTypes[759]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82290,7 +82850,7 @@ func (x *OutboundPolicy_TLSDecryption) String() string {
 func (*OutboundPolicy_TLSDecryption) ProtoMessage() {}
 
 func (x *OutboundPolicy_TLSDecryption) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[754]
+	mi := &file_modal_proto_api_proto_msgTypes[759]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82337,7 +82897,7 @@ type OutboundPolicy_Redirect_Block struct {
 
 func (x *OutboundPolicy_Redirect_Block) Reset() {
 	*x = OutboundPolicy_Redirect_Block{}
-	mi := &file_modal_proto_api_proto_msgTypes[756]
+	mi := &file_modal_proto_api_proto_msgTypes[761]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82349,7 +82909,7 @@ func (x *OutboundPolicy_Redirect_Block) String() string {
 func (*OutboundPolicy_Redirect_Block) ProtoMessage() {}
 
 func (x *OutboundPolicy_Redirect_Block) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[756]
+	mi := &file_modal_proto_api_proto_msgTypes[761]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82381,7 +82941,7 @@ type OutboundPolicy_Redirect_ViaProxy struct {
 
 func (x *OutboundPolicy_Redirect_ViaProxy) Reset() {
 	*x = OutboundPolicy_Redirect_ViaProxy{}
-	mi := &file_modal_proto_api_proto_msgTypes[757]
+	mi := &file_modal_proto_api_proto_msgTypes[762]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82393,7 +82953,7 @@ func (x *OutboundPolicy_Redirect_ViaProxy) String() string {
 func (*OutboundPolicy_Redirect_ViaProxy) ProtoMessage() {}
 
 func (x *OutboundPolicy_Redirect_ViaProxy) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[757]
+	mi := &file_modal_proto_api_proto_msgTypes[762]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82438,7 +82998,7 @@ type OutboundPolicy_Redirect_ViaSidecar struct {
 
 func (x *OutboundPolicy_Redirect_ViaSidecar) Reset() {
 	*x = OutboundPolicy_Redirect_ViaSidecar{}
-	mi := &file_modal_proto_api_proto_msgTypes[758]
+	mi := &file_modal_proto_api_proto_msgTypes[763]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82450,7 +83010,7 @@ func (x *OutboundPolicy_Redirect_ViaSidecar) String() string {
 func (*OutboundPolicy_Redirect_ViaSidecar) ProtoMessage() {}
 
 func (x *OutboundPolicy_Redirect_ViaSidecar) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[758]
+	mi := &file_modal_proto_api_proto_msgTypes[763]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82495,7 +83055,7 @@ type Probe_ExecCommand struct {
 
 func (x *Probe_ExecCommand) Reset() {
 	*x = Probe_ExecCommand{}
-	mi := &file_modal_proto_api_proto_msgTypes[759]
+	mi := &file_modal_proto_api_proto_msgTypes[764]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82507,7 +83067,7 @@ func (x *Probe_ExecCommand) String() string {
 func (*Probe_ExecCommand) ProtoMessage() {}
 
 func (x *Probe_ExecCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[759]
+	mi := &file_modal_proto_api_proto_msgTypes[764]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82558,7 +83118,7 @@ type QueueListResponse_QueueInfo struct {
 
 func (x *QueueListResponse_QueueInfo) Reset() {
 	*x = QueueListResponse_QueueInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[760]
+	mi := &file_modal_proto_api_proto_msgTypes[765]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82570,7 +83130,7 @@ func (x *QueueListResponse_QueueInfo) String() string {
 func (*QueueListResponse_QueueInfo) ProtoMessage() {}
 
 func (x *QueueListResponse_QueueInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[760]
+	mi := &file_modal_proto_api_proto_msgTypes[765]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82692,7 +83252,7 @@ type ResourceInfo_ResourceValue struct {
 
 func (x *ResourceInfo_ResourceValue) Reset() {
 	*x = ResourceInfo_ResourceValue{}
-	mi := &file_modal_proto_api_proto_msgTypes[761]
+	mi := &file_modal_proto_api_proto_msgTypes[766]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82704,7 +83264,7 @@ func (x *ResourceInfo_ResourceValue) String() string {
 func (*ResourceInfo_ResourceValue) ProtoMessage() {}
 
 func (x *ResourceInfo_ResourceValue) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[761]
+	mi := &file_modal_proto_api_proto_msgTypes[766]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82763,7 +83323,7 @@ type SandboxGetEventsRequest_Range struct {
 
 func (x *SandboxGetEventsRequest_Range) Reset() {
 	*x = SandboxGetEventsRequest_Range{}
-	mi := &file_modal_proto_api_proto_msgTypes[767]
+	mi := &file_modal_proto_api_proto_msgTypes[772]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82775,7 +83335,7 @@ func (x *SandboxGetEventsRequest_Range) String() string {
 func (*SandboxGetEventsRequest_Range) ProtoMessage() {}
 
 func (x *SandboxGetEventsRequest_Range) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[767]
+	mi := &file_modal_proto_api_proto_msgTypes[772]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82855,7 +83415,7 @@ type SandboxGetEventsRequest_Tail struct {
 
 func (x *SandboxGetEventsRequest_Tail) Reset() {
 	*x = SandboxGetEventsRequest_Tail{}
-	mi := &file_modal_proto_api_proto_msgTypes[768]
+	mi := &file_modal_proto_api_proto_msgTypes[773]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82867,7 +83427,7 @@ func (x *SandboxGetEventsRequest_Tail) String() string {
 func (*SandboxGetEventsRequest_Tail) ProtoMessage() {}
 
 func (x *SandboxGetEventsRequest_Tail) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[768]
+	mi := &file_modal_proto_api_proto_msgTypes[773]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82913,7 +83473,7 @@ type SandboxGetExitSnapshotResponse_Success struct {
 
 func (x *SandboxGetExitSnapshotResponse_Success) Reset() {
 	*x = SandboxGetExitSnapshotResponse_Success{}
-	mi := &file_modal_proto_api_proto_msgTypes[769]
+	mi := &file_modal_proto_api_proto_msgTypes[774]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82925,7 +83485,7 @@ func (x *SandboxGetExitSnapshotResponse_Success) String() string {
 func (*SandboxGetExitSnapshotResponse_Success) ProtoMessage() {}
 
 func (x *SandboxGetExitSnapshotResponse_Success) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[769]
+	mi := &file_modal_proto_api_proto_msgTypes[774]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -82969,7 +83529,7 @@ type SandboxGetExitSnapshotResponse_Pending struct {
 
 func (x *SandboxGetExitSnapshotResponse_Pending) Reset() {
 	*x = SandboxGetExitSnapshotResponse_Pending{}
-	mi := &file_modal_proto_api_proto_msgTypes[770]
+	mi := &file_modal_proto_api_proto_msgTypes[775]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -82981,7 +83541,7 @@ func (x *SandboxGetExitSnapshotResponse_Pending) String() string {
 func (*SandboxGetExitSnapshotResponse_Pending) ProtoMessage() {}
 
 func (x *SandboxGetExitSnapshotResponse_Pending) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[770]
+	mi := &file_modal_proto_api_proto_msgTypes[775]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83014,7 +83574,7 @@ type SandboxGetExitSnapshotResponse_Error struct {
 
 func (x *SandboxGetExitSnapshotResponse_Error) Reset() {
 	*x = SandboxGetExitSnapshotResponse_Error{}
-	mi := &file_modal_proto_api_proto_msgTypes[771]
+	mi := &file_modal_proto_api_proto_msgTypes[776]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83026,7 +83586,7 @@ func (x *SandboxGetExitSnapshotResponse_Error) String() string {
 func (*SandboxGetExitSnapshotResponse_Error) ProtoMessage() {}
 
 func (x *SandboxGetExitSnapshotResponse_Error) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[771]
+	mi := &file_modal_proto_api_proto_msgTypes[776]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83086,7 +83646,7 @@ type SandboxGetStatsResponse_ResourceStats struct {
 
 func (x *SandboxGetStatsResponse_ResourceStats) Reset() {
 	*x = SandboxGetStatsResponse_ResourceStats{}
-	mi := &file_modal_proto_api_proto_msgTypes[773]
+	mi := &file_modal_proto_api_proto_msgTypes[778]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83098,7 +83658,7 @@ func (x *SandboxGetStatsResponse_ResourceStats) String() string {
 func (*SandboxGetStatsResponse_ResourceStats) ProtoMessage() {}
 
 func (x *SandboxGetStatsResponse_ResourceStats) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[773]
+	mi := &file_modal_proto_api_proto_msgTypes[778]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83174,7 +83734,7 @@ type SandboxStatsGroup_TagValue struct {
 
 func (x *SandboxStatsGroup_TagValue) Reset() {
 	*x = SandboxStatsGroup_TagValue{}
-	mi := &file_modal_proto_api_proto_msgTypes[777]
+	mi := &file_modal_proto_api_proto_msgTypes[782]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83186,7 +83746,7 @@ func (x *SandboxStatsGroup_TagValue) String() string {
 func (*SandboxStatsGroup_TagValue) ProtoMessage() {}
 
 func (x *SandboxStatsGroup_TagValue) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[777]
+	mi := &file_modal_proto_api_proto_msgTypes[782]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83251,7 +83811,7 @@ type Schedule_Cron struct {
 
 func (x *Schedule_Cron) Reset() {
 	*x = Schedule_Cron{}
-	mi := &file_modal_proto_api_proto_msgTypes[781]
+	mi := &file_modal_proto_api_proto_msgTypes[786]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83263,7 +83823,7 @@ func (x *Schedule_Cron) String() string {
 func (*Schedule_Cron) ProtoMessage() {}
 
 func (x *Schedule_Cron) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[781]
+	mi := &file_modal_proto_api_proto_msgTypes[786]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83327,7 +83887,7 @@ type Schedule_Period struct {
 
 func (x *Schedule_Period) Reset() {
 	*x = Schedule_Period{}
-	mi := &file_modal_proto_api_proto_msgTypes[782]
+	mi := &file_modal_proto_api_proto_msgTypes[787]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83339,7 +83899,7 @@ func (x *Schedule_Period) String() string {
 func (*Schedule_Period) ProtoMessage() {}
 
 func (x *Schedule_Period) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[782]
+	mi := &file_modal_proto_api_proto_msgTypes[787]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83465,7 +84025,7 @@ type SecretUpdateRequest_Update struct {
 
 func (x *SecretUpdateRequest_Update) Reset() {
 	*x = SecretUpdateRequest_Update{}
-	mi := &file_modal_proto_api_proto_msgTypes[785]
+	mi := &file_modal_proto_api_proto_msgTypes[790]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83477,7 +84037,7 @@ func (x *SecretUpdateRequest_Update) String() string {
 func (*SecretUpdateRequest_Update) ProtoMessage() {}
 
 func (x *SecretUpdateRequest_Update) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[785]
+	mi := &file_modal_proto_api_proto_msgTypes[790]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83555,7 +84115,7 @@ type ServerCountRequestsResponse_RequestBucket struct {
 
 func (x *ServerCountRequestsResponse_RequestBucket) Reset() {
 	*x = ServerCountRequestsResponse_RequestBucket{}
-	mi := &file_modal_proto_api_proto_msgTypes[786]
+	mi := &file_modal_proto_api_proto_msgTypes[791]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83567,7 +84127,7 @@ func (x *ServerCountRequestsResponse_RequestBucket) String() string {
 func (*ServerCountRequestsResponse_RequestBucket) ProtoMessage() {}
 
 func (x *ServerCountRequestsResponse_RequestBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[786]
+	mi := &file_modal_proto_api_proto_msgTypes[791]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83640,7 +84200,7 @@ type ServerGetTimeRangeStatsResponse_ServerInferenceStats struct {
 
 func (x *ServerGetTimeRangeStatsResponse_ServerInferenceStats) Reset() {
 	*x = ServerGetTimeRangeStatsResponse_ServerInferenceStats{}
-	mi := &file_modal_proto_api_proto_msgTypes[787]
+	mi := &file_modal_proto_api_proto_msgTypes[792]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83652,7 +84212,7 @@ func (x *ServerGetTimeRangeStatsResponse_ServerInferenceStats) String() string {
 func (*ServerGetTimeRangeStatsResponse_ServerInferenceStats) ProtoMessage() {}
 
 func (x *ServerGetTimeRangeStatsResponse_ServerInferenceStats) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[787]
+	mi := &file_modal_proto_api_proto_msgTypes[792]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83741,7 +84301,7 @@ type ServerGetTimeRangeStatsResponse_ServerStatusCodeCount struct {
 
 func (x *ServerGetTimeRangeStatsResponse_ServerStatusCodeCount) Reset() {
 	*x = ServerGetTimeRangeStatsResponse_ServerStatusCodeCount{}
-	mi := &file_modal_proto_api_proto_msgTypes[788]
+	mi := &file_modal_proto_api_proto_msgTypes[793]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83753,7 +84313,7 @@ func (x *ServerGetTimeRangeStatsResponse_ServerStatusCodeCount) String() string 
 func (*ServerGetTimeRangeStatsResponse_ServerStatusCodeCount) ProtoMessage() {}
 
 func (x *ServerGetTimeRangeStatsResponse_ServerStatusCodeCount) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[788]
+	mi := &file_modal_proto_api_proto_msgTypes[793]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83813,7 +84373,7 @@ type ServerRequestFetchRequest_Range struct {
 
 func (x *ServerRequestFetchRequest_Range) Reset() {
 	*x = ServerRequestFetchRequest_Range{}
-	mi := &file_modal_proto_api_proto_msgTypes[793]
+	mi := &file_modal_proto_api_proto_msgTypes[798]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83825,7 +84385,7 @@ func (x *ServerRequestFetchRequest_Range) String() string {
 func (*ServerRequestFetchRequest_Range) ProtoMessage() {}
 
 func (x *ServerRequestFetchRequest_Range) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[793]
+	mi := &file_modal_proto_api_proto_msgTypes[798]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83919,7 +84479,7 @@ type ServerRequestFetchRequest_Tail struct {
 
 func (x *ServerRequestFetchRequest_Tail) Reset() {
 	*x = ServerRequestFetchRequest_Tail{}
-	mi := &file_modal_proto_api_proto_msgTypes[794]
+	mi := &file_modal_proto_api_proto_msgTypes[799]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83931,7 +84491,7 @@ func (x *ServerRequestFetchRequest_Tail) String() string {
 func (*ServerRequestFetchRequest_Tail) ProtoMessage() {}
 
 func (x *ServerRequestFetchRequest_Tail) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[794]
+	mi := &file_modal_proto_api_proto_msgTypes[799]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -83981,7 +84541,7 @@ type ServiceUser_EnvironmentRoleEntry struct {
 
 func (x *ServiceUser_EnvironmentRoleEntry) Reset() {
 	*x = ServiceUser_EnvironmentRoleEntry{}
-	mi := &file_modal_proto_api_proto_msgTypes[795]
+	mi := &file_modal_proto_api_proto_msgTypes[800]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -83993,7 +84553,7 @@ func (x *ServiceUser_EnvironmentRoleEntry) String() string {
 func (*ServiceUser_EnvironmentRoleEntry) ProtoMessage() {}
 
 func (x *ServiceUser_EnvironmentRoleEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[795]
+	mi := &file_modal_proto_api_proto_msgTypes[800]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84104,7 +84664,7 @@ type ServiceUser_TokenMetadata struct {
 
 func (x *ServiceUser_TokenMetadata) Reset() {
 	*x = ServiceUser_TokenMetadata{}
-	mi := &file_modal_proto_api_proto_msgTypes[796]
+	mi := &file_modal_proto_api_proto_msgTypes[801]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84116,7 +84676,7 @@ func (x *ServiceUser_TokenMetadata) String() string {
 func (*ServiceUser_TokenMetadata) ProtoMessage() {}
 
 func (x *ServiceUser_TokenMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[796]
+	mi := &file_modal_proto_api_proto_msgTypes[801]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84188,7 +84748,7 @@ type ServiceUserRotateResponse_RotationInfo struct {
 
 func (x *ServiceUserRotateResponse_RotationInfo) Reset() {
 	*x = ServiceUserRotateResponse_RotationInfo{}
-	mi := &file_modal_proto_api_proto_msgTypes[797]
+	mi := &file_modal_proto_api_proto_msgTypes[802]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84200,7 +84760,7 @@ func (x *ServiceUserRotateResponse_RotationInfo) String() string {
 func (*ServiceUserRotateResponse_RotationInfo) ProtoMessage() {}
 
 func (x *ServiceUserRotateResponse_RotationInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[797]
+	mi := &file_modal_proto_api_proto_msgTypes[802]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84297,7 +84857,7 @@ type TemplateListResponse_TemplateListItem struct {
 
 func (x *TemplateListResponse_TemplateListItem) Reset() {
 	*x = TemplateListResponse_TemplateListItem{}
-	mi := &file_modal_proto_api_proto_msgTypes[800]
+	mi := &file_modal_proto_api_proto_msgTypes[805]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84309,7 +84869,7 @@ func (x *TemplateListResponse_TemplateListItem) String() string {
 func (*TemplateListResponse_TemplateListItem) ProtoMessage() {}
 
 func (x *TemplateListResponse_TemplateListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[800]
+	mi := &file_modal_proto_api_proto_msgTypes[805]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84393,7 +84953,7 @@ type TokensListResponse_Token struct {
 
 func (x *TokensListResponse_Token) Reset() {
 	*x = TokensListResponse_Token{}
-	mi := &file_modal_proto_api_proto_msgTypes[801]
+	mi := &file_modal_proto_api_proto_msgTypes[806]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84405,7 +84965,7 @@ func (x *TokensListResponse_Token) String() string {
 func (*TokensListResponse_Token) ProtoMessage() {}
 
 func (x *TokensListResponse_Token) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[801]
+	mi := &file_modal_proto_api_proto_msgTypes[806]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84614,7 +85174,7 @@ type VolumePutFiles2Request_File struct {
 
 func (x *VolumePutFiles2Request_File) Reset() {
 	*x = VolumePutFiles2Request_File{}
-	mi := &file_modal_proto_api_proto_msgTypes[803]
+	mi := &file_modal_proto_api_proto_msgTypes[808]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84626,7 +85186,7 @@ func (x *VolumePutFiles2Request_File) String() string {
 func (*VolumePutFiles2Request_File) ProtoMessage() {}
 
 func (x *VolumePutFiles2Request_File) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[803]
+	mi := &file_modal_proto_api_proto_msgTypes[808]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84736,7 +85296,7 @@ type VolumePutFiles2Request_Block struct {
 
 func (x *VolumePutFiles2Request_Block) Reset() {
 	*x = VolumePutFiles2Request_Block{}
-	mi := &file_modal_proto_api_proto_msgTypes[804]
+	mi := &file_modal_proto_api_proto_msgTypes[809]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84748,7 +85308,7 @@ func (x *VolumePutFiles2Request_Block) String() string {
 func (*VolumePutFiles2Request_Block) ProtoMessage() {}
 
 func (x *VolumePutFiles2Request_Block) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[804]
+	mi := &file_modal_proto_api_proto_msgTypes[809]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -84838,7 +85398,7 @@ type VolumePutFiles2Response_MissingBlock struct {
 
 func (x *VolumePutFiles2Response_MissingBlock) Reset() {
 	*x = VolumePutFiles2Response_MissingBlock{}
-	mi := &file_modal_proto_api_proto_msgTypes[805]
+	mi := &file_modal_proto_api_proto_msgTypes[810]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -84850,7 +85410,7 @@ func (x *VolumePutFiles2Response_MissingBlock) String() string {
 func (*VolumePutFiles2Response_MissingBlock) ProtoMessage() {}
 
 func (x *VolumePutFiles2Response_MissingBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_api_proto_msgTypes[805]
+	mi := &file_modal_proto_api_proto_msgTypes[810]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -87882,7 +88442,11 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12?\n" +
 	"\bmetadata\x18\x04 \x01(\v2#.modal.client.SandboxHandleMetadataR\bmetadata\x12U\n" +
 	"\x15command_router_access\x18\x05 \x01(\v2!.modal.client.CommandRouterAccessR\x13commandRouterAccess\x12#\n" +
-	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\xbc\x01\n" +
+	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\x9b\x01\n" +
+	"\fSandboxEntry\x125\n" +
+	"\asandbox\x18\x01 \x01(\v2\x19.modal.client.SandboxInfoH\x00R\asandbox\x12L\n" +
+	"\x12persistent_sandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoH\x00R\x11persistentSandboxB\x06\n" +
+	"\x04kind\"\xbc\x01\n" +
 	"\fSandboxEvent\x124\n" +
 	"\x04exec\x18\x01 \x01(\v2\x1e.modal.client.SandboxExecEventH\x00R\x04exec\x121\n" +
 	"\x03tcp\x18\x02 \x01(\v2\x1d.modal.client.SandboxTcpEventH\x00R\x03tcp\x124\n" +
@@ -87904,7 +88468,14 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"_exit_codeB\v\n" +
 	"\t_bytes_inB\x0f\n" +
 	"\r_bytes_stdoutB\x0f\n" +
-	"\r_bytes_stderr\"l\n" +
+	"\r_bytes_stderr\"\xa2\x01\n" +
+	"\x17SandboxGetByNameRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\bapp_name\x18\x02 \x01(\tR\aappName\x12)\n" +
+	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\x12-\n" +
+	"\x12include_terminated\x18\x04 \x01(\bR\x11includeTerminated\"P\n" +
+	"\x18SandboxGetByNameResponse\x124\n" +
+	"\asandbox\x18\x01 \x01(\v2\x1a.modal.client.SandboxEntryR\asandbox\"l\n" +
 	"$SandboxGetCommandRouterAccessRequest\x12\x1f\n" +
 	"\n" +
 	"sandbox_id\x18\x01 \x01(\tH\x00R\tsandboxId\x12\x19\n" +
@@ -88093,7 +88664,16 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x06status\x18\x11 \x01(\v2\x1b.modal.client.SandboxStatusR\x06statusB\x14\n" +
 	"\x12_idle_timeout_secsB\v\n" +
 	"\t_ready_atB\x12\n" +
-	"\x10_readiness_probeJ\x04\b\x02\x10\x03\"\xda\x01\n" +
+	"\x10_readiness_probeJ\x04\b\x02\x10\x03\"\xab\x01\n" +
+	"\x16SandboxListPageRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12,\n" +
+	"\x04tags\x18\x02 \x03(\v2\x18.modal.client.SandboxTagR\x04tags\x12-\n" +
+	"\x12include_terminated\x18\x03 \x01(\bR\x11includeTerminated\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"{\n" +
+	"\x17SandboxListPageResponse\x128\n" +
+	"\tsandboxes\x18\x01 \x03(\v2\x1a.modal.client.SandboxEntryR\tsandboxes\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xda\x01\n" +
 	"\x12SandboxListRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12)\n" +
 	"\x10before_timestamp\x18\x02 \x01(\x01R\x0fbeforeTimestamp\x12)\n" +
@@ -88705,7 +89285,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x12current_sandbox_id\x18\x02 \x01(\tH\x00R\x10currentSandboxId\x88\x01\x01\x12?\n" +
 	"\rterminated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\fterminatedAt\x125\n" +
 	"\asandbox\x18\x04 \x01(\v2\x1b.modal.client.SxSandboxInfoR\asandboxB\x15\n" +
-	"\x13_current_sandbox_id\"\xc5\x03\n" +
+	"\x13_current_sandbox_id\"\x94\x04\n" +
 	"\rSxSandboxInfo\x12\x13\n" +
 	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x121\n" +
 	"\x12current_sandbox_id\x18\x02 \x01(\tH\x00R\x10currentSandboxId\x88\x01\x01\x12?\n" +
@@ -88717,7 +89297,10 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\ftimeout_secs\x18\b \x01(\rR\vtimeoutSecs\x126\n" +
 	"\x17current_session_expired\x18\t \x01(\bR\x15currentSessionExpired\x12,\n" +
 	"\x04tags\x18\n" +
-	" \x03(\v2\x18.modal.client.SandboxTagR\x04tagsB\x15\n" +
+	" \x03(\v2\x18.modal.client.SandboxTagR\x04tags\x129\n" +
+	"\n" +
+	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
+	"\x04name\x18\f \x01(\tR\x04nameB\x15\n" +
 	"\x13_current_sandbox_id\"o\n" +
 	"\x13SxSandboxNameLookup\x12\x19\n" +
 	"\bapp_name\x18\x01 \x01(\tR\aappName\x12)\n" +
@@ -89609,7 +90192,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x15WEBHOOK_TYPE_ASGI_APP\x10\x01\x12\x19\n" +
 	"\x15WEBHOOK_TYPE_FUNCTION\x10\x02\x12\x19\n" +
 	"\x15WEBHOOK_TYPE_WSGI_APP\x10\x03\x12\x1b\n" +
-	"\x17WEBHOOK_TYPE_WEB_SERVER\x10\x042\x9a\xdd\x01\n" +
+	"\x17WEBHOOK_TYPE_WEB_SERVER\x10\x042\xdd\xde\x01\n" +
 	"\vModalClient\x12W\n" +
 	"\x13AppClientDisconnect\x12(.modal.client.AppClientDisconnectRequest\x1a\x16.google.protobuf.Empty\x12U\n" +
 	"\fAppCountLogs\x12!.modal.client.AppCountLogsRequest\x1a\".modal.client.AppCountLogsResponse\x12L\n" +
@@ -89793,7 +90376,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\rSandboxCreate\x12\".modal.client.SandboxCreateRequest\x1a#.modal.client.SandboxCreateResponse\x12|\n" +
 	"\x19SandboxCreateConnectToken\x12..modal.client.SandboxCreateConnectTokenRequest\x1a/.modal.client.SandboxCreateConnectTokenResponse\x12~\n" +
 	"\x1bSandboxCreateConnectTokenV2\x12..modal.client.SandboxCreateConnectTokenRequest\x1a/.modal.client.SandboxCreateConnectTokenResponse\x12^\n" +
-	"\x0fSandboxCreateV2\x12$.modal.client.SandboxCreateV2Request\x1a%.modal.client.SandboxCreateV2Response\x12\x88\x01\n" +
+	"\x0fSandboxCreateV2\x12$.modal.client.SandboxCreateV2Request\x1a%.modal.client.SandboxCreateV2Response\x12a\n" +
+	"\x10SandboxGetByName\x12%.modal.client.SandboxGetByNameRequest\x1a&.modal.client.SandboxGetByNameResponse\x12\x88\x01\n" +
 	"\x1dSandboxGetCommandRouterAccess\x122.modal.client.SandboxGetCommandRouterAccessRequest\x1a3.modal.client.SandboxGetCommandRouterAccessResponse\x12a\n" +
 	"\x10SandboxGetEvents\x12%.modal.client.SandboxGetEventsRequest\x1a&.modal.client.SandboxGetEventsResponse\x12s\n" +
 	"\x16SandboxGetExitSnapshot\x12+.modal.client.SandboxGetExitSnapshotRequest\x1a,.modal.client.SandboxGetExitSnapshotResponse\x12u\n" +
@@ -89810,7 +90394,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x18SandboxGetTimeRangeStats\x12-.modal.client.SandboxGetTimeRangeStatsRequest\x1a..modal.client.SandboxGetTimeRangeStatsResponse\x12d\n" +
 	"\x11SandboxGetTunnels\x12&.modal.client.SandboxGetTunnelsRequest\x1a'.modal.client.SandboxGetTunnelsResponse\x12f\n" +
 	"\x13SandboxGetTunnelsV2\x12&.modal.client.SandboxGetTunnelsRequest\x1a'.modal.client.SandboxGetTunnelsResponse\x12R\n" +
-	"\vSandboxList\x12 .modal.client.SandboxListRequest\x1a!.modal.client.SandboxListResponse\x12T\n" +
+	"\vSandboxList\x12 .modal.client.SandboxListRequest\x1a!.modal.client.SandboxListResponse\x12^\n" +
+	"\x0fSandboxListPage\x12$.modal.client.SandboxListPageRequest\x1a%.modal.client.SandboxListPageResponse\x12T\n" +
 	"\rSandboxListV2\x12 .modal.client.SandboxListRequest\x1a!.modal.client.SandboxListResponse\x12[\n" +
 	"\x0eSandboxRestore\x12#.modal.client.SandboxRestoreRequest\x1a$.modal.client.SandboxRestoreResponse\x12a\n" +
 	"\x10SandboxRestoreV2\x12%.modal.client.SandboxRestoreV2Request\x1a&.modal.client.SandboxRestoreV2Response\x12[\n" +
@@ -89928,7 +90513,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x11WorkspaceSettings\x12\x16.google.protobuf.Empty\x1a'.modal.client.WorkspaceSettingsResponseB&Z$github.com/modal-labs/modal/go/protob\x06proto3"
 
 var file_modal_proto_api_proto_enumTypes = make([]protoimpl.EnumInfo, 75)
-var file_modal_proto_api_proto_msgTypes = make([]protoimpl.MessageInfo, 813)
+var file_modal_proto_api_proto_msgTypes = make([]protoimpl.MessageInfo, 818)
 var file_modal_proto_api_proto_goTypes = []any{
 	(AppDeployVisibility)(0),                      // 0: modal.client.AppDeployVisibility
 	(AppDisconnectReason)(0),                      // 1: modal.client.AppDisconnectReason
@@ -90447,407 +91032,412 @@ var file_modal_proto_api_proto_goTypes = []any{
 	(*SandboxCreateResponse)(nil),                          // 514: modal.client.SandboxCreateResponse
 	(*SandboxCreateV2Request)(nil),                         // 515: modal.client.SandboxCreateV2Request
 	(*SandboxCreateV2Response)(nil),                        // 516: modal.client.SandboxCreateV2Response
-	(*SandboxEvent)(nil),                                   // 517: modal.client.SandboxEvent
-	(*SandboxExecEvent)(nil),                               // 518: modal.client.SandboxExecEvent
-	(*SandboxGetCommandRouterAccessRequest)(nil),           // 519: modal.client.SandboxGetCommandRouterAccessRequest
-	(*SandboxGetCommandRouterAccessResponse)(nil),          // 520: modal.client.SandboxGetCommandRouterAccessResponse
-	(*SandboxGetEventsRequest)(nil),                        // 521: modal.client.SandboxGetEventsRequest
-	(*SandboxGetEventsResponse)(nil),                       // 522: modal.client.SandboxGetEventsResponse
-	(*SandboxGetExitSnapshotRequest)(nil),                  // 523: modal.client.SandboxGetExitSnapshotRequest
-	(*SandboxGetExitSnapshotResponse)(nil),                 // 524: modal.client.SandboxGetExitSnapshotResponse
-	(*SandboxGetFromNameRequest)(nil),                      // 525: modal.client.SandboxGetFromNameRequest
-	(*SandboxGetFromNameResponse)(nil),                     // 526: modal.client.SandboxGetFromNameResponse
-	(*SandboxGetLogsRequest)(nil),                          // 527: modal.client.SandboxGetLogsRequest
-	(*SandboxGetResourceUsageRequest)(nil),                 // 528: modal.client.SandboxGetResourceUsageRequest
-	(*SandboxGetResourceUsageResponse)(nil),                // 529: modal.client.SandboxGetResourceUsageResponse
-	(*SandboxGetStatsRequest)(nil),                         // 530: modal.client.SandboxGetStatsRequest
-	(*SandboxGetStatsResponse)(nil),                        // 531: modal.client.SandboxGetStatsResponse
-	(*SandboxGetStatusRequest)(nil),                        // 532: modal.client.SandboxGetStatusRequest
-	(*SandboxGetStatusResponse)(nil),                       // 533: modal.client.SandboxGetStatusResponse
-	(*SandboxGetTaskIdRequest)(nil),                        // 534: modal.client.SandboxGetTaskIdRequest
-	(*SandboxGetTaskIdResponse)(nil),                       // 535: modal.client.SandboxGetTaskIdResponse
-	(*SandboxGetTimeRangeStatsRequest)(nil),                // 536: modal.client.SandboxGetTimeRangeStatsRequest
-	(*SandboxGetTimeRangeStatsResponse)(nil),               // 537: modal.client.SandboxGetTimeRangeStatsResponse
-	(*SandboxGetTunnelsRequest)(nil),                       // 538: modal.client.SandboxGetTunnelsRequest
-	(*SandboxGetTunnelsResponse)(nil),                      // 539: modal.client.SandboxGetTunnelsResponse
-	(*SandboxHandleMetadata)(nil),                          // 540: modal.client.SandboxHandleMetadata
-	(*SandboxHttpEvent)(nil),                               // 541: modal.client.SandboxHttpEvent
-	(*SandboxInfo)(nil),                                    // 542: modal.client.SandboxInfo
-	(*SandboxListRequest)(nil),                             // 543: modal.client.SandboxListRequest
-	(*SandboxListResponse)(nil),                            // 544: modal.client.SandboxListResponse
-	(*SandboxRestoreRequest)(nil),                          // 545: modal.client.SandboxRestoreRequest
-	(*SandboxRestoreResponse)(nil),                         // 546: modal.client.SandboxRestoreResponse
-	(*SandboxRestoreV2Request)(nil),                        // 547: modal.client.SandboxRestoreV2Request
-	(*SandboxRestoreV2Response)(nil),                       // 548: modal.client.SandboxRestoreV2Response
-	(*SandboxSetNameRequest)(nil),                          // 549: modal.client.SandboxSetNameRequest
-	(*SandboxSetNameResponse)(nil),                         // 550: modal.client.SandboxSetNameResponse
-	(*SandboxSetOutboundPolicyRequest)(nil),                // 551: modal.client.SandboxSetOutboundPolicyRequest
-	(*SandboxSetOutboundPolicyResponse)(nil),               // 552: modal.client.SandboxSetOutboundPolicyResponse
-	(*SandboxSnapshotDeleteRequest)(nil),                   // 553: modal.client.SandboxSnapshotDeleteRequest
-	(*SandboxSnapshotFsAsyncGetRequest)(nil),               // 554: modal.client.SandboxSnapshotFsAsyncGetRequest
-	(*SandboxSnapshotFsAsyncRequest)(nil),                  // 555: modal.client.SandboxSnapshotFsAsyncRequest
-	(*SandboxSnapshotFsAsyncResponse)(nil),                 // 556: modal.client.SandboxSnapshotFsAsyncResponse
-	(*SandboxSnapshotFsRequest)(nil),                       // 557: modal.client.SandboxSnapshotFsRequest
-	(*SandboxSnapshotFsResponse)(nil),                      // 558: modal.client.SandboxSnapshotFsResponse
-	(*SandboxSnapshotGetRequest)(nil),                      // 559: modal.client.SandboxSnapshotGetRequest
-	(*SandboxSnapshotGetResponse)(nil),                     // 560: modal.client.SandboxSnapshotGetResponse
-	(*SandboxSnapshotHandleMetadata)(nil),                  // 561: modal.client.SandboxSnapshotHandleMetadata
-	(*SandboxSnapshotRequest)(nil),                         // 562: modal.client.SandboxSnapshotRequest
-	(*SandboxSnapshotResponse)(nil),                        // 563: modal.client.SandboxSnapshotResponse
-	(*SandboxSnapshotWaitRequest)(nil),                     // 564: modal.client.SandboxSnapshotWaitRequest
-	(*SandboxSnapshotWaitResponse)(nil),                    // 565: modal.client.SandboxSnapshotWaitResponse
-	(*SandboxStatsGroup)(nil),                              // 566: modal.client.SandboxStatsGroup
-	(*SandboxStatus)(nil),                                  // 567: modal.client.SandboxStatus
-	(*SandboxStdinWriteRequest)(nil),                       // 568: modal.client.SandboxStdinWriteRequest
-	(*SandboxStdinWriteResponse)(nil),                      // 569: modal.client.SandboxStdinWriteResponse
-	(*SandboxTag)(nil),                                     // 570: modal.client.SandboxTag
-	(*SandboxTagsGetRequest)(nil),                          // 571: modal.client.SandboxTagsGetRequest
-	(*SandboxTagsGetResponse)(nil),                         // 572: modal.client.SandboxTagsGetResponse
-	(*SandboxTagsSetRequest)(nil),                          // 573: modal.client.SandboxTagsSetRequest
-	(*SandboxTcpEvent)(nil),                                // 574: modal.client.SandboxTcpEvent
-	(*SandboxTerminateRequest)(nil),                        // 575: modal.client.SandboxTerminateRequest
-	(*SandboxTerminateResponse)(nil),                       // 576: modal.client.SandboxTerminateResponse
-	(*SandboxWaitRequest)(nil),                             // 577: modal.client.SandboxWaitRequest
-	(*SandboxWaitResponse)(nil),                            // 578: modal.client.SandboxWaitResponse
-	(*SandboxWaitUntilReadyRequest)(nil),                   // 579: modal.client.SandboxWaitUntilReadyRequest
-	(*SandboxWaitUntilReadyResponse)(nil),                  // 580: modal.client.SandboxWaitUntilReadyResponse
-	(*Schedule)(nil),                                       // 581: modal.client.Schedule
-	(*SchedulerPlacement)(nil),                             // 582: modal.client.SchedulerPlacement
-	(*SecretCreateRequest)(nil),                            // 583: modal.client.SecretCreateRequest
-	(*SecretCreateResponse)(nil),                           // 584: modal.client.SecretCreateResponse
-	(*SecretDeleteRequest)(nil),                            // 585: modal.client.SecretDeleteRequest
-	(*SecretGetInfoRequest)(nil),                           // 586: modal.client.SecretGetInfoRequest
-	(*SecretGetInfoResponse)(nil),                          // 587: modal.client.SecretGetInfoResponse
-	(*SecretGetOrCreateRequest)(nil),                       // 588: modal.client.SecretGetOrCreateRequest
-	(*SecretGetOrCreateResponse)(nil),                      // 589: modal.client.SecretGetOrCreateResponse
-	(*SecretListItem)(nil),                                 // 590: modal.client.SecretListItem
-	(*SecretListRequest)(nil),                              // 591: modal.client.SecretListRequest
-	(*SecretListResponse)(nil),                             // 592: modal.client.SecretListResponse
-	(*SecretMetadata)(nil),                                 // 593: modal.client.SecretMetadata
-	(*SecretSource)(nil),                                   // 594: modal.client.SecretSource
-	(*SecretUpdateRequest)(nil),                            // 595: modal.client.SecretUpdateRequest
-	(*ServerCountRequestsRequest)(nil),                     // 596: modal.client.ServerCountRequestsRequest
-	(*ServerCountRequestsResponse)(nil),                    // 597: modal.client.ServerCountRequestsResponse
-	(*ServerGetMetricsRequest)(nil),                        // 598: modal.client.ServerGetMetricsRequest
-	(*ServerGetMetricsResponse)(nil),                       // 599: modal.client.ServerGetMetricsResponse
-	(*ServerGetTimeRangeStatsRequest)(nil),                 // 600: modal.client.ServerGetTimeRangeStatsRequest
-	(*ServerGetTimeRangeStatsResponse)(nil),                // 601: modal.client.ServerGetTimeRangeStatsResponse
-	(*ServerRequestFetchRequest)(nil),                      // 602: modal.client.ServerRequestFetchRequest
-	(*ServerRequestFetchResponse)(nil),                     // 603: modal.client.ServerRequestFetchResponse
-	(*ServerRequestInfo)(nil),                              // 604: modal.client.ServerRequestInfo
-	(*ServiceUser)(nil),                                    // 605: modal.client.ServiceUser
-	(*ServiceUserCreateRequest)(nil),                       // 606: modal.client.ServiceUserCreateRequest
-	(*ServiceUserCreateResponse)(nil),                      // 607: modal.client.ServiceUserCreateResponse
-	(*ServiceUserDeleteRequest)(nil),                       // 608: modal.client.ServiceUserDeleteRequest
-	(*ServiceUserIdentity)(nil),                            // 609: modal.client.ServiceUserIdentity
-	(*ServiceUserInfoRequest)(nil),                         // 610: modal.client.ServiceUserInfoRequest
-	(*ServiceUserInfoResponse)(nil),                        // 611: modal.client.ServiceUserInfoResponse
-	(*ServiceUserListResponse)(nil),                        // 612: modal.client.ServiceUserListResponse
-	(*ServiceUserRotateRequest)(nil),                       // 613: modal.client.ServiceUserRotateRequest
-	(*ServiceUserRotateResponse)(nil),                      // 614: modal.client.ServiceUserRotateResponse
-	(*SharedVolumeDeleteRequest)(nil),                      // 615: modal.client.SharedVolumeDeleteRequest
-	(*SharedVolumeGetFileRequest)(nil),                     // 616: modal.client.SharedVolumeGetFileRequest
-	(*SharedVolumeGetFileResponse)(nil),                    // 617: modal.client.SharedVolumeGetFileResponse
-	(*SharedVolumeGetOrCreateRequest)(nil),                 // 618: modal.client.SharedVolumeGetOrCreateRequest
-	(*SharedVolumeGetOrCreateResponse)(nil),                // 619: modal.client.SharedVolumeGetOrCreateResponse
-	(*SharedVolumeHeartbeatRequest)(nil),                   // 620: modal.client.SharedVolumeHeartbeatRequest
-	(*SharedVolumeListFilesRequest)(nil),                   // 621: modal.client.SharedVolumeListFilesRequest
-	(*SharedVolumeListFilesResponse)(nil),                  // 622: modal.client.SharedVolumeListFilesResponse
-	(*SharedVolumeListItem)(nil),                           // 623: modal.client.SharedVolumeListItem
-	(*SharedVolumeListRequest)(nil),                        // 624: modal.client.SharedVolumeListRequest
-	(*SharedVolumeListResponse)(nil),                       // 625: modal.client.SharedVolumeListResponse
-	(*SharedVolumeMount)(nil),                              // 626: modal.client.SharedVolumeMount
-	(*SharedVolumePutFileRequest)(nil),                     // 627: modal.client.SharedVolumePutFileRequest
-	(*SharedVolumePutFileResponse)(nil),                    // 628: modal.client.SharedVolumePutFileResponse
-	(*SharedVolumeRemoveFileRequest)(nil),                  // 629: modal.client.SharedVolumeRemoveFileRequest
-	(*SnapshotDeleteRequest)(nil),                          // 630: modal.client.SnapshotDeleteRequest
-	(*SnapshotDeleteResponse)(nil),                         // 631: modal.client.SnapshotDeleteResponse
-	(*SnapshotGetRequest)(nil),                             // 632: modal.client.SnapshotGetRequest
-	(*SnapshotGetResponse)(nil),                            // 633: modal.client.SnapshotGetResponse
-	(*SnapshotMetadata)(nil),                               // 634: modal.client.SnapshotMetadata
-	(*SnapshotSpec)(nil),                                   // 635: modal.client.SnapshotSpec
-	(*SnapshotWaitRequest)(nil),                            // 636: modal.client.SnapshotWaitRequest
-	(*SnapshotWaitResponse)(nil),                           // 637: modal.client.SnapshotWaitResponse
-	(*SpindleTokenMetricsLogRequest)(nil),                  // 638: modal.client.SpindleTokenMetricsLogRequest
-	(*StatsPercentile)(nil),                                // 639: modal.client.StatsPercentile
-	(*StatsPercentileDistribution)(nil),                    // 640: modal.client.StatsPercentileDistribution
-	(*StringMap)(nil),                                      // 641: modal.client.StringMap
-	(*SxSandboxCreateConnectTokenRequest)(nil),             // 642: modal.client.SxSandboxCreateConnectTokenRequest
-	(*SxSandboxCreateConnectTokenResponse)(nil),            // 643: modal.client.SxSandboxCreateConnectTokenResponse
-	(*SxSandboxCreateRequest)(nil),                         // 644: modal.client.SxSandboxCreateRequest
-	(*SxSandboxCreateResponse)(nil),                        // 645: modal.client.SxSandboxCreateResponse
-	(*SxSandboxGetRequest)(nil),                            // 646: modal.client.SxSandboxGetRequest
-	(*SxSandboxGetResponse)(nil),                           // 647: modal.client.SxSandboxGetResponse
-	(*SxSandboxInfo)(nil),                                  // 648: modal.client.SxSandboxInfo
-	(*SxSandboxNameLookup)(nil),                            // 649: modal.client.SxSandboxNameLookup
-	(*SxSandboxPauseRequest)(nil),                          // 650: modal.client.SxSandboxPauseRequest
-	(*SxSandboxPauseResponse)(nil),                         // 651: modal.client.SxSandboxPauseResponse
-	(*SxSandboxResumeRequest)(nil),                         // 652: modal.client.SxSandboxResumeRequest
-	(*SxSandboxResumeResponse)(nil),                        // 653: modal.client.SxSandboxResumeResponse
-	(*SxSandboxTerminateRequest)(nil),                      // 654: modal.client.SxSandboxTerminateRequest
-	(*SxSandboxTerminateResponse)(nil),                     // 655: modal.client.SxSandboxTerminateResponse
-	(*SxSandboxTunnelsListRequest)(nil),                    // 656: modal.client.SxSandboxTunnelsListRequest
-	(*SxSandboxTunnelsListResponse)(nil),                   // 657: modal.client.SxSandboxTunnelsListResponse
-	(*TaskClusterHelloRequest)(nil),                        // 658: modal.client.TaskClusterHelloRequest
-	(*TaskClusterHelloResponse)(nil),                       // 659: modal.client.TaskClusterHelloResponse
-	(*TaskCurrentInputsResponse)(nil),                      // 660: modal.client.TaskCurrentInputsResponse
-	(*TaskGetCommandRouterAccessRequest)(nil),              // 661: modal.client.TaskGetCommandRouterAccessRequest
-	(*TaskGetCommandRouterAccessResponse)(nil),             // 662: modal.client.TaskGetCommandRouterAccessResponse
-	(*TaskGetInfoRequest)(nil),                             // 663: modal.client.TaskGetInfoRequest
-	(*TaskGetInfoResponse)(nil),                            // 664: modal.client.TaskGetInfoResponse
-	(*TaskInfo)(nil),                                       // 665: modal.client.TaskInfo
-	(*TaskListRequest)(nil),                                // 666: modal.client.TaskListRequest
-	(*TaskListResponse)(nil),                               // 667: modal.client.TaskListResponse
-	(*TaskLogs)(nil),                                       // 668: modal.client.TaskLogs
-	(*TaskLogsBatch)(nil),                                  // 669: modal.client.TaskLogsBatch
-	(*TaskProgress)(nil),                                   // 670: modal.client.TaskProgress
-	(*TaskResultRequest)(nil),                              // 671: modal.client.TaskResultRequest
-	(*TaskStats)(nil),                                      // 672: modal.client.TaskStats
-	(*TaskTemplate)(nil),                                   // 673: modal.client.TaskTemplate
-	(*TemplateListRequest)(nil),                            // 674: modal.client.TemplateListRequest
-	(*TemplateListResponse)(nil),                           // 675: modal.client.TemplateListResponse
-	(*TokenCreateResponse)(nil),                            // 676: modal.client.TokenCreateResponse
-	(*TokenDeleteRequest)(nil),                             // 677: modal.client.TokenDeleteRequest
-	(*TokenDeleteResponse)(nil),                            // 678: modal.client.TokenDeleteResponse
-	(*TokenDisableRequest)(nil),                            // 679: modal.client.TokenDisableRequest
-	(*TokenEnableRequest)(nil),                             // 680: modal.client.TokenEnableRequest
-	(*TokenFlowCreateRequest)(nil),                         // 681: modal.client.TokenFlowCreateRequest
-	(*TokenFlowCreateResponse)(nil),                        // 682: modal.client.TokenFlowCreateResponse
-	(*TokenFlowWaitRequest)(nil),                           // 683: modal.client.TokenFlowWaitRequest
-	(*TokenFlowWaitResponse)(nil),                          // 684: modal.client.TokenFlowWaitResponse
-	(*TokenInfoGetRequest)(nil),                            // 685: modal.client.TokenInfoGetRequest
-	(*TokenInfoGetResponse)(nil),                           // 686: modal.client.TokenInfoGetResponse
-	(*TokensListResponse)(nil),                             // 687: modal.client.TokensListResponse
-	(*TunnelData)(nil),                                     // 688: modal.client.TunnelData
-	(*TunnelStartRequest)(nil),                             // 689: modal.client.TunnelStartRequest
-	(*TunnelStartResponse)(nil),                            // 690: modal.client.TunnelStartResponse
-	(*TunnelStopRequest)(nil),                              // 691: modal.client.TunnelStopRequest
-	(*TunnelStopResponse)(nil),                             // 692: modal.client.TunnelStopResponse
-	(*UploadUrlList)(nil),                                  // 693: modal.client.UploadUrlList
-	(*UserActionInfo)(nil),                                 // 694: modal.client.UserActionInfo
-	(*UserGroupEnvironmentSetRequest)(nil),                 // 695: modal.client.UserGroupEnvironmentSetRequest
-	(*UserIdentity)(nil),                                   // 696: modal.client.UserIdentity
-	(*VolumeCommitRequest)(nil),                            // 697: modal.client.VolumeCommitRequest
-	(*VolumeCommitResponse)(nil),                           // 698: modal.client.VolumeCommitResponse
-	(*VolumeCopyFiles2Request)(nil),                        // 699: modal.client.VolumeCopyFiles2Request
-	(*VolumeCopyFilesRequest)(nil),                         // 700: modal.client.VolumeCopyFilesRequest
-	(*VolumeCreateOptions)(nil),                            // 701: modal.client.VolumeCreateOptions
-	(*VolumeDeleteRequest)(nil),                            // 702: modal.client.VolumeDeleteRequest
-	(*VolumeGetByIdRequest)(nil),                           // 703: modal.client.VolumeGetByIdRequest
-	(*VolumeGetByIdResponse)(nil),                          // 704: modal.client.VolumeGetByIdResponse
-	(*VolumeGetFile2Request)(nil),                          // 705: modal.client.VolumeGetFile2Request
-	(*VolumeGetFile2Response)(nil),                         // 706: modal.client.VolumeGetFile2Response
-	(*VolumeGetFileRequest)(nil),                           // 707: modal.client.VolumeGetFileRequest
-	(*VolumeGetFileResponse)(nil),                          // 708: modal.client.VolumeGetFileResponse
-	(*VolumeGetOrCreateRequest)(nil),                       // 709: modal.client.VolumeGetOrCreateRequest
-	(*VolumeGetOrCreateResponse)(nil),                      // 710: modal.client.VolumeGetOrCreateResponse
-	(*VolumeHeartbeatRequest)(nil),                         // 711: modal.client.VolumeHeartbeatRequest
-	(*VolumeListFiles2Request)(nil),                        // 712: modal.client.VolumeListFiles2Request
-	(*VolumeListFiles2Response)(nil),                       // 713: modal.client.VolumeListFiles2Response
-	(*VolumeListFilesRequest)(nil),                         // 714: modal.client.VolumeListFilesRequest
-	(*VolumeListFilesResponse)(nil),                        // 715: modal.client.VolumeListFilesResponse
-	(*VolumeListItem)(nil),                                 // 716: modal.client.VolumeListItem
-	(*VolumeListRequest)(nil),                              // 717: modal.client.VolumeListRequest
-	(*VolumeListResponse)(nil),                             // 718: modal.client.VolumeListResponse
-	(*VolumeMetadata)(nil),                                 // 719: modal.client.VolumeMetadata
-	(*VolumeMount)(nil),                                    // 720: modal.client.VolumeMount
-	(*VolumePutFiles2Request)(nil),                         // 721: modal.client.VolumePutFiles2Request
-	(*VolumePutFiles2Response)(nil),                        // 722: modal.client.VolumePutFiles2Response
-	(*VolumePutFilesRequest)(nil),                          // 723: modal.client.VolumePutFilesRequest
-	(*VolumeReloadRequest)(nil),                            // 724: modal.client.VolumeReloadRequest
-	(*VolumeRemoveFile2Request)(nil),                       // 725: modal.client.VolumeRemoveFile2Request
-	(*VolumeRemoveFileRequest)(nil),                        // 726: modal.client.VolumeRemoveFileRequest
-	(*VolumeRenameRequest)(nil),                            // 727: modal.client.VolumeRenameRequest
-	(*Warning)(nil),                                        // 728: modal.client.Warning
-	(*WebUrlInfo)(nil),                                     // 729: modal.client.WebUrlInfo
-	(*WebhookConfig)(nil),                                  // 730: modal.client.WebhookConfig
-	(*WebhookToken)(nil),                                   // 731: modal.client.WebhookToken
-	(*WebhookTokenCreateRequest)(nil),                      // 732: modal.client.WebhookTokenCreateRequest
-	(*WebhookTokenEnvironmentAddRequest)(nil),              // 733: modal.client.WebhookTokenEnvironmentAddRequest
-	(*WebhookTokenEnvironmentListRequest)(nil),             // 734: modal.client.WebhookTokenEnvironmentListRequest
-	(*WebhookTokenEnvironmentListResponse)(nil),            // 735: modal.client.WebhookTokenEnvironmentListResponse
-	(*WebhookTokenEnvironmentRemoveRequest)(nil),           // 736: modal.client.WebhookTokenEnvironmentRemoveRequest
-	(*WebhookTokenListForEnvironmentRequest)(nil),          // 737: modal.client.WebhookTokenListForEnvironmentRequest
-	(*WebhookTokenListResponse)(nil),                       // 738: modal.client.WebhookTokenListResponse
-	(*WebhookTokenUpdateRequest)(nil),                      // 739: modal.client.WebhookTokenUpdateRequest
-	(*WorkspaceBillingRatesRequest)(nil),                   // 740: modal.client.WorkspaceBillingRatesRequest
-	(*WorkspaceBillingRatesResponse)(nil),                  // 741: modal.client.WorkspaceBillingRatesResponse
-	(*WorkspaceBillingReportItem)(nil),                     // 742: modal.client.WorkspaceBillingReportItem
-	(*WorkspaceBillingReportRequest)(nil),                  // 743: modal.client.WorkspaceBillingReportRequest
-	(*WorkspaceBillingSummaryRequest)(nil),                 // 744: modal.client.WorkspaceBillingSummaryRequest
-	(*WorkspaceBillingSummaryResponse)(nil),                // 745: modal.client.WorkspaceBillingSummaryResponse
-	(*WorkspaceDashboardUrlRequest)(nil),                   // 746: modal.client.WorkspaceDashboardUrlRequest
-	(*WorkspaceDashboardUrlResponse)(nil),                  // 747: modal.client.WorkspaceDashboardUrlResponse
-	(*WorkspaceMembersListItem)(nil),                       // 748: modal.client.WorkspaceMembersListItem
-	(*WorkspaceMembersListResponse)(nil),                   // 749: modal.client.WorkspaceMembersListResponse
-	(*WorkspaceNameLookupResponse)(nil),                    // 750: modal.client.WorkspaceNameLookupResponse
-	(*WorkspaceRoleDefinition)(nil),                        // 751: modal.client.WorkspaceRoleDefinition
-	(*WorkspaceSetDefaultEnvironmentRequest)(nil),          // 752: modal.client.WorkspaceSetDefaultEnvironmentRequest
-	(*WorkspaceSetDefaultEnvironmentSettingsRequest)(nil),  // 753: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
-	(*WorkspaceSetDefaultEnvironmentSettingsResponse)(nil), // 754: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
-	(*WorkspaceSetImageBuilderVersionRequest)(nil),         // 755: modal.client.WorkspaceSetImageBuilderVersionRequest
-	(*WorkspaceSetImageBuilderVersionResponse)(nil),        // 756: modal.client.WorkspaceSetImageBuilderVersionResponse
-	(*WorkspaceSettingsResponse)(nil),                      // 757: modal.client.WorkspaceSettingsResponse
-	(*AppCountLogsResponse_LogBucket)(nil),                 // 758: modal.client.AppCountLogsResponse.LogBucket
-	nil,                                                    // 759: modal.client.AppCreateRequest.TagsEntry
-	nil,                                                    // 760: modal.client.AppFunctionStatsGroup.ByNameEntry
-	(*AppGetInfoResponse_FunctionInfoSummary)(nil),         // 761: modal.client.AppGetInfoResponse.FunctionInfoSummary
-	nil,                                 // 762: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry
-	nil,                                 // 763: modal.client.AppGetTagsResponse.TagsEntry
-	nil,                                 // 764: modal.client.AppHandleMetadata.FunctionsEntry
-	nil,                                 // 765: modal.client.AppHandleMetadata.ServersEntry
-	nil,                                 // 766: modal.client.AppLayout.FunctionIdsEntry
-	nil,                                 // 767: modal.client.AppLayout.ClassIdsEntry
-	(*AppListResponse_AppListItem)(nil), // 768: modal.client.AppListResponse.AppListItem
-	nil,                                 // 769: modal.client.AppPublishRequest.FunctionIdsEntry
-	nil,                                 // 770: modal.client.AppPublishRequest.ClassIdsEntry
-	nil,                                 // 771: modal.client.AppPublishRequest.DefinitionIdsEntry
-	nil,                                 // 772: modal.client.AppPublishRequest.TagsEntry
-	nil,                                 // 773: modal.client.AppServerStatsGroup.ByNameEntry
-	nil,                                 // 774: modal.client.AppSetObjectsRequest.IndexedObjectIdsEntry
-	nil,                                 // 775: modal.client.AppSetTagsRequest.TagsEntry
-	(*Asgi_Http)(nil),                   // 776: modal.client.Asgi.Http
-	(*Asgi_HttpRequest)(nil),            // 777: modal.client.Asgi.HttpRequest
-	(*Asgi_HttpResponseStart)(nil),      // 778: modal.client.Asgi.HttpResponseStart
-	(*Asgi_HttpResponseBody)(nil),       // 779: modal.client.Asgi.HttpResponseBody
-	(*Asgi_HttpResponseTrailers)(nil),   // 780: modal.client.Asgi.HttpResponseTrailers
-	(*Asgi_HttpDisconnect)(nil),         // 781: modal.client.Asgi.HttpDisconnect
-	(*Asgi_Websocket)(nil),              // 782: modal.client.Asgi.Websocket
-	(*Asgi_WebsocketConnect)(nil),       // 783: modal.client.Asgi.WebsocketConnect
-	(*Asgi_WebsocketAccept)(nil),        // 784: modal.client.Asgi.WebsocketAccept
-	(*Asgi_WebsocketReceive)(nil),       // 785: modal.client.Asgi.WebsocketReceive
-	(*Asgi_WebsocketSend)(nil),          // 786: modal.client.Asgi.WebsocketSend
-	(*Asgi_WebsocketDisconnect)(nil),    // 787: modal.client.Asgi.WebsocketDisconnect
-	(*Asgi_WebsocketClose)(nil),         // 788: modal.client.Asgi.WebsocketClose
-	nil,                                 // 789: modal.client.AutoscalerConfiguration.OverrideEventsEntry
-	(*ClusterReservation_Task)(nil),     // 790: modal.client.ClusterReservation.Task
-	nil,                                 // 791: modal.client.ContainerArguments.TracingContextEntry
-	(*DictListResponse_DictInfo)(nil),   // 792: modal.client.DictListResponse.DictInfo
-	(*EndpointComputeRegionSpec_ExplicitRegions)(nil),      // 793: modal.client.EndpointComputeRegionSpec.ExplicitRegions
-	(*EndpointGetInfoResponse_EndpointInfoSummary)(nil),    // 794: modal.client.EndpointGetInfoResponse.EndpointInfoSummary
-	(*EndpointGetInfoResponse_EndpointHandleMetadata)(nil), // 795: modal.client.EndpointGetInfoResponse.EndpointHandleMetadata
-	nil, // 796: modal.client.EnvironmentBillingSummaryResponse.MeteredCostBreakdownEntry
-	nil, // 797: modal.client.EnvironmentCreateRequest.ExperimentalOptionsEntry
-	(*EnvironmentGetManagedResponse_PrincipalEnvRole)(nil), // 798: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
-	(*EnvironmentGetRolesResponse_Principal)(nil),          // 799: modal.client.EnvironmentGetRolesResponse.Principal
-	(*ExperimentalOutboundPolicy_HeaderReplacement)(nil),   // 800: modal.client.ExperimentalOutboundPolicy.HeaderReplacement
-	nil, // 801: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
-	(*FlashContainerListResponse_Container)(nil), // 802: modal.client.FlashContainerListResponse.Container
-	nil, // 803: modal.client.Function.MethodDefinitionsEntry
-	nil, // 804: modal.client.Function.ExperimentalOptionsEntry
-	(*FunctionCallCountResponse_InputBucket)(nil), // 805: modal.client.FunctionCallCountResponse.InputBucket
-	(*FunctionCallFetchRequest_Range)(nil),        // 806: modal.client.FunctionCallFetchRequest.Range
-	(*FunctionCallFetchRequest_Tail)(nil),         // 807: modal.client.FunctionCallFetchRequest.Tail
-	nil,                                           // 808: modal.client.FunctionData.MethodDefinitionsEntry
-	(*FunctionData_RankedFunction)(nil),           // 809: modal.client.FunctionData.RankedFunction
-	nil,                                           // 810: modal.client.FunctionData.ExperimentalOptionsEntry
-	nil,                                           // 811: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry
-	nil,                                           // 812: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
-	nil,                                           // 813: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry
-	nil,                                           // 814: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry
-	nil,                                           // 815: modal.client.Image.BuildArgsEntry
-	nil,                                           // 816: modal.client.ImageMetadata.PythonPackagesEntry
-	(*NotebookOutput_ExecuteResult)(nil),          // 817: modal.client.NotebookOutput.ExecuteResult
-	(*NotebookOutput_DisplayData)(nil),            // 818: modal.client.NotebookOutput.DisplayData
-	(*NotebookOutput_Stream)(nil),                 // 819: modal.client.NotebookOutput.Stream
-	(*NotebookOutput_Error)(nil),                  // 820: modal.client.NotebookOutput.Error
-	(*OutboundPolicy_PortRange)(nil),              // 821: modal.client.OutboundPolicy.PortRange
-	(*OutboundPolicy_IPRoute)(nil),                // 822: modal.client.OutboundPolicy.IPRoute
-	(*OutboundPolicy_TLSRoute)(nil),               // 823: modal.client.OutboundPolicy.TLSRoute
-	(*OutboundPolicy_HTTPSRoute)(nil),             // 824: modal.client.OutboundPolicy.HTTPSRoute
-	(*OutboundPolicy_AnyRoute)(nil),               // 825: modal.client.OutboundPolicy.AnyRoute
-	(*OutboundPolicy_HeaderReplacement)(nil),      // 826: modal.client.OutboundPolicy.HeaderReplacement
-	(*OutboundPolicy_Redirect)(nil),               // 827: modal.client.OutboundPolicy.Redirect
-	(*OutboundPolicy_Route)(nil),                  // 828: modal.client.OutboundPolicy.Route
-	(*OutboundPolicy_TLSDecryption)(nil),          // 829: modal.client.OutboundPolicy.TLSDecryption
-	nil,                                           // 830: modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
-	(*OutboundPolicy_Redirect_Block)(nil),         // 831: modal.client.OutboundPolicy.Redirect.Block
-	(*OutboundPolicy_Redirect_ViaProxy)(nil),      // 832: modal.client.OutboundPolicy.Redirect.ViaProxy
-	(*OutboundPolicy_Redirect_ViaSidecar)(nil), // 833: modal.client.OutboundPolicy.Redirect.ViaSidecar
-	(*Probe_ExecCommand)(nil),                  // 834: modal.client.Probe.ExecCommand
-	(*QueueListResponse_QueueInfo)(nil),        // 835: modal.client.QueueListResponse.QueueInfo
-	(*ResourceInfo_ResourceValue)(nil),         // 836: modal.client.ResourceInfo.ResourceValue
-	nil,                                        // 837: modal.client.Sandbox.ExperimentalOptionsEntry
-	nil,                                        // 838: modal.client.Sandbox.ExperimentalOptionsV2Entry
-	nil,                                        // 839: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry
-	nil,                                        // 840: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry
-	nil,                                        // 841: modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry
-	(*SandboxGetEventsRequest_Range)(nil),      // 842: modal.client.SandboxGetEventsRequest.Range
-	(*SandboxGetEventsRequest_Tail)(nil),       // 843: modal.client.SandboxGetEventsRequest.Tail
-	(*SandboxGetExitSnapshotResponse_Success)(nil), // 844: modal.client.SandboxGetExitSnapshotResponse.Success
-	(*SandboxGetExitSnapshotResponse_Pending)(nil), // 845: modal.client.SandboxGetExitSnapshotResponse.Pending
-	(*SandboxGetExitSnapshotResponse_Error)(nil),   // 846: modal.client.SandboxGetExitSnapshotResponse.Error
-	nil, // 847: modal.client.SandboxGetStatsResponse.CostByResourceEntry
-	(*SandboxGetStatsResponse_ResourceStats)(nil), // 848: modal.client.SandboxGetStatsResponse.ResourceStats
-	nil,                                // 849: modal.client.SandboxGetStatsResponse.PercentileStatsEntry
-	nil,                                // 850: modal.client.SandboxGetTimeRangeStatsRequest.TagsEntry
-	nil,                                // 851: modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry
-	(*SandboxStatsGroup_TagValue)(nil), // 852: modal.client.SandboxStatsGroup.TagValue
-	nil,                                // 853: modal.client.SandboxStatsGroup.TagsEntry
-	nil,                                // 854: modal.client.SandboxStatsGroup.CostByResourceEntry
-	nil,                                // 855: modal.client.SandboxStatsGroup.CostByResourceStrEntry
-	(*Schedule_Cron)(nil),              // 856: modal.client.Schedule.Cron
-	(*Schedule_Period)(nil),            // 857: modal.client.Schedule.Period
-	nil,                                // 858: modal.client.SecretCreateRequest.EnvDictEntry
-	nil,                                // 859: modal.client.SecretGetOrCreateRequest.EnvDictEntry
-	(*SecretUpdateRequest_Update)(nil), // 860: modal.client.SecretUpdateRequest.Update
-	(*ServerCountRequestsResponse_RequestBucket)(nil),             // 861: modal.client.ServerCountRequestsResponse.RequestBucket
-	(*ServerGetTimeRangeStatsResponse_ServerInferenceStats)(nil),  // 862: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats
-	(*ServerGetTimeRangeStatsResponse_ServerStatusCodeCount)(nil), // 863: modal.client.ServerGetTimeRangeStatsResponse.ServerStatusCodeCount
-	nil,                                      // 864: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry
-	nil,                                      // 865: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
-	nil,                                      // 866: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
-	nil,                                      // 867: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
-	(*ServerRequestFetchRequest_Range)(nil),  // 868: modal.client.ServerRequestFetchRequest.Range
-	(*ServerRequestFetchRequest_Tail)(nil),   // 869: modal.client.ServerRequestFetchRequest.Tail
-	(*ServiceUser_EnvironmentRoleEntry)(nil), // 870: modal.client.ServiceUser.EnvironmentRoleEntry
-	(*ServiceUser_TokenMetadata)(nil),        // 871: modal.client.ServiceUser.TokenMetadata
-	(*ServiceUserRotateResponse_RotationInfo)(nil), // 872: modal.client.ServiceUserRotateResponse.RotationInfo
-	nil, // 873: modal.client.SnapshotMetadata.DirectoryImageIdsEntry
-	nil, // 874: modal.client.StringMap.ContentsEntry
-	(*TemplateListResponse_TemplateListItem)(nil), // 875: modal.client.TemplateListResponse.TemplateListItem
-	(*TokensListResponse_Token)(nil),              // 876: modal.client.TokensListResponse.Token
-	nil,                                           // 877: modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
-	(*VolumePutFiles2Request_File)(nil),           // 878: modal.client.VolumePutFiles2Request.File
-	(*VolumePutFiles2Request_Block)(nil),          // 879: modal.client.VolumePutFiles2Request.Block
-	(*VolumePutFiles2Response_MissingBlock)(nil),  // 880: modal.client.VolumePutFiles2Response.MissingBlock
-	nil,                            // 881: modal.client.WorkspaceBillingRatesResponse.RatesEntry
-	nil,                            // 882: modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
-	nil,                            // 883: modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
-	nil,                            // 884: modal.client.WorkspaceBillingReportItem.TagsEntry
-	nil,                            // 885: modal.client.WorkspaceBillingReportItem.CostByResourceEntry
-	nil,                            // 886: modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
-	nil,                            // 887: modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
-	(*timestamppb.Timestamp)(nil),  // 888: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),          // 889: google.protobuf.Empty
-	(*wrapperspb.StringValue)(nil), // 890: google.protobuf.StringValue
-	(*structpb.Struct)(nil),        // 891: google.protobuf.Struct
-	(*anypb.Any)(nil),              // 892: google.protobuf.Any
+	(*SandboxEntry)(nil),                                   // 517: modal.client.SandboxEntry
+	(*SandboxEvent)(nil),                                   // 518: modal.client.SandboxEvent
+	(*SandboxExecEvent)(nil),                               // 519: modal.client.SandboxExecEvent
+	(*SandboxGetByNameRequest)(nil),                        // 520: modal.client.SandboxGetByNameRequest
+	(*SandboxGetByNameResponse)(nil),                       // 521: modal.client.SandboxGetByNameResponse
+	(*SandboxGetCommandRouterAccessRequest)(nil),           // 522: modal.client.SandboxGetCommandRouterAccessRequest
+	(*SandboxGetCommandRouterAccessResponse)(nil),          // 523: modal.client.SandboxGetCommandRouterAccessResponse
+	(*SandboxGetEventsRequest)(nil),                        // 524: modal.client.SandboxGetEventsRequest
+	(*SandboxGetEventsResponse)(nil),                       // 525: modal.client.SandboxGetEventsResponse
+	(*SandboxGetExitSnapshotRequest)(nil),                  // 526: modal.client.SandboxGetExitSnapshotRequest
+	(*SandboxGetExitSnapshotResponse)(nil),                 // 527: modal.client.SandboxGetExitSnapshotResponse
+	(*SandboxGetFromNameRequest)(nil),                      // 528: modal.client.SandboxGetFromNameRequest
+	(*SandboxGetFromNameResponse)(nil),                     // 529: modal.client.SandboxGetFromNameResponse
+	(*SandboxGetLogsRequest)(nil),                          // 530: modal.client.SandboxGetLogsRequest
+	(*SandboxGetResourceUsageRequest)(nil),                 // 531: modal.client.SandboxGetResourceUsageRequest
+	(*SandboxGetResourceUsageResponse)(nil),                // 532: modal.client.SandboxGetResourceUsageResponse
+	(*SandboxGetStatsRequest)(nil),                         // 533: modal.client.SandboxGetStatsRequest
+	(*SandboxGetStatsResponse)(nil),                        // 534: modal.client.SandboxGetStatsResponse
+	(*SandboxGetStatusRequest)(nil),                        // 535: modal.client.SandboxGetStatusRequest
+	(*SandboxGetStatusResponse)(nil),                       // 536: modal.client.SandboxGetStatusResponse
+	(*SandboxGetTaskIdRequest)(nil),                        // 537: modal.client.SandboxGetTaskIdRequest
+	(*SandboxGetTaskIdResponse)(nil),                       // 538: modal.client.SandboxGetTaskIdResponse
+	(*SandboxGetTimeRangeStatsRequest)(nil),                // 539: modal.client.SandboxGetTimeRangeStatsRequest
+	(*SandboxGetTimeRangeStatsResponse)(nil),               // 540: modal.client.SandboxGetTimeRangeStatsResponse
+	(*SandboxGetTunnelsRequest)(nil),                       // 541: modal.client.SandboxGetTunnelsRequest
+	(*SandboxGetTunnelsResponse)(nil),                      // 542: modal.client.SandboxGetTunnelsResponse
+	(*SandboxHandleMetadata)(nil),                          // 543: modal.client.SandboxHandleMetadata
+	(*SandboxHttpEvent)(nil),                               // 544: modal.client.SandboxHttpEvent
+	(*SandboxInfo)(nil),                                    // 545: modal.client.SandboxInfo
+	(*SandboxListPageRequest)(nil),                         // 546: modal.client.SandboxListPageRequest
+	(*SandboxListPageResponse)(nil),                        // 547: modal.client.SandboxListPageResponse
+	(*SandboxListRequest)(nil),                             // 548: modal.client.SandboxListRequest
+	(*SandboxListResponse)(nil),                            // 549: modal.client.SandboxListResponse
+	(*SandboxRestoreRequest)(nil),                          // 550: modal.client.SandboxRestoreRequest
+	(*SandboxRestoreResponse)(nil),                         // 551: modal.client.SandboxRestoreResponse
+	(*SandboxRestoreV2Request)(nil),                        // 552: modal.client.SandboxRestoreV2Request
+	(*SandboxRestoreV2Response)(nil),                       // 553: modal.client.SandboxRestoreV2Response
+	(*SandboxSetNameRequest)(nil),                          // 554: modal.client.SandboxSetNameRequest
+	(*SandboxSetNameResponse)(nil),                         // 555: modal.client.SandboxSetNameResponse
+	(*SandboxSetOutboundPolicyRequest)(nil),                // 556: modal.client.SandboxSetOutboundPolicyRequest
+	(*SandboxSetOutboundPolicyResponse)(nil),               // 557: modal.client.SandboxSetOutboundPolicyResponse
+	(*SandboxSnapshotDeleteRequest)(nil),                   // 558: modal.client.SandboxSnapshotDeleteRequest
+	(*SandboxSnapshotFsAsyncGetRequest)(nil),               // 559: modal.client.SandboxSnapshotFsAsyncGetRequest
+	(*SandboxSnapshotFsAsyncRequest)(nil),                  // 560: modal.client.SandboxSnapshotFsAsyncRequest
+	(*SandboxSnapshotFsAsyncResponse)(nil),                 // 561: modal.client.SandboxSnapshotFsAsyncResponse
+	(*SandboxSnapshotFsRequest)(nil),                       // 562: modal.client.SandboxSnapshotFsRequest
+	(*SandboxSnapshotFsResponse)(nil),                      // 563: modal.client.SandboxSnapshotFsResponse
+	(*SandboxSnapshotGetRequest)(nil),                      // 564: modal.client.SandboxSnapshotGetRequest
+	(*SandboxSnapshotGetResponse)(nil),                     // 565: modal.client.SandboxSnapshotGetResponse
+	(*SandboxSnapshotHandleMetadata)(nil),                  // 566: modal.client.SandboxSnapshotHandleMetadata
+	(*SandboxSnapshotRequest)(nil),                         // 567: modal.client.SandboxSnapshotRequest
+	(*SandboxSnapshotResponse)(nil),                        // 568: modal.client.SandboxSnapshotResponse
+	(*SandboxSnapshotWaitRequest)(nil),                     // 569: modal.client.SandboxSnapshotWaitRequest
+	(*SandboxSnapshotWaitResponse)(nil),                    // 570: modal.client.SandboxSnapshotWaitResponse
+	(*SandboxStatsGroup)(nil),                              // 571: modal.client.SandboxStatsGroup
+	(*SandboxStatus)(nil),                                  // 572: modal.client.SandboxStatus
+	(*SandboxStdinWriteRequest)(nil),                       // 573: modal.client.SandboxStdinWriteRequest
+	(*SandboxStdinWriteResponse)(nil),                      // 574: modal.client.SandboxStdinWriteResponse
+	(*SandboxTag)(nil),                                     // 575: modal.client.SandboxTag
+	(*SandboxTagsGetRequest)(nil),                          // 576: modal.client.SandboxTagsGetRequest
+	(*SandboxTagsGetResponse)(nil),                         // 577: modal.client.SandboxTagsGetResponse
+	(*SandboxTagsSetRequest)(nil),                          // 578: modal.client.SandboxTagsSetRequest
+	(*SandboxTcpEvent)(nil),                                // 579: modal.client.SandboxTcpEvent
+	(*SandboxTerminateRequest)(nil),                        // 580: modal.client.SandboxTerminateRequest
+	(*SandboxTerminateResponse)(nil),                       // 581: modal.client.SandboxTerminateResponse
+	(*SandboxWaitRequest)(nil),                             // 582: modal.client.SandboxWaitRequest
+	(*SandboxWaitResponse)(nil),                            // 583: modal.client.SandboxWaitResponse
+	(*SandboxWaitUntilReadyRequest)(nil),                   // 584: modal.client.SandboxWaitUntilReadyRequest
+	(*SandboxWaitUntilReadyResponse)(nil),                  // 585: modal.client.SandboxWaitUntilReadyResponse
+	(*Schedule)(nil),                                       // 586: modal.client.Schedule
+	(*SchedulerPlacement)(nil),                             // 587: modal.client.SchedulerPlacement
+	(*SecretCreateRequest)(nil),                            // 588: modal.client.SecretCreateRequest
+	(*SecretCreateResponse)(nil),                           // 589: modal.client.SecretCreateResponse
+	(*SecretDeleteRequest)(nil),                            // 590: modal.client.SecretDeleteRequest
+	(*SecretGetInfoRequest)(nil),                           // 591: modal.client.SecretGetInfoRequest
+	(*SecretGetInfoResponse)(nil),                          // 592: modal.client.SecretGetInfoResponse
+	(*SecretGetOrCreateRequest)(nil),                       // 593: modal.client.SecretGetOrCreateRequest
+	(*SecretGetOrCreateResponse)(nil),                      // 594: modal.client.SecretGetOrCreateResponse
+	(*SecretListItem)(nil),                                 // 595: modal.client.SecretListItem
+	(*SecretListRequest)(nil),                              // 596: modal.client.SecretListRequest
+	(*SecretListResponse)(nil),                             // 597: modal.client.SecretListResponse
+	(*SecretMetadata)(nil),                                 // 598: modal.client.SecretMetadata
+	(*SecretSource)(nil),                                   // 599: modal.client.SecretSource
+	(*SecretUpdateRequest)(nil),                            // 600: modal.client.SecretUpdateRequest
+	(*ServerCountRequestsRequest)(nil),                     // 601: modal.client.ServerCountRequestsRequest
+	(*ServerCountRequestsResponse)(nil),                    // 602: modal.client.ServerCountRequestsResponse
+	(*ServerGetMetricsRequest)(nil),                        // 603: modal.client.ServerGetMetricsRequest
+	(*ServerGetMetricsResponse)(nil),                       // 604: modal.client.ServerGetMetricsResponse
+	(*ServerGetTimeRangeStatsRequest)(nil),                 // 605: modal.client.ServerGetTimeRangeStatsRequest
+	(*ServerGetTimeRangeStatsResponse)(nil),                // 606: modal.client.ServerGetTimeRangeStatsResponse
+	(*ServerRequestFetchRequest)(nil),                      // 607: modal.client.ServerRequestFetchRequest
+	(*ServerRequestFetchResponse)(nil),                     // 608: modal.client.ServerRequestFetchResponse
+	(*ServerRequestInfo)(nil),                              // 609: modal.client.ServerRequestInfo
+	(*ServiceUser)(nil),                                    // 610: modal.client.ServiceUser
+	(*ServiceUserCreateRequest)(nil),                       // 611: modal.client.ServiceUserCreateRequest
+	(*ServiceUserCreateResponse)(nil),                      // 612: modal.client.ServiceUserCreateResponse
+	(*ServiceUserDeleteRequest)(nil),                       // 613: modal.client.ServiceUserDeleteRequest
+	(*ServiceUserIdentity)(nil),                            // 614: modal.client.ServiceUserIdentity
+	(*ServiceUserInfoRequest)(nil),                         // 615: modal.client.ServiceUserInfoRequest
+	(*ServiceUserInfoResponse)(nil),                        // 616: modal.client.ServiceUserInfoResponse
+	(*ServiceUserListResponse)(nil),                        // 617: modal.client.ServiceUserListResponse
+	(*ServiceUserRotateRequest)(nil),                       // 618: modal.client.ServiceUserRotateRequest
+	(*ServiceUserRotateResponse)(nil),                      // 619: modal.client.ServiceUserRotateResponse
+	(*SharedVolumeDeleteRequest)(nil),                      // 620: modal.client.SharedVolumeDeleteRequest
+	(*SharedVolumeGetFileRequest)(nil),                     // 621: modal.client.SharedVolumeGetFileRequest
+	(*SharedVolumeGetFileResponse)(nil),                    // 622: modal.client.SharedVolumeGetFileResponse
+	(*SharedVolumeGetOrCreateRequest)(nil),                 // 623: modal.client.SharedVolumeGetOrCreateRequest
+	(*SharedVolumeGetOrCreateResponse)(nil),                // 624: modal.client.SharedVolumeGetOrCreateResponse
+	(*SharedVolumeHeartbeatRequest)(nil),                   // 625: modal.client.SharedVolumeHeartbeatRequest
+	(*SharedVolumeListFilesRequest)(nil),                   // 626: modal.client.SharedVolumeListFilesRequest
+	(*SharedVolumeListFilesResponse)(nil),                  // 627: modal.client.SharedVolumeListFilesResponse
+	(*SharedVolumeListItem)(nil),                           // 628: modal.client.SharedVolumeListItem
+	(*SharedVolumeListRequest)(nil),                        // 629: modal.client.SharedVolumeListRequest
+	(*SharedVolumeListResponse)(nil),                       // 630: modal.client.SharedVolumeListResponse
+	(*SharedVolumeMount)(nil),                              // 631: modal.client.SharedVolumeMount
+	(*SharedVolumePutFileRequest)(nil),                     // 632: modal.client.SharedVolumePutFileRequest
+	(*SharedVolumePutFileResponse)(nil),                    // 633: modal.client.SharedVolumePutFileResponse
+	(*SharedVolumeRemoveFileRequest)(nil),                  // 634: modal.client.SharedVolumeRemoveFileRequest
+	(*SnapshotDeleteRequest)(nil),                          // 635: modal.client.SnapshotDeleteRequest
+	(*SnapshotDeleteResponse)(nil),                         // 636: modal.client.SnapshotDeleteResponse
+	(*SnapshotGetRequest)(nil),                             // 637: modal.client.SnapshotGetRequest
+	(*SnapshotGetResponse)(nil),                            // 638: modal.client.SnapshotGetResponse
+	(*SnapshotMetadata)(nil),                               // 639: modal.client.SnapshotMetadata
+	(*SnapshotSpec)(nil),                                   // 640: modal.client.SnapshotSpec
+	(*SnapshotWaitRequest)(nil),                            // 641: modal.client.SnapshotWaitRequest
+	(*SnapshotWaitResponse)(nil),                           // 642: modal.client.SnapshotWaitResponse
+	(*SpindleTokenMetricsLogRequest)(nil),                  // 643: modal.client.SpindleTokenMetricsLogRequest
+	(*StatsPercentile)(nil),                                // 644: modal.client.StatsPercentile
+	(*StatsPercentileDistribution)(nil),                    // 645: modal.client.StatsPercentileDistribution
+	(*StringMap)(nil),                                      // 646: modal.client.StringMap
+	(*SxSandboxCreateConnectTokenRequest)(nil),             // 647: modal.client.SxSandboxCreateConnectTokenRequest
+	(*SxSandboxCreateConnectTokenResponse)(nil),            // 648: modal.client.SxSandboxCreateConnectTokenResponse
+	(*SxSandboxCreateRequest)(nil),                         // 649: modal.client.SxSandboxCreateRequest
+	(*SxSandboxCreateResponse)(nil),                        // 650: modal.client.SxSandboxCreateResponse
+	(*SxSandboxGetRequest)(nil),                            // 651: modal.client.SxSandboxGetRequest
+	(*SxSandboxGetResponse)(nil),                           // 652: modal.client.SxSandboxGetResponse
+	(*SxSandboxInfo)(nil),                                  // 653: modal.client.SxSandboxInfo
+	(*SxSandboxNameLookup)(nil),                            // 654: modal.client.SxSandboxNameLookup
+	(*SxSandboxPauseRequest)(nil),                          // 655: modal.client.SxSandboxPauseRequest
+	(*SxSandboxPauseResponse)(nil),                         // 656: modal.client.SxSandboxPauseResponse
+	(*SxSandboxResumeRequest)(nil),                         // 657: modal.client.SxSandboxResumeRequest
+	(*SxSandboxResumeResponse)(nil),                        // 658: modal.client.SxSandboxResumeResponse
+	(*SxSandboxTerminateRequest)(nil),                      // 659: modal.client.SxSandboxTerminateRequest
+	(*SxSandboxTerminateResponse)(nil),                     // 660: modal.client.SxSandboxTerminateResponse
+	(*SxSandboxTunnelsListRequest)(nil),                    // 661: modal.client.SxSandboxTunnelsListRequest
+	(*SxSandboxTunnelsListResponse)(nil),                   // 662: modal.client.SxSandboxTunnelsListResponse
+	(*TaskClusterHelloRequest)(nil),                        // 663: modal.client.TaskClusterHelloRequest
+	(*TaskClusterHelloResponse)(nil),                       // 664: modal.client.TaskClusterHelloResponse
+	(*TaskCurrentInputsResponse)(nil),                      // 665: modal.client.TaskCurrentInputsResponse
+	(*TaskGetCommandRouterAccessRequest)(nil),              // 666: modal.client.TaskGetCommandRouterAccessRequest
+	(*TaskGetCommandRouterAccessResponse)(nil),             // 667: modal.client.TaskGetCommandRouterAccessResponse
+	(*TaskGetInfoRequest)(nil),                             // 668: modal.client.TaskGetInfoRequest
+	(*TaskGetInfoResponse)(nil),                            // 669: modal.client.TaskGetInfoResponse
+	(*TaskInfo)(nil),                                       // 670: modal.client.TaskInfo
+	(*TaskListRequest)(nil),                                // 671: modal.client.TaskListRequest
+	(*TaskListResponse)(nil),                               // 672: modal.client.TaskListResponse
+	(*TaskLogs)(nil),                                       // 673: modal.client.TaskLogs
+	(*TaskLogsBatch)(nil),                                  // 674: modal.client.TaskLogsBatch
+	(*TaskProgress)(nil),                                   // 675: modal.client.TaskProgress
+	(*TaskResultRequest)(nil),                              // 676: modal.client.TaskResultRequest
+	(*TaskStats)(nil),                                      // 677: modal.client.TaskStats
+	(*TaskTemplate)(nil),                                   // 678: modal.client.TaskTemplate
+	(*TemplateListRequest)(nil),                            // 679: modal.client.TemplateListRequest
+	(*TemplateListResponse)(nil),                           // 680: modal.client.TemplateListResponse
+	(*TokenCreateResponse)(nil),                            // 681: modal.client.TokenCreateResponse
+	(*TokenDeleteRequest)(nil),                             // 682: modal.client.TokenDeleteRequest
+	(*TokenDeleteResponse)(nil),                            // 683: modal.client.TokenDeleteResponse
+	(*TokenDisableRequest)(nil),                            // 684: modal.client.TokenDisableRequest
+	(*TokenEnableRequest)(nil),                             // 685: modal.client.TokenEnableRequest
+	(*TokenFlowCreateRequest)(nil),                         // 686: modal.client.TokenFlowCreateRequest
+	(*TokenFlowCreateResponse)(nil),                        // 687: modal.client.TokenFlowCreateResponse
+	(*TokenFlowWaitRequest)(nil),                           // 688: modal.client.TokenFlowWaitRequest
+	(*TokenFlowWaitResponse)(nil),                          // 689: modal.client.TokenFlowWaitResponse
+	(*TokenInfoGetRequest)(nil),                            // 690: modal.client.TokenInfoGetRequest
+	(*TokenInfoGetResponse)(nil),                           // 691: modal.client.TokenInfoGetResponse
+	(*TokensListResponse)(nil),                             // 692: modal.client.TokensListResponse
+	(*TunnelData)(nil),                                     // 693: modal.client.TunnelData
+	(*TunnelStartRequest)(nil),                             // 694: modal.client.TunnelStartRequest
+	(*TunnelStartResponse)(nil),                            // 695: modal.client.TunnelStartResponse
+	(*TunnelStopRequest)(nil),                              // 696: modal.client.TunnelStopRequest
+	(*TunnelStopResponse)(nil),                             // 697: modal.client.TunnelStopResponse
+	(*UploadUrlList)(nil),                                  // 698: modal.client.UploadUrlList
+	(*UserActionInfo)(nil),                                 // 699: modal.client.UserActionInfo
+	(*UserGroupEnvironmentSetRequest)(nil),                 // 700: modal.client.UserGroupEnvironmentSetRequest
+	(*UserIdentity)(nil),                                   // 701: modal.client.UserIdentity
+	(*VolumeCommitRequest)(nil),                            // 702: modal.client.VolumeCommitRequest
+	(*VolumeCommitResponse)(nil),                           // 703: modal.client.VolumeCommitResponse
+	(*VolumeCopyFiles2Request)(nil),                        // 704: modal.client.VolumeCopyFiles2Request
+	(*VolumeCopyFilesRequest)(nil),                         // 705: modal.client.VolumeCopyFilesRequest
+	(*VolumeCreateOptions)(nil),                            // 706: modal.client.VolumeCreateOptions
+	(*VolumeDeleteRequest)(nil),                            // 707: modal.client.VolumeDeleteRequest
+	(*VolumeGetByIdRequest)(nil),                           // 708: modal.client.VolumeGetByIdRequest
+	(*VolumeGetByIdResponse)(nil),                          // 709: modal.client.VolumeGetByIdResponse
+	(*VolumeGetFile2Request)(nil),                          // 710: modal.client.VolumeGetFile2Request
+	(*VolumeGetFile2Response)(nil),                         // 711: modal.client.VolumeGetFile2Response
+	(*VolumeGetFileRequest)(nil),                           // 712: modal.client.VolumeGetFileRequest
+	(*VolumeGetFileResponse)(nil),                          // 713: modal.client.VolumeGetFileResponse
+	(*VolumeGetOrCreateRequest)(nil),                       // 714: modal.client.VolumeGetOrCreateRequest
+	(*VolumeGetOrCreateResponse)(nil),                      // 715: modal.client.VolumeGetOrCreateResponse
+	(*VolumeHeartbeatRequest)(nil),                         // 716: modal.client.VolumeHeartbeatRequest
+	(*VolumeListFiles2Request)(nil),                        // 717: modal.client.VolumeListFiles2Request
+	(*VolumeListFiles2Response)(nil),                       // 718: modal.client.VolumeListFiles2Response
+	(*VolumeListFilesRequest)(nil),                         // 719: modal.client.VolumeListFilesRequest
+	(*VolumeListFilesResponse)(nil),                        // 720: modal.client.VolumeListFilesResponse
+	(*VolumeListItem)(nil),                                 // 721: modal.client.VolumeListItem
+	(*VolumeListRequest)(nil),                              // 722: modal.client.VolumeListRequest
+	(*VolumeListResponse)(nil),                             // 723: modal.client.VolumeListResponse
+	(*VolumeMetadata)(nil),                                 // 724: modal.client.VolumeMetadata
+	(*VolumeMount)(nil),                                    // 725: modal.client.VolumeMount
+	(*VolumePutFiles2Request)(nil),                         // 726: modal.client.VolumePutFiles2Request
+	(*VolumePutFiles2Response)(nil),                        // 727: modal.client.VolumePutFiles2Response
+	(*VolumePutFilesRequest)(nil),                          // 728: modal.client.VolumePutFilesRequest
+	(*VolumeReloadRequest)(nil),                            // 729: modal.client.VolumeReloadRequest
+	(*VolumeRemoveFile2Request)(nil),                       // 730: modal.client.VolumeRemoveFile2Request
+	(*VolumeRemoveFileRequest)(nil),                        // 731: modal.client.VolumeRemoveFileRequest
+	(*VolumeRenameRequest)(nil),                            // 732: modal.client.VolumeRenameRequest
+	(*Warning)(nil),                                        // 733: modal.client.Warning
+	(*WebUrlInfo)(nil),                                     // 734: modal.client.WebUrlInfo
+	(*WebhookConfig)(nil),                                  // 735: modal.client.WebhookConfig
+	(*WebhookToken)(nil),                                   // 736: modal.client.WebhookToken
+	(*WebhookTokenCreateRequest)(nil),                      // 737: modal.client.WebhookTokenCreateRequest
+	(*WebhookTokenEnvironmentAddRequest)(nil),              // 738: modal.client.WebhookTokenEnvironmentAddRequest
+	(*WebhookTokenEnvironmentListRequest)(nil),             // 739: modal.client.WebhookTokenEnvironmentListRequest
+	(*WebhookTokenEnvironmentListResponse)(nil),            // 740: modal.client.WebhookTokenEnvironmentListResponse
+	(*WebhookTokenEnvironmentRemoveRequest)(nil),           // 741: modal.client.WebhookTokenEnvironmentRemoveRequest
+	(*WebhookTokenListForEnvironmentRequest)(nil),          // 742: modal.client.WebhookTokenListForEnvironmentRequest
+	(*WebhookTokenListResponse)(nil),                       // 743: modal.client.WebhookTokenListResponse
+	(*WebhookTokenUpdateRequest)(nil),                      // 744: modal.client.WebhookTokenUpdateRequest
+	(*WorkspaceBillingRatesRequest)(nil),                   // 745: modal.client.WorkspaceBillingRatesRequest
+	(*WorkspaceBillingRatesResponse)(nil),                  // 746: modal.client.WorkspaceBillingRatesResponse
+	(*WorkspaceBillingReportItem)(nil),                     // 747: modal.client.WorkspaceBillingReportItem
+	(*WorkspaceBillingReportRequest)(nil),                  // 748: modal.client.WorkspaceBillingReportRequest
+	(*WorkspaceBillingSummaryRequest)(nil),                 // 749: modal.client.WorkspaceBillingSummaryRequest
+	(*WorkspaceBillingSummaryResponse)(nil),                // 750: modal.client.WorkspaceBillingSummaryResponse
+	(*WorkspaceDashboardUrlRequest)(nil),                   // 751: modal.client.WorkspaceDashboardUrlRequest
+	(*WorkspaceDashboardUrlResponse)(nil),                  // 752: modal.client.WorkspaceDashboardUrlResponse
+	(*WorkspaceMembersListItem)(nil),                       // 753: modal.client.WorkspaceMembersListItem
+	(*WorkspaceMembersListResponse)(nil),                   // 754: modal.client.WorkspaceMembersListResponse
+	(*WorkspaceNameLookupResponse)(nil),                    // 755: modal.client.WorkspaceNameLookupResponse
+	(*WorkspaceRoleDefinition)(nil),                        // 756: modal.client.WorkspaceRoleDefinition
+	(*WorkspaceSetDefaultEnvironmentRequest)(nil),          // 757: modal.client.WorkspaceSetDefaultEnvironmentRequest
+	(*WorkspaceSetDefaultEnvironmentSettingsRequest)(nil),  // 758: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
+	(*WorkspaceSetDefaultEnvironmentSettingsResponse)(nil), // 759: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
+	(*WorkspaceSetImageBuilderVersionRequest)(nil),         // 760: modal.client.WorkspaceSetImageBuilderVersionRequest
+	(*WorkspaceSetImageBuilderVersionResponse)(nil),        // 761: modal.client.WorkspaceSetImageBuilderVersionResponse
+	(*WorkspaceSettingsResponse)(nil),                      // 762: modal.client.WorkspaceSettingsResponse
+	(*AppCountLogsResponse_LogBucket)(nil),                 // 763: modal.client.AppCountLogsResponse.LogBucket
+	nil,                                                    // 764: modal.client.AppCreateRequest.TagsEntry
+	nil,                                                    // 765: modal.client.AppFunctionStatsGroup.ByNameEntry
+	(*AppGetInfoResponse_FunctionInfoSummary)(nil),         // 766: modal.client.AppGetInfoResponse.FunctionInfoSummary
+	nil,                                 // 767: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry
+	nil,                                 // 768: modal.client.AppGetTagsResponse.TagsEntry
+	nil,                                 // 769: modal.client.AppHandleMetadata.FunctionsEntry
+	nil,                                 // 770: modal.client.AppHandleMetadata.ServersEntry
+	nil,                                 // 771: modal.client.AppLayout.FunctionIdsEntry
+	nil,                                 // 772: modal.client.AppLayout.ClassIdsEntry
+	(*AppListResponse_AppListItem)(nil), // 773: modal.client.AppListResponse.AppListItem
+	nil,                                 // 774: modal.client.AppPublishRequest.FunctionIdsEntry
+	nil,                                 // 775: modal.client.AppPublishRequest.ClassIdsEntry
+	nil,                                 // 776: modal.client.AppPublishRequest.DefinitionIdsEntry
+	nil,                                 // 777: modal.client.AppPublishRequest.TagsEntry
+	nil,                                 // 778: modal.client.AppServerStatsGroup.ByNameEntry
+	nil,                                 // 779: modal.client.AppSetObjectsRequest.IndexedObjectIdsEntry
+	nil,                                 // 780: modal.client.AppSetTagsRequest.TagsEntry
+	(*Asgi_Http)(nil),                   // 781: modal.client.Asgi.Http
+	(*Asgi_HttpRequest)(nil),            // 782: modal.client.Asgi.HttpRequest
+	(*Asgi_HttpResponseStart)(nil),      // 783: modal.client.Asgi.HttpResponseStart
+	(*Asgi_HttpResponseBody)(nil),       // 784: modal.client.Asgi.HttpResponseBody
+	(*Asgi_HttpResponseTrailers)(nil),   // 785: modal.client.Asgi.HttpResponseTrailers
+	(*Asgi_HttpDisconnect)(nil),         // 786: modal.client.Asgi.HttpDisconnect
+	(*Asgi_Websocket)(nil),              // 787: modal.client.Asgi.Websocket
+	(*Asgi_WebsocketConnect)(nil),       // 788: modal.client.Asgi.WebsocketConnect
+	(*Asgi_WebsocketAccept)(nil),        // 789: modal.client.Asgi.WebsocketAccept
+	(*Asgi_WebsocketReceive)(nil),       // 790: modal.client.Asgi.WebsocketReceive
+	(*Asgi_WebsocketSend)(nil),          // 791: modal.client.Asgi.WebsocketSend
+	(*Asgi_WebsocketDisconnect)(nil),    // 792: modal.client.Asgi.WebsocketDisconnect
+	(*Asgi_WebsocketClose)(nil),         // 793: modal.client.Asgi.WebsocketClose
+	nil,                                 // 794: modal.client.AutoscalerConfiguration.OverrideEventsEntry
+	(*ClusterReservation_Task)(nil),     // 795: modal.client.ClusterReservation.Task
+	nil,                                 // 796: modal.client.ContainerArguments.TracingContextEntry
+	(*DictListResponse_DictInfo)(nil),   // 797: modal.client.DictListResponse.DictInfo
+	(*EndpointComputeRegionSpec_ExplicitRegions)(nil),      // 798: modal.client.EndpointComputeRegionSpec.ExplicitRegions
+	(*EndpointGetInfoResponse_EndpointInfoSummary)(nil),    // 799: modal.client.EndpointGetInfoResponse.EndpointInfoSummary
+	(*EndpointGetInfoResponse_EndpointHandleMetadata)(nil), // 800: modal.client.EndpointGetInfoResponse.EndpointHandleMetadata
+	nil, // 801: modal.client.EnvironmentBillingSummaryResponse.MeteredCostBreakdownEntry
+	nil, // 802: modal.client.EnvironmentCreateRequest.ExperimentalOptionsEntry
+	(*EnvironmentGetManagedResponse_PrincipalEnvRole)(nil), // 803: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
+	(*EnvironmentGetRolesResponse_Principal)(nil),          // 804: modal.client.EnvironmentGetRolesResponse.Principal
+	(*ExperimentalOutboundPolicy_HeaderReplacement)(nil),   // 805: modal.client.ExperimentalOutboundPolicy.HeaderReplacement
+	nil, // 806: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
+	(*FlashContainerListResponse_Container)(nil), // 807: modal.client.FlashContainerListResponse.Container
+	nil, // 808: modal.client.Function.MethodDefinitionsEntry
+	nil, // 809: modal.client.Function.ExperimentalOptionsEntry
+	(*FunctionCallCountResponse_InputBucket)(nil), // 810: modal.client.FunctionCallCountResponse.InputBucket
+	(*FunctionCallFetchRequest_Range)(nil),        // 811: modal.client.FunctionCallFetchRequest.Range
+	(*FunctionCallFetchRequest_Tail)(nil),         // 812: modal.client.FunctionCallFetchRequest.Tail
+	nil,                                           // 813: modal.client.FunctionData.MethodDefinitionsEntry
+	(*FunctionData_RankedFunction)(nil),           // 814: modal.client.FunctionData.RankedFunction
+	nil,                                           // 815: modal.client.FunctionData.ExperimentalOptionsEntry
+	nil,                                           // 816: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry
+	nil,                                           // 817: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
+	nil,                                           // 818: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry
+	nil,                                           // 819: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry
+	nil,                                           // 820: modal.client.Image.BuildArgsEntry
+	nil,                                           // 821: modal.client.ImageMetadata.PythonPackagesEntry
+	(*NotebookOutput_ExecuteResult)(nil),          // 822: modal.client.NotebookOutput.ExecuteResult
+	(*NotebookOutput_DisplayData)(nil),            // 823: modal.client.NotebookOutput.DisplayData
+	(*NotebookOutput_Stream)(nil),                 // 824: modal.client.NotebookOutput.Stream
+	(*NotebookOutput_Error)(nil),                  // 825: modal.client.NotebookOutput.Error
+	(*OutboundPolicy_PortRange)(nil),              // 826: modal.client.OutboundPolicy.PortRange
+	(*OutboundPolicy_IPRoute)(nil),                // 827: modal.client.OutboundPolicy.IPRoute
+	(*OutboundPolicy_TLSRoute)(nil),               // 828: modal.client.OutboundPolicy.TLSRoute
+	(*OutboundPolicy_HTTPSRoute)(nil),             // 829: modal.client.OutboundPolicy.HTTPSRoute
+	(*OutboundPolicy_AnyRoute)(nil),               // 830: modal.client.OutboundPolicy.AnyRoute
+	(*OutboundPolicy_HeaderReplacement)(nil),      // 831: modal.client.OutboundPolicy.HeaderReplacement
+	(*OutboundPolicy_Redirect)(nil),               // 832: modal.client.OutboundPolicy.Redirect
+	(*OutboundPolicy_Route)(nil),                  // 833: modal.client.OutboundPolicy.Route
+	(*OutboundPolicy_TLSDecryption)(nil),          // 834: modal.client.OutboundPolicy.TLSDecryption
+	nil,                                           // 835: modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
+	(*OutboundPolicy_Redirect_Block)(nil),         // 836: modal.client.OutboundPolicy.Redirect.Block
+	(*OutboundPolicy_Redirect_ViaProxy)(nil),      // 837: modal.client.OutboundPolicy.Redirect.ViaProxy
+	(*OutboundPolicy_Redirect_ViaSidecar)(nil), // 838: modal.client.OutboundPolicy.Redirect.ViaSidecar
+	(*Probe_ExecCommand)(nil),                  // 839: modal.client.Probe.ExecCommand
+	(*QueueListResponse_QueueInfo)(nil),        // 840: modal.client.QueueListResponse.QueueInfo
+	(*ResourceInfo_ResourceValue)(nil),         // 841: modal.client.ResourceInfo.ResourceValue
+	nil,                                        // 842: modal.client.Sandbox.ExperimentalOptionsEntry
+	nil,                                        // 843: modal.client.Sandbox.ExperimentalOptionsV2Entry
+	nil,                                        // 844: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry
+	nil,                                        // 845: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry
+	nil,                                        // 846: modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry
+	(*SandboxGetEventsRequest_Range)(nil),      // 847: modal.client.SandboxGetEventsRequest.Range
+	(*SandboxGetEventsRequest_Tail)(nil),       // 848: modal.client.SandboxGetEventsRequest.Tail
+	(*SandboxGetExitSnapshotResponse_Success)(nil), // 849: modal.client.SandboxGetExitSnapshotResponse.Success
+	(*SandboxGetExitSnapshotResponse_Pending)(nil), // 850: modal.client.SandboxGetExitSnapshotResponse.Pending
+	(*SandboxGetExitSnapshotResponse_Error)(nil),   // 851: modal.client.SandboxGetExitSnapshotResponse.Error
+	nil, // 852: modal.client.SandboxGetStatsResponse.CostByResourceEntry
+	(*SandboxGetStatsResponse_ResourceStats)(nil), // 853: modal.client.SandboxGetStatsResponse.ResourceStats
+	nil,                                // 854: modal.client.SandboxGetStatsResponse.PercentileStatsEntry
+	nil,                                // 855: modal.client.SandboxGetTimeRangeStatsRequest.TagsEntry
+	nil,                                // 856: modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry
+	(*SandboxStatsGroup_TagValue)(nil), // 857: modal.client.SandboxStatsGroup.TagValue
+	nil,                                // 858: modal.client.SandboxStatsGroup.TagsEntry
+	nil,                                // 859: modal.client.SandboxStatsGroup.CostByResourceEntry
+	nil,                                // 860: modal.client.SandboxStatsGroup.CostByResourceStrEntry
+	(*Schedule_Cron)(nil),              // 861: modal.client.Schedule.Cron
+	(*Schedule_Period)(nil),            // 862: modal.client.Schedule.Period
+	nil,                                // 863: modal.client.SecretCreateRequest.EnvDictEntry
+	nil,                                // 864: modal.client.SecretGetOrCreateRequest.EnvDictEntry
+	(*SecretUpdateRequest_Update)(nil), // 865: modal.client.SecretUpdateRequest.Update
+	(*ServerCountRequestsResponse_RequestBucket)(nil),             // 866: modal.client.ServerCountRequestsResponse.RequestBucket
+	(*ServerGetTimeRangeStatsResponse_ServerInferenceStats)(nil),  // 867: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats
+	(*ServerGetTimeRangeStatsResponse_ServerStatusCodeCount)(nil), // 868: modal.client.ServerGetTimeRangeStatsResponse.ServerStatusCodeCount
+	nil,                                      // 869: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry
+	nil,                                      // 870: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
+	nil,                                      // 871: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
+	nil,                                      // 872: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
+	(*ServerRequestFetchRequest_Range)(nil),  // 873: modal.client.ServerRequestFetchRequest.Range
+	(*ServerRequestFetchRequest_Tail)(nil),   // 874: modal.client.ServerRequestFetchRequest.Tail
+	(*ServiceUser_EnvironmentRoleEntry)(nil), // 875: modal.client.ServiceUser.EnvironmentRoleEntry
+	(*ServiceUser_TokenMetadata)(nil),        // 876: modal.client.ServiceUser.TokenMetadata
+	(*ServiceUserRotateResponse_RotationInfo)(nil), // 877: modal.client.ServiceUserRotateResponse.RotationInfo
+	nil, // 878: modal.client.SnapshotMetadata.DirectoryImageIdsEntry
+	nil, // 879: modal.client.StringMap.ContentsEntry
+	(*TemplateListResponse_TemplateListItem)(nil), // 880: modal.client.TemplateListResponse.TemplateListItem
+	(*TokensListResponse_Token)(nil),              // 881: modal.client.TokensListResponse.Token
+	nil,                                           // 882: modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
+	(*VolumePutFiles2Request_File)(nil),           // 883: modal.client.VolumePutFiles2Request.File
+	(*VolumePutFiles2Request_Block)(nil),          // 884: modal.client.VolumePutFiles2Request.Block
+	(*VolumePutFiles2Response_MissingBlock)(nil),  // 885: modal.client.VolumePutFiles2Response.MissingBlock
+	nil,                            // 886: modal.client.WorkspaceBillingRatesResponse.RatesEntry
+	nil,                            // 887: modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
+	nil,                            // 888: modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
+	nil,                            // 889: modal.client.WorkspaceBillingReportItem.TagsEntry
+	nil,                            // 890: modal.client.WorkspaceBillingReportItem.CostByResourceEntry
+	nil,                            // 891: modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
+	nil,                            // 892: modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
+	(*timestamppb.Timestamp)(nil),  // 893: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),          // 894: google.protobuf.Empty
+	(*wrapperspb.StringValue)(nil), // 895: google.protobuf.StringValue
+	(*structpb.Struct)(nil),        // 896: google.protobuf.Struct
+	(*anypb.Any)(nil),              // 897: google.protobuf.Any
 }
 var file_modal_proto_api_proto_depIdxs = []int32{
 	1,    // 0: modal.client.AppClientDisconnectRequest.reason:type_name -> modal.client.AppDisconnectReason
-	888,  // 1: modal.client.AppCountLogsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 2: modal.client.AppCountLogsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 1: modal.client.AppCountLogsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 2: modal.client.AppCountLogsRequest.until:type_name -> google.protobuf.Timestamp
 	24,   // 3: modal.client.AppCountLogsRequest.source:type_name -> modal.client.FileDescriptor
-	758,  // 4: modal.client.AppCountLogsResponse.buckets:type_name -> modal.client.AppCountLogsResponse.LogBucket
+	763,  // 4: modal.client.AppCountLogsResponse.buckets:type_name -> modal.client.AppCountLogsResponse.LogBucket
 	2,    // 5: modal.client.AppCreateRequest.app_state:type_name -> modal.client.AppState
-	759,  // 6: modal.client.AppCreateRequest.tags:type_name -> modal.client.AppCreateRequest.TagsEntry
+	764,  // 6: modal.client.AppCreateRequest.tags:type_name -> modal.client.AppCreateRequest.TagsEntry
 	0,    // 7: modal.client.AppDeployRequest.visibility:type_name -> modal.client.AppDeployVisibility
 	191,  // 8: modal.client.AppDeploymentHistory.commit_info:type_name -> modal.client.CommitInfo
 	12,   // 9: modal.client.AppDeploymentHistory.deployment_type:type_name -> modal.client.DeploymentType
 	84,   // 10: modal.client.AppDeploymentHistoryResponse.app_deployment_histories:type_name -> modal.client.AppDeploymentHistory
-	888,  // 11: modal.client.AppFetchLogsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 12: modal.client.AppFetchLogsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 11: modal.client.AppFetchLogsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 12: modal.client.AppFetchLogsRequest.until:type_name -> google.protobuf.Timestamp
 	24,   // 13: modal.client.AppFetchLogsRequest.source:type_name -> modal.client.FileDescriptor
-	669,  // 14: modal.client.AppFetchLogsResponse.batches:type_name -> modal.client.TaskLogsBatch
+	674,  // 14: modal.client.AppFetchLogsResponse.batches:type_name -> modal.client.TaskLogsBatch
 	75,   // 15: modal.client.AppFunctionCounts.calls:type_name -> modal.client.AppCallCounts
 	77,   // 16: modal.client.AppFunctionCounts.containers:type_name -> modal.client.AppContainerCounts
 	89,   // 17: modal.client.AppFunctionStats.counts:type_name -> modal.client.AppFunctionCounts
 	89,   // 18: modal.client.AppFunctionStatsGroup.total:type_name -> modal.client.AppFunctionCounts
-	760,  // 19: modal.client.AppFunctionStatsGroup.by_name:type_name -> modal.client.AppFunctionStatsGroup.ByNameEntry
+	765,  // 19: modal.client.AppFunctionStatsGroup.by_name:type_name -> modal.client.AppFunctionStatsGroup.ByNameEntry
 	113,  // 20: modal.client.AppGetByDeploymentNameResponse.lifecycle:type_name -> modal.client.AppLifecycle
 	110,  // 21: modal.client.AppGetInfoResponse.info:type_name -> modal.client.AppHandleMetadata
-	762,  // 22: modal.client.AppGetInfoResponse.function_info_summaries:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry
+	767,  // 22: modal.client.AppGetInfoResponse.function_info_summaries:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry
 	112,  // 23: modal.client.AppGetLayoutResponse.app_layout:type_name -> modal.client.AppLayout
 	113,  // 24: modal.client.AppGetLifecycleResponse.lifecycle:type_name -> modal.client.AppLifecycle
 	24,   // 25: modal.client.AppGetLogsRequest.file_descriptor:type_name -> modal.client.FileDescriptor
@@ -90855,56 +91445,56 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	101,  // 27: modal.client.AppGetObjectsResponse.items:type_name -> modal.client.AppGetObjectsItem
 	32,   // 28: modal.client.AppGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
 	110,  // 29: modal.client.AppGetOrCreateResponse.handle_metadata:type_name -> modal.client.AppHandleMetadata
-	763,  // 30: modal.client.AppGetTagsResponse.tags:type_name -> modal.client.AppGetTagsResponse.TagsEntry
-	888,  // 31: modal.client.AppGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 32: modal.client.AppGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
-	888,  // 33: modal.client.AppGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 34: modal.client.AppGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
+	768,  // 30: modal.client.AppGetTagsResponse.tags:type_name -> modal.client.AppGetTagsResponse.TagsEntry
+	893,  // 31: modal.client.AppGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 32: modal.client.AppGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 33: modal.client.AppGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 34: modal.client.AppGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
 	91,   // 35: modal.client.AppGetTimeRangeStatsResponse.functions:type_name -> modal.client.AppFunctionStatsGroup
 	130,  // 36: modal.client.AppGetTimeRangeStatsResponse.servers:type_name -> modal.client.AppServerStatsGroup
 	127,  // 37: modal.client.AppGetTimeRangeStatsResponse.sandboxes:type_name -> modal.client.AppSandboxCounts
 	113,  // 38: modal.client.AppGetTimeRangeStatsResponse.lifecycle:type_name -> modal.client.AppLifecycle
 	113,  // 39: modal.client.AppHandleMetadata.lifecycle:type_name -> modal.client.AppLifecycle
-	764,  // 40: modal.client.AppHandleMetadata.functions:type_name -> modal.client.AppHandleMetadata.FunctionsEntry
-	765,  // 41: modal.client.AppHandleMetadata.servers:type_name -> modal.client.AppHandleMetadata.ServersEntry
+	769,  // 40: modal.client.AppHandleMetadata.functions:type_name -> modal.client.AppHandleMetadata.FunctionsEntry
+	770,  // 41: modal.client.AppHandleMetadata.servers:type_name -> modal.client.AppHandleMetadata.ServersEntry
 	459,  // 42: modal.client.AppLayout.objects:type_name -> modal.client.Object
-	766,  // 43: modal.client.AppLayout.function_ids:type_name -> modal.client.AppLayout.FunctionIdsEntry
-	767,  // 44: modal.client.AppLayout.class_ids:type_name -> modal.client.AppLayout.ClassIdsEntry
+	771,  // 43: modal.client.AppLayout.function_ids:type_name -> modal.client.AppLayout.FunctionIdsEntry
+	772,  // 44: modal.client.AppLayout.class_ids:type_name -> modal.client.AppLayout.ClassIdsEntry
 	2,    // 45: modal.client.AppLifecycle.app_state:type_name -> modal.client.AppState
-	768,  // 46: modal.client.AppListResponse.apps:type_name -> modal.client.AppListResponse.AppListItem
-	728,  // 47: modal.client.AppPromoteResponse.server_warnings:type_name -> modal.client.Warning
+	773,  // 46: modal.client.AppListResponse.apps:type_name -> modal.client.AppListResponse.AppListItem
+	733,  // 47: modal.client.AppPromoteResponse.server_warnings:type_name -> modal.client.Warning
 	2,    // 48: modal.client.AppPublishRequest.app_state:type_name -> modal.client.AppState
-	769,  // 49: modal.client.AppPublishRequest.function_ids:type_name -> modal.client.AppPublishRequest.FunctionIdsEntry
-	770,  // 50: modal.client.AppPublishRequest.class_ids:type_name -> modal.client.AppPublishRequest.ClassIdsEntry
-	771,  // 51: modal.client.AppPublishRequest.definition_ids:type_name -> modal.client.AppPublishRequest.DefinitionIdsEntry
+	774,  // 49: modal.client.AppPublishRequest.function_ids:type_name -> modal.client.AppPublishRequest.FunctionIdsEntry
+	775,  // 50: modal.client.AppPublishRequest.class_ids:type_name -> modal.client.AppPublishRequest.ClassIdsEntry
+	776,  // 51: modal.client.AppPublishRequest.definition_ids:type_name -> modal.client.AppPublishRequest.DefinitionIdsEntry
 	191,  // 52: modal.client.AppPublishRequest.commit_info:type_name -> modal.client.CommitInfo
-	772,  // 53: modal.client.AppPublishRequest.tags:type_name -> modal.client.AppPublishRequest.TagsEntry
+	777,  // 53: modal.client.AppPublishRequest.tags:type_name -> modal.client.AppPublishRequest.TagsEntry
 	12,   // 54: modal.client.AppPublishRequest.deployment_type:type_name -> modal.client.DeploymentType
-	728,  // 55: modal.client.AppPublishResponse.server_warnings:type_name -> modal.client.Warning
-	728,  // 56: modal.client.AppRollbackResponse.server_warnings:type_name -> modal.client.Warning
-	728,  // 57: modal.client.AppRolloverResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 55: modal.client.AppPublishResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 56: modal.client.AppRollbackResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 57: modal.client.AppRolloverResponse.server_warnings:type_name -> modal.client.Warning
 	122,  // 58: modal.client.AppServerCounts.requests:type_name -> modal.client.AppRequestCounts
 	77,   // 59: modal.client.AppServerCounts.containers:type_name -> modal.client.AppContainerCounts
 	128,  // 60: modal.client.AppServerStats.counts:type_name -> modal.client.AppServerCounts
 	128,  // 61: modal.client.AppServerStatsGroup.total:type_name -> modal.client.AppServerCounts
-	773,  // 62: modal.client.AppServerStatsGroup.by_name:type_name -> modal.client.AppServerStatsGroup.ByNameEntry
-	774,  // 63: modal.client.AppSetObjectsRequest.indexed_object_ids:type_name -> modal.client.AppSetObjectsRequest.IndexedObjectIdsEntry
+	778,  // 62: modal.client.AppServerStatsGroup.by_name:type_name -> modal.client.AppServerStatsGroup.ByNameEntry
+	779,  // 63: modal.client.AppSetObjectsRequest.indexed_object_ids:type_name -> modal.client.AppSetObjectsRequest.IndexedObjectIdsEntry
 	2,    // 64: modal.client.AppSetObjectsRequest.new_app_state:type_name -> modal.client.AppState
-	775,  // 65: modal.client.AppSetTagsRequest.tags:type_name -> modal.client.AppSetTagsRequest.TagsEntry
+	780,  // 65: modal.client.AppSetTagsRequest.tags:type_name -> modal.client.AppSetTagsRequest.TagsEntry
 	3,    // 66: modal.client.AppStopRequest.source:type_name -> modal.client.AppStopSource
-	776,  // 67: modal.client.Asgi.http:type_name -> modal.client.Asgi.Http
-	777,  // 68: modal.client.Asgi.http_request:type_name -> modal.client.Asgi.HttpRequest
-	778,  // 69: modal.client.Asgi.http_response_start:type_name -> modal.client.Asgi.HttpResponseStart
-	779,  // 70: modal.client.Asgi.http_response_body:type_name -> modal.client.Asgi.HttpResponseBody
-	780,  // 71: modal.client.Asgi.http_response_trailers:type_name -> modal.client.Asgi.HttpResponseTrailers
-	781,  // 72: modal.client.Asgi.http_disconnect:type_name -> modal.client.Asgi.HttpDisconnect
-	782,  // 73: modal.client.Asgi.websocket:type_name -> modal.client.Asgi.Websocket
-	783,  // 74: modal.client.Asgi.websocket_connect:type_name -> modal.client.Asgi.WebsocketConnect
-	784,  // 75: modal.client.Asgi.websocket_accept:type_name -> modal.client.Asgi.WebsocketAccept
-	785,  // 76: modal.client.Asgi.websocket_receive:type_name -> modal.client.Asgi.WebsocketReceive
-	786,  // 77: modal.client.Asgi.websocket_send:type_name -> modal.client.Asgi.WebsocketSend
-	787,  // 78: modal.client.Asgi.websocket_disconnect:type_name -> modal.client.Asgi.WebsocketDisconnect
-	788,  // 79: modal.client.Asgi.websocket_close:type_name -> modal.client.Asgi.WebsocketClose
+	781,  // 67: modal.client.Asgi.http:type_name -> modal.client.Asgi.Http
+	782,  // 68: modal.client.Asgi.http_request:type_name -> modal.client.Asgi.HttpRequest
+	783,  // 69: modal.client.Asgi.http_response_start:type_name -> modal.client.Asgi.HttpResponseStart
+	784,  // 70: modal.client.Asgi.http_response_body:type_name -> modal.client.Asgi.HttpResponseBody
+	785,  // 71: modal.client.Asgi.http_response_trailers:type_name -> modal.client.Asgi.HttpResponseTrailers
+	786,  // 72: modal.client.Asgi.http_disconnect:type_name -> modal.client.Asgi.HttpDisconnect
+	787,  // 73: modal.client.Asgi.websocket:type_name -> modal.client.Asgi.Websocket
+	788,  // 74: modal.client.Asgi.websocket_connect:type_name -> modal.client.Asgi.WebsocketConnect
+	789,  // 75: modal.client.Asgi.websocket_accept:type_name -> modal.client.Asgi.WebsocketAccept
+	790,  // 76: modal.client.Asgi.websocket_receive:type_name -> modal.client.Asgi.WebsocketReceive
+	791,  // 77: modal.client.Asgi.websocket_send:type_name -> modal.client.Asgi.WebsocketSend
+	792,  // 78: modal.client.Asgi.websocket_disconnect:type_name -> modal.client.Asgi.WebsocketDisconnect
+	793,  // 79: modal.client.Asgi.websocket_close:type_name -> modal.client.Asgi.WebsocketClose
 	358,  // 80: modal.client.AttemptAwaitResponse.output:type_name -> modal.client.FunctionGetOutputsItem
 	381,  // 81: modal.client.AttemptRetryRequest.input:type_name -> modal.client.FunctionPutInputsItem
 	381,  // 82: modal.client.AttemptStartRequest.input:type_name -> modal.client.FunctionPutInputsItem
@@ -90912,19 +91502,19 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	141,  // 84: modal.client.AuditLogEntry.actor:type_name -> modal.client.AuditLogActor
 	153,  // 85: modal.client.AuditLogEntry.targets:type_name -> modal.client.AuditLogTarget
 	143,  // 86: modal.client.AuditLogEntry.context:type_name -> modal.client.AuditLogContext
-	888,  // 87: modal.client.AuditLogEntry.event_at_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 87: modal.client.AuditLogEntry.event_at_timestamp:type_name -> google.protobuf.Timestamp
 	146,  // 88: modal.client.AuditLogListRequest.oldest_cursor:type_name -> modal.client.AuditLogCursor
 	146,  // 89: modal.client.AuditLogListRequest.newest_cursor:type_name -> modal.client.AuditLogCursor
 	147,  // 90: modal.client.AuditLogListResponse.items:type_name -> modal.client.AuditLogEntry
 	146,  // 91: modal.client.AuditLogListResponse.next_cursor:type_name -> modal.client.AuditLogCursor
 	146,  // 92: modal.client.AuditLogPlanResponse.cursors:type_name -> modal.client.AuditLogCursor
 	157,  // 93: modal.client.AutoscalerConfiguration.settings:type_name -> modal.client.AutoscalerSettings
-	789,  // 94: modal.client.AutoscalerConfiguration.override_events:type_name -> modal.client.AutoscalerConfiguration.OverrideEventsEntry
+	794,  // 94: modal.client.AutoscalerConfiguration.override_events:type_name -> modal.client.AutoscalerConfiguration.OverrideEventsEntry
 	157,  // 95: modal.client.AutoscalerConfiguration.default_settings:type_name -> modal.client.AutoscalerSettings
 	157,  // 96: modal.client.AutoscalerConfiguration.static_settings:type_name -> modal.client.AutoscalerSettings
 	157,  // 97: modal.client.AutoscalerConfiguration.override_settings:type_name -> modal.client.AutoscalerSettings
 	453,  // 98: modal.client.BlobCreateResponse.multipart:type_name -> modal.client.MultiPartUpload
-	693,  // 99: modal.client.BlobCreateResponse.upload_urls:type_name -> modal.client.UploadUrlList
+	698,  // 99: modal.client.BlobCreateResponse.upload_urls:type_name -> modal.client.UploadUrlList
 	454,  // 100: modal.client.BlobCreateResponse.multiparts:type_name -> modal.client.MultiPartUploadList
 	52,   // 101: modal.client.BlobUploadResult.outcome:type_name -> modal.client.BlobUploadResult.Outcome
 	370,  // 102: modal.client.BuildFunction.input:type_name -> modal.client.FunctionInput
@@ -90932,7 +91522,7 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	173,  // 104: modal.client.ClassCreateRequest.methods:type_name -> modal.client.ClassMethod
 	172,  // 105: modal.client.ClassCreateResponse.handle_metadata:type_name -> modal.client.ClassHandleMetadata
 	172,  // 106: modal.client.ClassGetResponse.handle_metadata:type_name -> modal.client.ClassHandleMetadata
-	728,  // 107: modal.client.ClassGetResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 107: modal.client.ClassGetResponse.server_warnings:type_name -> modal.client.Warning
 	173,  // 108: modal.client.ClassHandleMetadata.methods:type_name -> modal.client.ClassMethod
 	369,  // 109: modal.client.ClassHandleMetadata.class_function_metadata:type_name -> modal.client.FunctionHandleMetadata
 	369,  // 110: modal.client.ClassMethod.function_handle_metadata:type_name -> modal.client.FunctionHandleMetadata
@@ -90942,15 +91532,15 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	35,   // 114: modal.client.ClassParameterSpec.type:type_name -> modal.client.ParameterType
 	399,  // 115: modal.client.ClassParameterSpec.full_type:type_name -> modal.client.GenericPayloadType
 	35,   // 116: modal.client.ClassParameterValue.type:type_name -> modal.client.ParameterType
-	728,  // 117: modal.client.ClientHelloResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 117: modal.client.ClientHelloResponse.server_warnings:type_name -> modal.client.Warning
 	54,   // 118: modal.client.CloudBucketMount.bucket_type:type_name -> modal.client.CloudBucketMount.BucketType
 	55,   // 119: modal.client.CloudBucketMount.metadata_ttl_type:type_name -> modal.client.CloudBucketMount.MetadataTTLType
 	189,  // 120: modal.client.ClusterGetResponse.cluster:type_name -> modal.client.ClusterStats
 	189,  // 121: modal.client.ClusterListResponse.clusters:type_name -> modal.client.ClusterStats
-	790,  // 122: modal.client.ClusterReservation.tasks:type_name -> modal.client.ClusterReservation.Task
+	795,  // 122: modal.client.ClusterReservation.tasks:type_name -> modal.client.ClusterReservation.Task
 	186,  // 123: modal.client.ClusterReservationListResponse.reservations:type_name -> modal.client.ClusterReservation
 	317,  // 124: modal.client.ContainerArguments.function_def:type_name -> modal.client.Function
-	791,  // 125: modal.client.ContainerArguments.tracing_context:type_name -> modal.client.ContainerArguments.TracingContextEntry
+	796,  // 125: modal.client.ContainerArguments.tracing_context:type_name -> modal.client.ContainerArguments.TracingContextEntry
 	112,  // 126: modal.client.ContainerArguments.app_layout:type_name -> modal.client.AppLayout
 	24,   // 127: modal.client.ContainerExecGetOutputRequest.file_descriptor:type_name -> modal.client.FileDescriptor
 	504,  // 128: modal.client.ContainerExecPutInputRequest.input:type_name -> modal.client.RuntimeInputMessage
@@ -90972,7 +91562,7 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	208,  // 144: modal.client.ContainerFilesystemExecRequest.file_rm_request:type_name -> modal.client.ContainerFileRmRequest
 	210,  // 145: modal.client.ContainerFilesystemExecRequest.file_watch_request:type_name -> modal.client.ContainerFileWatchRequest
 	166,  // 146: modal.client.ContainerHeartbeatResponse.cancel_input_event:type_name -> modal.client.CancelInputEvent
-	668,  // 147: modal.client.ContainerLogRequest.logs:type_name -> modal.client.TaskLogs
+	673,  // 147: modal.client.ContainerLogRequest.logs:type_name -> modal.client.TaskLogs
 	9,    // 148: modal.client.DNSRecord.type:type_name -> modal.client.DNSRecordType
 	10,   // 149: modal.client.DataChunk.data_format:type_name -> modal.client.DataFormat
 	247,  // 150: modal.client.DictGetByIdResponse.metadata:type_name -> modal.client.DictMetadata
@@ -90980,7 +91570,7 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	235,  // 152: modal.client.DictGetOrCreateRequest.data:type_name -> modal.client.DictEntry
 	247,  // 153: modal.client.DictGetOrCreateResponse.metadata:type_name -> modal.client.DictMetadata
 	431,  // 154: modal.client.DictListRequest.pagination:type_name -> modal.client.ListPagination
-	792,  // 155: modal.client.DictListResponse.dicts:type_name -> modal.client.DictListResponse.DictInfo
+	797,  // 155: modal.client.DictListResponse.dicts:type_name -> modal.client.DictListResponse.DictInfo
 	223,  // 156: modal.client.DictMetadata.creation_info:type_name -> modal.client.CreationInfo
 	235,  // 157: modal.client.DictUpdateRequest.updates:type_name -> modal.client.DictEntry
 	5,    // 158: modal.client.Domain.certificate_status:type_name -> modal.client.CertificateStatus
@@ -90988,9 +91578,9 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	252,  // 160: modal.client.DomainCertificateVerifyResponse.domain:type_name -> modal.client.Domain
 	228,  // 161: modal.client.DomainCreateResponse.dns_records:type_name -> modal.client.DNSRecord
 	252,  // 162: modal.client.DomainListResponse.domains:type_name -> modal.client.Domain
-	889,  // 163: modal.client.EndpointComputeRegionSpec.auto:type_name -> google.protobuf.Empty
-	889,  // 164: modal.client.EndpointComputeRegionSpec.colocated:type_name -> google.protobuf.Empty
-	793,  // 165: modal.client.EndpointComputeRegionSpec.explicit:type_name -> modal.client.EndpointComputeRegionSpec.ExplicitRegions
+	894,  // 163: modal.client.EndpointComputeRegionSpec.auto:type_name -> google.protobuf.Empty
+	894,  // 164: modal.client.EndpointComputeRegionSpec.colocated:type_name -> google.protobuf.Empty
+	798,  // 165: modal.client.EndpointComputeRegionSpec.explicit:type_name -> modal.client.EndpointComputeRegionSpec.ExplicitRegions
 	259,  // 166: modal.client.EndpointCreateRequest.compute_region:type_name -> modal.client.EndpointComputeRegionSpec
 	280,  // 167: modal.client.EndpointCreateRequest.model:type_name -> modal.client.EndpointModelSource
 	13,   // 168: modal.client.EndpointCreateRequest.api_surfaces:type_name -> modal.client.EndpointApiSurface
@@ -90999,8 +91589,8 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	157,  // 171: modal.client.EndpointCreateRequest.autoscaler_settings:type_name -> modal.client.AutoscalerSettings
 	271,  // 172: modal.client.EndpointCustomModelSource.huggingface:type_name -> modal.client.EndpointHuggingFaceModelSource
 	278,  // 173: modal.client.EndpointCustomModelSource.modal_volume:type_name -> modal.client.EndpointModalVolumeModelSource
-	794,  // 174: modal.client.EndpointGetInfoResponse.info:type_name -> modal.client.EndpointGetInfoResponse.EndpointInfoSummary
-	795,  // 175: modal.client.EndpointGetInfoResponse.metadata:type_name -> modal.client.EndpointGetInfoResponse.EndpointHandleMetadata
+	799,  // 174: modal.client.EndpointGetInfoResponse.info:type_name -> modal.client.EndpointGetInfoResponse.EndpointInfoSummary
+	800,  // 175: modal.client.EndpointGetInfoResponse.metadata:type_name -> modal.client.EndpointGetInfoResponse.EndpointHandleMetadata
 	279,  // 176: modal.client.EndpointGetLibraryResponse.models:type_name -> modal.client.EndpointModel
 	272,  // 177: modal.client.EndpointGetLifecycleResponse.lifecycle:type_name -> modal.client.EndpointLifecycle
 	15,   // 178: modal.client.EndpointLifecycle.status:type_name -> modal.client.EndpointLifecycleStatus
@@ -91017,19 +91607,19 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	17,   // 189: modal.client.EndpointModel.available_serving_modes:type_name -> modal.client.EndpointServingMode
 	262,  // 190: modal.client.EndpointModelSource.custom:type_name -> modal.client.EndpointCustomModelSource
 	18,   // 191: modal.client.EndpointStopRequest.source:type_name -> modal.client.EndpointStopSource
-	888,  // 192: modal.client.EnvironmentBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 193: modal.client.EnvironmentBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 194: modal.client.EnvironmentBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
-	796,  // 195: modal.client.EnvironmentBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.EnvironmentBillingSummaryResponse.MeteredCostBreakdownEntry
+	893,  // 192: modal.client.EnvironmentBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 193: modal.client.EnvironmentBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 194: modal.client.EnvironmentBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
+	801,  // 195: modal.client.EnvironmentBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.EnvironmentBillingSummaryResponse.MeteredCostBreakdownEntry
 	303,  // 196: modal.client.EnvironmentCreateRequest.settings:type_name -> modal.client.EnvironmentSettings
 	22,   // 197: modal.client.EnvironmentCreateRequest.environment_type:type_name -> modal.client.EnvironmentType
 	21,   // 198: modal.client.EnvironmentCreateRequest.default_member_role:type_name -> modal.client.EnvironmentRole
-	797,  // 199: modal.client.EnvironmentCreateRequest.experimental_options:type_name -> modal.client.EnvironmentCreateRequest.ExperimentalOptionsEntry
-	798,  // 200: modal.client.EnvironmentGetManagedResponse.principal_roles:type_name -> modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
-	798,  // 201: modal.client.EnvironmentGetManagedResponse.additional_roles:type_name -> modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
+	802,  // 199: modal.client.EnvironmentCreateRequest.experimental_options:type_name -> modal.client.EnvironmentCreateRequest.ExperimentalOptionsEntry
+	803,  // 200: modal.client.EnvironmentGetManagedResponse.principal_roles:type_name -> modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
+	803,  // 201: modal.client.EnvironmentGetManagedResponse.additional_roles:type_name -> modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole
 	32,   // 202: modal.client.EnvironmentGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
 	297,  // 203: modal.client.EnvironmentGetOrCreateResponse.metadata:type_name -> modal.client.EnvironmentMetadata
-	799,  // 204: modal.client.EnvironmentGetRolesResponse.principal_roles:type_name -> modal.client.EnvironmentGetRolesResponse.Principal
+	804,  // 204: modal.client.EnvironmentGetRolesResponse.principal_roles:type_name -> modal.client.EnvironmentGetRolesResponse.Principal
 	21,   // 205: modal.client.EnvironmentGetRolesResponse.default_member_role:type_name -> modal.client.EnvironmentRole
 	22,   // 206: modal.client.EnvironmentListItem.environment_type:type_name -> modal.client.EnvironmentType
 	21,   // 207: modal.client.EnvironmentListItem.default_member_role:type_name -> modal.client.EnvironmentRole
@@ -91040,38 +91630,38 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	21,   // 212: modal.client.EnvironmentRoleSetRequest.role:type_name -> modal.client.EnvironmentRole
 	21,   // 213: modal.client.EnvironmentSetDefaultMemberRoleRequest.default_member_role:type_name -> modal.client.EnvironmentRole
 	21,   // 214: modal.client.EnvironmentSetManagedRequest.default_member_role:type_name -> modal.client.EnvironmentRole
-	890,  // 215: modal.client.EnvironmentUpdateRequest.name:type_name -> google.protobuf.StringValue
-	890,  // 216: modal.client.EnvironmentUpdateRequest.web_suffix:type_name -> google.protobuf.StringValue
+	895,  // 215: modal.client.EnvironmentUpdateRequest.name:type_name -> google.protobuf.StringValue
+	895,  // 216: modal.client.EnvironmentUpdateRequest.web_suffix:type_name -> google.protobuf.StringValue
 	20,   // 217: modal.client.EnvironmentUpdateRequest.block_unauthenticated_resources:type_name -> modal.client.EnvironmentBlockUnauthenticatedResources
-	800,  // 218: modal.client.ExperimentalOutboundPolicy.header_replacements:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement
-	891,  // 219: modal.client.ExperimentalQueryRequest.params:type_name -> google.protobuf.Struct
-	891,  // 220: modal.client.ExperimentalQueryResponse.result:type_name -> google.protobuf.Struct
+	805,  // 218: modal.client.ExperimentalOutboundPolicy.header_replacements:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement
+	896,  // 219: modal.client.ExperimentalQueryRequest.params:type_name -> google.protobuf.Struct
+	896,  // 220: modal.client.ExperimentalQueryResponse.result:type_name -> google.protobuf.Struct
 	58,   // 221: modal.client.FileEntry.type:type_name -> modal.client.FileEntry.FileType
-	802,  // 222: modal.client.FlashContainerListResponse.containers:type_name -> modal.client.FlashContainerListResponse.Container
+	807,  // 222: modal.client.FlashContainerListResponse.containers:type_name -> modal.client.FlashContainerListResponse.Container
 	59,   // 223: modal.client.Function.definition_type:type_name -> modal.client.Function.DefinitionType
 	60,   // 224: modal.client.Function.function_type:type_name -> modal.client.Function.FunctionType
 	503,  // 225: modal.client.Function.resources:type_name -> modal.client.Resources
 	501,  // 226: modal.client.Function.rate_limit:type_name -> modal.client.RateLimit
-	730,  // 227: modal.client.Function.webhook_config:type_name -> modal.client.WebhookConfig
-	626,  // 228: modal.client.Function.shared_volume_mounts:type_name -> modal.client.SharedVolumeMount
+	735,  // 227: modal.client.Function.webhook_config:type_name -> modal.client.WebhookConfig
+	631,  // 228: modal.client.Function.shared_volume_mounts:type_name -> modal.client.SharedVolumeMount
 	390,  // 229: modal.client.Function.retry_policy:type_name -> modal.client.FunctionRetryPolicy
 	465,  // 230: modal.client.Function.pty_info:type_name -> modal.client.PTYInfo
 	8,    // 231: modal.client.Function.cloud_provider:type_name -> modal.client.CloudProvider
-	729,  // 232: modal.client.Function.web_url_info:type_name -> modal.client.WebUrlInfo
-	720,  // 233: modal.client.Function.volume_mounts:type_name -> modal.client.VolumeMount
+	734,  // 232: modal.client.Function.web_url_info:type_name -> modal.client.WebUrlInfo
+	725,  // 233: modal.client.Function.volume_mounts:type_name -> modal.client.VolumeMount
 	227,  // 234: modal.client.Function.custom_domain_info:type_name -> modal.client.CustomDomainInfo
 	167,  // 235: modal.client.Function.checkpoint:type_name -> modal.client.CheckpointInfo
 	460,  // 236: modal.client.Function.object_dependencies:type_name -> modal.client.ObjectDependency
 	507,  // 237: modal.client.Function.s3_mounts:type_name -> modal.client.S3Mount
 	181,  // 238: modal.client.Function.cloud_bucket_mounts:type_name -> modal.client.CloudBucketMount
-	582,  // 239: modal.client.Function.scheduler_placement:type_name -> modal.client.SchedulerPlacement
+	587,  // 239: modal.client.Function.scheduler_placement:type_name -> modal.client.SchedulerPlacement
 	174,  // 240: modal.client.Function.class_parameter_info:type_name -> modal.client.ClassParameterInfo
-	673,  // 241: modal.client.Function._experimental_task_templates:type_name -> modal.client.TaskTemplate
-	581,  // 242: modal.client.Function.schedule:type_name -> modal.client.Schedule
-	803,  // 243: modal.client.Function.method_definitions:type_name -> modal.client.Function.MethodDefinitionsEntry
+	678,  // 241: modal.client.Function._experimental_task_templates:type_name -> modal.client.TaskTemplate
+	586,  // 242: modal.client.Function.schedule:type_name -> modal.client.Schedule
+	808,  // 243: modal.client.Function.method_definitions:type_name -> modal.client.Function.MethodDefinitionsEntry
 	157,  // 244: modal.client.Function.autoscaler_settings:type_name -> modal.client.AutoscalerSettings
 	391,  // 245: modal.client.Function.function_schema:type_name -> modal.client.FunctionSchema
-	804,  // 246: modal.client.Function.experimental_options:type_name -> modal.client.Function.ExperimentalOptionsEntry
+	809,  // 246: modal.client.Function.experimental_options:type_name -> modal.client.Function.ExperimentalOptionsEntry
 	10,   // 247: modal.client.Function.supported_input_formats:type_name -> modal.client.DataFormat
 	10,   // 248: modal.client.Function.supported_output_formats:type_name -> modal.client.DataFormat
 	401,  // 249: modal.client.Function.http_config:type_name -> modal.client.HTTPConfig
@@ -91080,11 +91670,11 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	370,  // 252: modal.client.FunctionAsyncInvokeRequest.input:type_name -> modal.client.FunctionInput
 	378,  // 253: modal.client.FunctionBindParamsRequest.function_options:type_name -> modal.client.FunctionOptions
 	369,  // 254: modal.client.FunctionBindParamsResponse.handle_metadata:type_name -> modal.client.FunctionHandleMetadata
-	888,  // 255: modal.client.FunctionCallCountRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 256: modal.client.FunctionCallCountRequest.until:type_name -> google.protobuf.Timestamp
-	805,  // 257: modal.client.FunctionCallCountResponse.buckets:type_name -> modal.client.FunctionCallCountResponse.InputBucket
-	807,  // 258: modal.client.FunctionCallFetchRequest.tail:type_name -> modal.client.FunctionCallFetchRequest.Tail
-	806,  // 259: modal.client.FunctionCallFetchRequest.range:type_name -> modal.client.FunctionCallFetchRequest.Range
+	893,  // 255: modal.client.FunctionCallCountRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 256: modal.client.FunctionCallCountRequest.until:type_name -> google.protobuf.Timestamp
+	810,  // 257: modal.client.FunctionCallCountResponse.buckets:type_name -> modal.client.FunctionCallCountResponse.InputBucket
+	812,  // 258: modal.client.FunctionCallFetchRequest.tail:type_name -> modal.client.FunctionCallFetchRequest.Tail
+	811,  // 259: modal.client.FunctionCallFetchRequest.range:type_name -> modal.client.FunctionCallFetchRequest.Range
 	335,  // 260: modal.client.FunctionCallFetchResponse.function_call_inputs:type_name -> modal.client.FunctionCallInputInfo
 	333,  // 261: modal.client.FunctionCallFromIdResponse.metadata:type_name -> modal.client.FunctionCallHandleMetadata
 	334,  // 262: modal.client.FunctionCallGetInfoResponse.info:type_name -> modal.client.FunctionCallInfo
@@ -91093,29 +91683,29 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	428,  // 265: modal.client.FunctionCallInfo.succeeded_inputs:type_name -> modal.client.InputCategoryInfo
 	428,  // 266: modal.client.FunctionCallInfo.timeout_inputs:type_name -> modal.client.InputCategoryInfo
 	428,  // 267: modal.client.FunctionCallInfo.cancelled_inputs:type_name -> modal.client.InputCategoryInfo
-	888,  // 268: modal.client.FunctionCallInputInfo.enqueued_at:type_name -> google.protobuf.Timestamp
-	888,  // 269: modal.client.FunctionCallInputInfo.started_at:type_name -> google.protobuf.Timestamp
+	893,  // 268: modal.client.FunctionCallInputInfo.enqueued_at:type_name -> google.protobuf.Timestamp
+	893,  // 269: modal.client.FunctionCallInputInfo.started_at:type_name -> google.protobuf.Timestamp
 	25,   // 270: modal.client.FunctionCallInputInfo.status:type_name -> modal.client.FunctionCallInputStatus
 	334,  // 271: modal.client.FunctionCallListResponse.function_calls:type_name -> modal.client.FunctionCallInfo
 	229,  // 272: modal.client.FunctionCallPutDataRequest.data_chunks:type_name -> modal.client.DataChunk
 	317,  // 273: modal.client.FunctionCreateRequest.function:type_name -> modal.client.Function
-	581,  // 274: modal.client.FunctionCreateRequest.schedule:type_name -> modal.client.Schedule
+	586,  // 274: modal.client.FunctionCreateRequest.schedule:type_name -> modal.client.Schedule
 	341,  // 275: modal.client.FunctionCreateRequest.function_data:type_name -> modal.client.FunctionData
 	317,  // 276: modal.client.FunctionCreateResponse.function:type_name -> modal.client.Function
 	369,  // 277: modal.client.FunctionCreateResponse.handle_metadata:type_name -> modal.client.FunctionHandleMetadata
-	728,  // 278: modal.client.FunctionCreateResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 278: modal.client.FunctionCreateResponse.server_warnings:type_name -> modal.client.Warning
 	341,  // 279: modal.client.FunctionCreateResponse.function_data:type_name -> modal.client.FunctionData
 	60,   // 280: modal.client.FunctionData.function_type:type_name -> modal.client.Function.FunctionType
-	729,  // 281: modal.client.FunctionData.web_url_info:type_name -> modal.client.WebUrlInfo
-	730,  // 282: modal.client.FunctionData.webhook_config:type_name -> modal.client.WebhookConfig
+	734,  // 281: modal.client.FunctionData.web_url_info:type_name -> modal.client.WebUrlInfo
+	735,  // 282: modal.client.FunctionData.webhook_config:type_name -> modal.client.WebhookConfig
 	227,  // 283: modal.client.FunctionData.custom_domain_info:type_name -> modal.client.CustomDomainInfo
-	808,  // 284: modal.client.FunctionData.method_definitions:type_name -> modal.client.FunctionData.MethodDefinitionsEntry
+	813,  // 284: modal.client.FunctionData.method_definitions:type_name -> modal.client.FunctionData.MethodDefinitionsEntry
 	174,  // 285: modal.client.FunctionData.class_parameter_info:type_name -> modal.client.ClassParameterInfo
-	809,  // 286: modal.client.FunctionData.ranked_functions:type_name -> modal.client.FunctionData.RankedFunction
-	581,  // 287: modal.client.FunctionData.schedule:type_name -> modal.client.Schedule
+	814,  // 286: modal.client.FunctionData.ranked_functions:type_name -> modal.client.FunctionData.RankedFunction
+	586,  // 287: modal.client.FunctionData.schedule:type_name -> modal.client.Schedule
 	157,  // 288: modal.client.FunctionData.autoscaler_settings:type_name -> modal.client.AutoscalerSettings
 	391,  // 289: modal.client.FunctionData.function_schema:type_name -> modal.client.FunctionSchema
-	810,  // 290: modal.client.FunctionData.experimental_options:type_name -> modal.client.FunctionData.ExperimentalOptionsEntry
+	815,  // 290: modal.client.FunctionData.experimental_options:type_name -> modal.client.FunctionData.ExperimentalOptionsEntry
 	10,   // 291: modal.client.FunctionData.supported_input_formats:type_name -> modal.client.DataFormat
 	10,   // 292: modal.client.FunctionData.supported_output_formats:type_name -> modal.client.DataFormat
 	401,  // 293: modal.client.FunctionData.http_config:type_name -> modal.client.HTTPConfig
@@ -91129,27 +91719,27 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	370,  // 301: modal.client.FunctionGetInputsItem.input:type_name -> modal.client.FunctionInput
 	26,   // 302: modal.client.FunctionGetInputsItem.function_call_invocation_type:type_name -> modal.client.FunctionCallInvocationType
 	353,  // 303: modal.client.FunctionGetInputsResponse.inputs:type_name -> modal.client.FunctionGetInputsItem
-	888,  // 304: modal.client.FunctionGetMetricsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 305: modal.client.FunctionGetMetricsRequest.until:type_name -> google.protobuf.Timestamp
-	888,  // 306: modal.client.FunctionGetMetricsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 307: modal.client.FunctionGetMetricsResponse.until:type_name -> google.protobuf.Timestamp
+	893,  // 304: modal.client.FunctionGetMetricsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 305: modal.client.FunctionGetMetricsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 306: modal.client.FunctionGetMetricsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 307: modal.client.FunctionGetMetricsResponse.until:type_name -> google.protobuf.Timestamp
 	377,  // 308: modal.client.FunctionGetMetricsResponse.series:type_name -> modal.client.FunctionMetricSeries
 	400,  // 309: modal.client.FunctionGetOutputsItem.result:type_name -> modal.client.GenericResult
 	10,   // 310: modal.client.FunctionGetOutputsItem.data_format:type_name -> modal.client.DataFormat
 	358,  // 311: modal.client.FunctionGetOutputsResponse.outputs:type_name -> modal.client.FunctionGetOutputsItem
 	369,  // 312: modal.client.FunctionGetResponse.handle_metadata:type_name -> modal.client.FunctionHandleMetadata
-	728,  // 313: modal.client.FunctionGetResponse.server_warnings:type_name -> modal.client.Warning
+	733,  // 313: modal.client.FunctionGetResponse.server_warnings:type_name -> modal.client.Warning
 	341,  // 314: modal.client.FunctionGetResponse.function:type_name -> modal.client.FunctionData
 	156,  // 315: modal.client.FunctionGetSchedulingParamsResponse.autoscaler_configuration:type_name -> modal.client.AutoscalerConfiguration
-	888,  // 316: modal.client.FunctionGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 317: modal.client.FunctionGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
-	888,  // 318: modal.client.FunctionGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 319: modal.client.FunctionGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
-	811,  // 320: modal.client.FunctionGetTimeRangeStatsResponse.input_percentile_stats:type_name -> modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry
-	812,  // 321: modal.client.FunctionGetTimeRangeStatsResponse.container_percentile_stats:type_name -> modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
+	893,  // 316: modal.client.FunctionGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 317: modal.client.FunctionGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 318: modal.client.FunctionGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 319: modal.client.FunctionGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
+	816,  // 320: modal.client.FunctionGetTimeRangeStatsResponse.input_percentile_stats:type_name -> modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry
+	817,  // 321: modal.client.FunctionGetTimeRangeStatsResponse.container_percentile_stats:type_name -> modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
 	60,   // 322: modal.client.FunctionHandleMetadata.function_type:type_name -> modal.client.Function.FunctionType
 	174,  // 323: modal.client.FunctionHandleMetadata.class_parameter_info:type_name -> modal.client.ClassParameterInfo
-	813,  // 324: modal.client.FunctionHandleMetadata.method_handle_metadata:type_name -> modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry
+	818,  // 324: modal.client.FunctionHandleMetadata.method_handle_metadata:type_name -> modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry
 	391,  // 325: modal.client.FunctionHandleMetadata.function_schema:type_name -> modal.client.FunctionSchema
 	10,   // 326: modal.client.FunctionHandleMetadata.supported_input_formats:type_name -> modal.client.DataFormat
 	10,   // 327: modal.client.FunctionHandleMetadata.supported_output_formats:type_name -> modal.client.DataFormat
@@ -91163,16 +91753,16 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	26,   // 335: modal.client.FunctionMapRequest.function_call_invocation_type:type_name -> modal.client.FunctionCallInvocationType
 	384,  // 336: modal.client.FunctionMapResponse.pipelined_inputs:type_name -> modal.client.FunctionPutInputsResponseItem
 	390,  // 337: modal.client.FunctionMapResponse.retry_policy:type_name -> modal.client.FunctionRetryPolicy
-	888,  // 338: modal.client.FunctionMetricPoint.timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 338: modal.client.FunctionMetricPoint.timestamp:type_name -> google.protobuf.Timestamp
 	376,  // 339: modal.client.FunctionMetricSeries.points:type_name -> modal.client.FunctionMetricPoint
 	503,  // 340: modal.client.FunctionOptions.resources:type_name -> modal.client.Resources
 	390,  // 341: modal.client.FunctionOptions.retry_policy:type_name -> modal.client.FunctionRetryPolicy
-	720,  // 342: modal.client.FunctionOptions.volume_mounts:type_name -> modal.client.VolumeMount
-	582,  // 343: modal.client.FunctionOptions.scheduler_placement:type_name -> modal.client.SchedulerPlacement
+	725,  // 342: modal.client.FunctionOptions.volume_mounts:type_name -> modal.client.VolumeMount
+	587,  // 343: modal.client.FunctionOptions.scheduler_placement:type_name -> modal.client.SchedulerPlacement
 	181,  // 344: modal.client.FunctionOptions.cloud_bucket_mounts:type_name -> modal.client.CloudBucketMount
 	60,   // 345: modal.client.FunctionPrecreateRequest.function_type:type_name -> modal.client.Function.FunctionType
-	730,  // 346: modal.client.FunctionPrecreateRequest.webhook_config:type_name -> modal.client.WebhookConfig
-	814,  // 347: modal.client.FunctionPrecreateRequest.method_definitions:type_name -> modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry
+	735,  // 346: modal.client.FunctionPrecreateRequest.webhook_config:type_name -> modal.client.WebhookConfig
+	819,  // 347: modal.client.FunctionPrecreateRequest.method_definitions:type_name -> modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry
 	391,  // 348: modal.client.FunctionPrecreateRequest.function_schema:type_name -> modal.client.FunctionSchema
 	10,   // 349: modal.client.FunctionPrecreateRequest.supported_input_formats:type_name -> modal.client.DataFormat
 	10,   // 350: modal.client.FunctionPrecreateRequest.supported_output_formats:type_name -> modal.client.DataFormat
@@ -91202,23 +91792,23 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	397,  // 374: modal.client.Image.gpu_config:type_name -> modal.client.GPUConfig
 	423,  // 375: modal.client.Image.image_registry_config:type_name -> modal.client.ImageRegistryConfig
 	165,  // 376: modal.client.Image.build_function:type_name -> modal.client.BuildFunction
-	815,  // 377: modal.client.Image.build_args:type_name -> modal.client.Image.BuildArgsEntry
-	720,  // 378: modal.client.Image.volume_mounts:type_name -> modal.client.VolumeMount
+	820,  // 377: modal.client.Image.build_args:type_name -> modal.client.Image.BuildArgsEntry
+	725,  // 378: modal.client.Image.volume_mounts:type_name -> modal.client.VolumeMount
 	4,    // 379: modal.client.Image.arch:type_name -> modal.client.Arch
 	34,   // 380: modal.client.Image.os:type_name -> modal.client.Os
 	405,  // 381: modal.client.ImageBuildChainGetResponse.build_steps:type_name -> modal.client.ImageBuildStep
-	888,  // 382: modal.client.ImageBuildStep.started_at:type_name -> google.protobuf.Timestamp
-	888,  // 383: modal.client.ImageBuildStep.finished_at:type_name -> google.protobuf.Timestamp
+	893,  // 382: modal.client.ImageBuildStep.started_at:type_name -> google.protobuf.Timestamp
+	893,  // 383: modal.client.ImageBuildStep.finished_at:type_name -> google.protobuf.Timestamp
 	419,  // 384: modal.client.ImageFromIdResponse.metadata:type_name -> modal.client.ImageMetadata
 	402,  // 385: modal.client.ImageGetOrCreateRequest.image:type_name -> modal.client.Image
 	11,   // 386: modal.client.ImageGetOrCreateRequest.namespace:type_name -> modal.client.DeploymentNamespace
 	400,  // 387: modal.client.ImageGetOrCreateResponse.result:type_name -> modal.client.GenericResult
 	419,  // 388: modal.client.ImageGetOrCreateResponse.metadata:type_name -> modal.client.ImageMetadata
 	400,  // 389: modal.client.ImageJoinStreamingResponse.result:type_name -> modal.client.GenericResult
-	668,  // 390: modal.client.ImageJoinStreamingResponse.task_logs:type_name -> modal.client.TaskLogs
+	673,  // 390: modal.client.ImageJoinStreamingResponse.task_logs:type_name -> modal.client.TaskLogs
 	419,  // 391: modal.client.ImageJoinStreamingResponse.metadata:type_name -> modal.client.ImageMetadata
 	416,  // 392: modal.client.ImageListTagsResponse.items:type_name -> modal.client.ImageListTagsItem
-	816,  // 393: modal.client.ImageMetadata.python_packages:type_name -> modal.client.ImageMetadata.PythonPackagesEntry
+	821,  // 393: modal.client.ImageMetadata.python_packages:type_name -> modal.client.ImageMetadata.PythonPackagesEntry
 	39,   // 394: modal.client.ImageRegistryConfig.registry_auth_type:type_name -> modal.client.RegistryAuthType
 	424,  // 395: modal.client.ImageTagRevisionsResponse.items:type_name -> modal.client.ImageTagRevisionsItem
 	63,   // 396: modal.client.InputCallGraphInfo.status:type_name -> modal.client.GenericResult.GenericStatus
@@ -91228,43 +91818,43 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	437,  // 400: modal.client.MapStartOrContinueRequest.items:type_name -> modal.client.MapStartOrContinueItem
 	390,  // 401: modal.client.MapStartOrContinueResponse.retry_policy:type_name -> modal.client.FunctionRetryPolicy
 	60,   // 402: modal.client.MethodDefinition.function_type:type_name -> modal.client.Function.FunctionType
-	730,  // 403: modal.client.MethodDefinition.webhook_config:type_name -> modal.client.WebhookConfig
-	729,  // 404: modal.client.MethodDefinition.web_url_info:type_name -> modal.client.WebUrlInfo
+	735,  // 403: modal.client.MethodDefinition.webhook_config:type_name -> modal.client.WebhookConfig
+	734,  // 404: modal.client.MethodDefinition.web_url_info:type_name -> modal.client.WebUrlInfo
 	227,  // 405: modal.client.MethodDefinition.custom_domain_info:type_name -> modal.client.CustomDomainInfo
 	391,  // 406: modal.client.MethodDefinition.function_schema:type_name -> modal.client.FunctionSchema
 	10,   // 407: modal.client.MethodDefinition.supported_input_formats:type_name -> modal.client.DataFormat
 	10,   // 408: modal.client.MethodDefinition.supported_output_formats:type_name -> modal.client.DataFormat
 	441,  // 409: modal.client.MetricGroupDefinition.metrics:type_name -> modal.client.MetricDefinition
 	64,   // 410: modal.client.MetricsGetInfoRequest.target_type:type_name -> modal.client.MetricsGetInfoRequest.MetricsTargetType
-	888,  // 411: modal.client.MetricsGetInfoRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 412: modal.client.MetricsGetInfoRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 411: modal.client.MetricsGetInfoRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 412: modal.client.MetricsGetInfoRequest.until:type_name -> google.protobuf.Timestamp
 	442,  // 413: modal.client.MetricsGetInfoResponse.groups:type_name -> modal.client.MetricGroupDefinition
-	888,  // 414: modal.client.MountBatchedCheckExistenceResponse.checked_at:type_name -> google.protobuf.Timestamp
+	893,  // 414: modal.client.MountBatchedCheckExistenceResponse.checked_at:type_name -> google.protobuf.Timestamp
 	11,   // 415: modal.client.MountGetOrCreateRequest.namespace:type_name -> modal.client.DeploymentNamespace
 	32,   // 416: modal.client.MountGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
 	447,  // 417: modal.client.MountGetOrCreateRequest.files:type_name -> modal.client.MountFile
-	888,  // 418: modal.client.MountGetOrCreateRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
+	893,  // 418: modal.client.MountGetOrCreateRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
 	450,  // 419: modal.client.MountGetOrCreateResponse.handle_metadata:type_name -> modal.client.MountHandleMetadata
-	888,  // 420: modal.client.MountPutFileResponse.checked_at:type_name -> google.protobuf.Timestamp
+	893,  // 420: modal.client.MountPutFileResponse.checked_at:type_name -> google.protobuf.Timestamp
 	453,  // 421: modal.client.MultiPartUploadList.items:type_name -> modal.client.MultiPartUpload
 	65,   // 422: modal.client.NetworkAccess.network_access_type:type_name -> modal.client.NetworkAccess.NetworkAccessType
-	817,  // 423: modal.client.NotebookOutput.execute_result:type_name -> modal.client.NotebookOutput.ExecuteResult
-	818,  // 424: modal.client.NotebookOutput.display_data:type_name -> modal.client.NotebookOutput.DisplayData
-	819,  // 425: modal.client.NotebookOutput.stream:type_name -> modal.client.NotebookOutput.Stream
-	820,  // 426: modal.client.NotebookOutput.error:type_name -> modal.client.NotebookOutput.Error
+	822,  // 423: modal.client.NotebookOutput.execute_result:type_name -> modal.client.NotebookOutput.ExecuteResult
+	823,  // 424: modal.client.NotebookOutput.display_data:type_name -> modal.client.NotebookOutput.DisplayData
+	824,  // 425: modal.client.NotebookOutput.stream:type_name -> modal.client.NotebookOutput.Stream
+	825,  // 426: modal.client.NotebookOutput.error:type_name -> modal.client.NotebookOutput.Error
 	369,  // 427: modal.client.Object.function_handle_metadata:type_name -> modal.client.FunctionHandleMetadata
 	450,  // 428: modal.client.Object.mount_handle_metadata:type_name -> modal.client.MountHandleMetadata
 	172,  // 429: modal.client.Object.class_handle_metadata:type_name -> modal.client.ClassHandleMetadata
-	540,  // 430: modal.client.Object.sandbox_handle_metadata:type_name -> modal.client.SandboxHandleMetadata
-	719,  // 431: modal.client.Object.volume_metadata:type_name -> modal.client.VolumeMetadata
+	543,  // 430: modal.client.Object.sandbox_handle_metadata:type_name -> modal.client.SandboxHandleMetadata
+	724,  // 431: modal.client.Object.volume_metadata:type_name -> modal.client.VolumeMetadata
 	66,   // 432: modal.client.ObjectSuggestRequest.kind:type_name -> modal.client.ObjectSuggestRequest.ObjectSuggestKind
 	463,  // 433: modal.client.ObjectSuggestResponse.suggestions:type_name -> modal.client.ObjectSuggestion
-	829,  // 434: modal.client.OutboundPolicy.tls_decryption:type_name -> modal.client.OutboundPolicy.TLSDecryption
-	828,  // 435: modal.client.OutboundPolicy.routes:type_name -> modal.client.OutboundPolicy.Route
+	834,  // 434: modal.client.OutboundPolicy.tls_decryption:type_name -> modal.client.OutboundPolicy.TLSDecryption
+	833,  // 435: modal.client.OutboundPolicy.routes:type_name -> modal.client.OutboundPolicy.Route
 	68,   // 436: modal.client.PTYInfo.pty_type:type_name -> modal.client.PTYInfo.PTYType
 	48,   // 437: modal.client.PortSpec.tunnel_type:type_name -> modal.client.TunnelType
 	466,  // 438: modal.client.PortSpecs.ports:type_name -> modal.client.PortSpec
-	834,  // 439: modal.client.Probe.exec_command:type_name -> modal.client.Probe.ExecCommand
+	839,  // 439: modal.client.Probe.exec_command:type_name -> modal.client.Probe.ExecCommand
 	478,  // 440: modal.client.Proxy.proxy_ips:type_name -> modal.client.ProxyIp
 	478,  // 441: modal.client.ProxyAddIpResponse.proxy_ip:type_name -> modal.client.ProxyIp
 	469,  // 442: modal.client.ProxyCreateResponse.proxy:type_name -> modal.client.Proxy
@@ -91275,13 +91865,13 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	32,   // 447: modal.client.QueueGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
 	495,  // 448: modal.client.QueueGetOrCreateResponse.metadata:type_name -> modal.client.QueueMetadata
 	431,  // 449: modal.client.QueueListRequest.pagination:type_name -> modal.client.ListPagination
-	835,  // 450: modal.client.QueueListResponse.queues:type_name -> modal.client.QueueListResponse.QueueInfo
+	840,  // 450: modal.client.QueueListResponse.queues:type_name -> modal.client.QueueListResponse.QueueInfo
 	223,  // 451: modal.client.QueueMetadata.creation_info:type_name -> modal.client.CreationInfo
 	490,  // 452: modal.client.QueueNextItemsResponse.items:type_name -> modal.client.QueueItem
-	892,  // 453: modal.client.RPCStatus.details:type_name -> google.protobuf.Any
+	897,  // 453: modal.client.RPCStatus.details:type_name -> google.protobuf.Any
 	38,   // 454: modal.client.RateLimit.interval:type_name -> modal.client.RateLimitInterval
-	836,  // 455: modal.client.ResourceInfo.memory_mb:type_name -> modal.client.ResourceInfo.ResourceValue
-	836,  // 456: modal.client.ResourceInfo.milli_cpu:type_name -> modal.client.ResourceInfo.ResourceValue
+	841,  // 455: modal.client.ResourceInfo.memory_mb:type_name -> modal.client.ResourceInfo.ResourceValue
+	841,  // 456: modal.client.ResourceInfo.milli_cpu:type_name -> modal.client.ResourceInfo.ResourceValue
 	397,  // 457: modal.client.Resources.gpu_config:type_name -> modal.client.GPUConfig
 	506,  // 458: modal.client.RuntimeOutputBatch.items:type_name -> modal.client.RuntimeOutputMessage
 	506,  // 459: modal.client.RuntimeOutputBatch.stdout:type_name -> modal.client.RuntimeOutputMessage
@@ -91290,921 +91880,931 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	24,   // 462: modal.client.RuntimeOutputMessage.file_descriptor:type_name -> modal.client.FileDescriptor
 	503,  // 463: modal.client.Sandbox.resources:type_name -> modal.client.Resources
 	8,    // 464: modal.client.Sandbox.cloud_provider:type_name -> modal.client.CloudProvider
-	626,  // 465: modal.client.Sandbox.nfs_mounts:type_name -> modal.client.SharedVolumeMount
+	631,  // 465: modal.client.Sandbox.nfs_mounts:type_name -> modal.client.SharedVolumeMount
 	507,  // 466: modal.client.Sandbox.s3_mounts:type_name -> modal.client.S3Mount
 	181,  // 467: modal.client.Sandbox.cloud_bucket_mounts:type_name -> modal.client.CloudBucketMount
-	720,  // 468: modal.client.Sandbox.volume_mounts:type_name -> modal.client.VolumeMount
+	725,  // 468: modal.client.Sandbox.volume_mounts:type_name -> modal.client.VolumeMount
 	465,  // 469: modal.client.Sandbox.pty_info:type_name -> modal.client.PTYInfo
-	582,  // 470: modal.client.Sandbox.scheduler_placement:type_name -> modal.client.SchedulerPlacement
+	587,  // 470: modal.client.Sandbox.scheduler_placement:type_name -> modal.client.SchedulerPlacement
 	467,  // 471: modal.client.Sandbox.open_ports:type_name -> modal.client.PortSpecs
 	455,  // 472: modal.client.Sandbox.network_access:type_name -> modal.client.NetworkAccess
-	837,  // 473: modal.client.Sandbox.experimental_options:type_name -> modal.client.Sandbox.ExperimentalOptionsEntry
-	838,  // 474: modal.client.Sandbox.experimental_options_v2:type_name -> modal.client.Sandbox.ExperimentalOptionsV2Entry
+	842,  // 473: modal.client.Sandbox.experimental_options:type_name -> modal.client.Sandbox.ExperimentalOptionsEntry
+	843,  // 474: modal.client.Sandbox.experimental_options_v2:type_name -> modal.client.Sandbox.ExperimentalOptionsV2Entry
 	468,  // 475: modal.client.Sandbox.readiness_probe:type_name -> modal.client.Probe
-	641,  // 476: modal.client.Sandbox.environment_variables:type_name -> modal.client.StringMap
+	646,  // 476: modal.client.Sandbox.environment_variables:type_name -> modal.client.StringMap
 	305,  // 477: modal.client.Sandbox.experimental_outbound_policy:type_name -> modal.client.ExperimentalOutboundPolicy
 	464,  // 478: modal.client.Sandbox.outbound_policy:type_name -> modal.client.OutboundPolicy
 	33,   // 479: modal.client.Sandbox.oidc_subject_version:type_name -> modal.client.OidcSubjectVersion
 	397,  // 480: modal.client.Sandbox.ranked_gpus:type_name -> modal.client.GPUConfig
 	508,  // 481: modal.client.SandboxContainerCreateV2Request.definition:type_name -> modal.client.Sandbox
-	641,  // 482: modal.client.SandboxContainerCreateV2Request.ephemeral_secrets:type_name -> modal.client.StringMap
-	839,  // 483: modal.client.SandboxContainerCreateV2Request.cloud_bucket_mount_credentials:type_name -> modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry
-	594,  // 484: modal.client.SandboxContainerCreateV2Request.secret_sources:type_name -> modal.client.SecretSource
+	646,  // 482: modal.client.SandboxContainerCreateV2Request.ephemeral_secrets:type_name -> modal.client.StringMap
+	844,  // 483: modal.client.SandboxContainerCreateV2Request.cloud_bucket_mount_credentials:type_name -> modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry
+	599,  // 484: modal.client.SandboxContainerCreateV2Request.secret_sources:type_name -> modal.client.SecretSource
 	508,  // 485: modal.client.SandboxCreateRequest.definition:type_name -> modal.client.Sandbox
-	570,  // 486: modal.client.SandboxCreateRequest.tags:type_name -> modal.client.SandboxTag
-	540,  // 487: modal.client.SandboxCreateResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
+	575,  // 486: modal.client.SandboxCreateRequest.tags:type_name -> modal.client.SandboxTag
+	543,  // 487: modal.client.SandboxCreateResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
 	508,  // 488: modal.client.SandboxCreateV2Request.definition:type_name -> modal.client.Sandbox
-	641,  // 489: modal.client.SandboxCreateV2Request.ephemeral_secrets:type_name -> modal.client.StringMap
-	570,  // 490: modal.client.SandboxCreateV2Request.tags:type_name -> modal.client.SandboxTag
-	840,  // 491: modal.client.SandboxCreateV2Request.cloud_bucket_mount_credentials:type_name -> modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry
-	594,  // 492: modal.client.SandboxCreateV2Request.secret_sources:type_name -> modal.client.SecretSource
-	841,  // 493: modal.client.SandboxCreateV2Request.outbound_policy_ephemeral_secrets:type_name -> modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry
-	688,  // 494: modal.client.SandboxCreateV2Response.tunnels:type_name -> modal.client.TunnelData
-	540,  // 495: modal.client.SandboxCreateV2Response.metadata:type_name -> modal.client.SandboxHandleMetadata
+	646,  // 489: modal.client.SandboxCreateV2Request.ephemeral_secrets:type_name -> modal.client.StringMap
+	575,  // 490: modal.client.SandboxCreateV2Request.tags:type_name -> modal.client.SandboxTag
+	845,  // 491: modal.client.SandboxCreateV2Request.cloud_bucket_mount_credentials:type_name -> modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry
+	599,  // 492: modal.client.SandboxCreateV2Request.secret_sources:type_name -> modal.client.SecretSource
+	846,  // 493: modal.client.SandboxCreateV2Request.outbound_policy_ephemeral_secrets:type_name -> modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry
+	693,  // 494: modal.client.SandboxCreateV2Response.tunnels:type_name -> modal.client.TunnelData
+	543,  // 495: modal.client.SandboxCreateV2Response.metadata:type_name -> modal.client.SandboxHandleMetadata
 	190,  // 496: modal.client.SandboxCreateV2Response.command_router_access:type_name -> modal.client.CommandRouterAccess
-	518,  // 497: modal.client.SandboxEvent.exec:type_name -> modal.client.SandboxExecEvent
-	574,  // 498: modal.client.SandboxEvent.tcp:type_name -> modal.client.SandboxTcpEvent
-	541,  // 499: modal.client.SandboxEvent.http:type_name -> modal.client.SandboxHttpEvent
-	888,  // 500: modal.client.SandboxExecEvent.received_at:type_name -> google.protobuf.Timestamp
-	888,  // 501: modal.client.SandboxExecEvent.started_at:type_name -> google.protobuf.Timestamp
-	888,  // 502: modal.client.SandboxExecEvent.finished_at:type_name -> google.protobuf.Timestamp
-	843,  // 503: modal.client.SandboxGetEventsRequest.tail:type_name -> modal.client.SandboxGetEventsRequest.Tail
-	842,  // 504: modal.client.SandboxGetEventsRequest.range:type_name -> modal.client.SandboxGetEventsRequest.Range
-	41,   // 505: modal.client.SandboxGetEventsRequest.event_type:type_name -> modal.client.SandboxEventType
-	40,   // 506: modal.client.SandboxGetEventsRequest.state:type_name -> modal.client.SandboxEventState
-	517,  // 507: modal.client.SandboxGetEventsResponse.events:type_name -> modal.client.SandboxEvent
-	844,  // 508: modal.client.SandboxGetExitSnapshotResponse.success:type_name -> modal.client.SandboxGetExitSnapshotResponse.Success
-	845,  // 509: modal.client.SandboxGetExitSnapshotResponse.pending:type_name -> modal.client.SandboxGetExitSnapshotResponse.Pending
-	846,  // 510: modal.client.SandboxGetExitSnapshotResponse.error:type_name -> modal.client.SandboxGetExitSnapshotResponse.Error
-	540,  // 511: modal.client.SandboxGetFromNameResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
-	24,   // 512: modal.client.SandboxGetLogsRequest.file_descriptor:type_name -> modal.client.FileDescriptor
-	888,  // 513: modal.client.SandboxGetStatsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 514: modal.client.SandboxGetStatsRequest.until:type_name -> google.protobuf.Timestamp
-	847,  // 515: modal.client.SandboxGetStatsResponse.cost_by_resource:type_name -> modal.client.SandboxGetStatsResponse.CostByResourceEntry
-	848,  // 516: modal.client.SandboxGetStatsResponse.cpu_cores:type_name -> modal.client.SandboxGetStatsResponse.ResourceStats
-	848,  // 517: modal.client.SandboxGetStatsResponse.memory_gib:type_name -> modal.client.SandboxGetStatsResponse.ResourceStats
-	888,  // 518: modal.client.SandboxGetStatsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 519: modal.client.SandboxGetStatsResponse.until:type_name -> google.protobuf.Timestamp
-	849,  // 520: modal.client.SandboxGetStatsResponse.percentile_stats:type_name -> modal.client.SandboxGetStatsResponse.PercentileStatsEntry
-	567,  // 521: modal.client.SandboxGetStatusResponse.status:type_name -> modal.client.SandboxStatus
-	400,  // 522: modal.client.SandboxGetTaskIdResponse.task_result:type_name -> modal.client.GenericResult
-	888,  // 523: modal.client.SandboxGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 524: modal.client.SandboxGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
-	850,  // 525: modal.client.SandboxGetTimeRangeStatsRequest.tags:type_name -> modal.client.SandboxGetTimeRangeStatsRequest.TagsEntry
-	566,  // 526: modal.client.SandboxGetTimeRangeStatsResponse.groups:type_name -> modal.client.SandboxStatsGroup
-	400,  // 527: modal.client.SandboxGetTunnelsResponse.result:type_name -> modal.client.GenericResult
-	688,  // 528: modal.client.SandboxGetTunnelsResponse.tunnels:type_name -> modal.client.TunnelData
-	400,  // 529: modal.client.SandboxHandleMetadata.result:type_name -> modal.client.GenericResult
-	888,  // 530: modal.client.SandboxHttpEvent.received_at:type_name -> google.protobuf.Timestamp
-	888,  // 531: modal.client.SandboxHttpEvent.connected_at:type_name -> google.protobuf.Timestamp
-	888,  // 532: modal.client.SandboxHttpEvent.upgraded_at:type_name -> google.protobuf.Timestamp
-	888,  // 533: modal.client.SandboxHttpEvent.finished_at:type_name -> google.protobuf.Timestamp
-	665,  // 534: modal.client.SandboxInfo.task_info:type_name -> modal.client.TaskInfo
-	570,  // 535: modal.client.SandboxInfo.tags:type_name -> modal.client.SandboxTag
-	502,  // 536: modal.client.SandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
-	468,  // 537: modal.client.SandboxInfo.readiness_probe:type_name -> modal.client.Probe
-	688,  // 538: modal.client.SandboxInfo.tunnels:type_name -> modal.client.TunnelData
-	540,  // 539: modal.client.SandboxInfo.metadata:type_name -> modal.client.SandboxHandleMetadata
-	567,  // 540: modal.client.SandboxInfo.status:type_name -> modal.client.SandboxStatus
-	570,  // 541: modal.client.SandboxListRequest.tags:type_name -> modal.client.SandboxTag
-	542,  // 542: modal.client.SandboxListResponse.sandboxes:type_name -> modal.client.SandboxInfo
-	70,   // 543: modal.client.SandboxRestoreRequest.sandbox_name_override_type:type_name -> modal.client.SandboxRestoreRequest.SandboxNameOverrideType
-	720,  // 544: modal.client.SandboxRestoreRequest.volume_mounts:type_name -> modal.client.VolumeMount
-	70,   // 545: modal.client.SandboxRestoreV2Request.sandbox_name_override_type:type_name -> modal.client.SandboxRestoreRequest.SandboxNameOverrideType
-	688,  // 546: modal.client.SandboxRestoreV2Response.tunnels:type_name -> modal.client.TunnelData
-	540,  // 547: modal.client.SandboxRestoreV2Response.metadata:type_name -> modal.client.SandboxHandleMetadata
-	190,  // 548: modal.client.SandboxRestoreV2Response.command_router_access:type_name -> modal.client.CommandRouterAccess
-	464,  // 549: modal.client.SandboxSetOutboundPolicyRequest.outbound_policy:type_name -> modal.client.OutboundPolicy
-	851,  // 550: modal.client.SandboxSetOutboundPolicyRequest.outbound_policy_ephemeral_secrets:type_name -> modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry
-	400,  // 551: modal.client.SandboxSnapshotFsResponse.result:type_name -> modal.client.GenericResult
-	419,  // 552: modal.client.SandboxSnapshotFsResponse.image_metadata:type_name -> modal.client.ImageMetadata
-	561,  // 553: modal.client.SandboxSnapshotGetResponse.handle_metadata:type_name -> modal.client.SandboxSnapshotHandleMetadata
-	400,  // 554: modal.client.SandboxSnapshotWaitResponse.result:type_name -> modal.client.GenericResult
-	853,  // 555: modal.client.SandboxStatsGroup.tags:type_name -> modal.client.SandboxStatsGroup.TagsEntry
-	854,  // 556: modal.client.SandboxStatsGroup.cost_by_resource:type_name -> modal.client.SandboxStatsGroup.CostByResourceEntry
-	855,  // 557: modal.client.SandboxStatsGroup.cost_by_resource_str:type_name -> modal.client.SandboxStatsGroup.CostByResourceStrEntry
-	71,   // 558: modal.client.SandboxStatus.state:type_name -> modal.client.SandboxStatus.State
-	71,   // 559: modal.client.SandboxStatus.state_fallbacks:type_name -> modal.client.SandboxStatus.State
-	72,   // 560: modal.client.SandboxStatus.termination_reason:type_name -> modal.client.SandboxStatus.TerminationReason
-	72,   // 561: modal.client.SandboxStatus.termination_reason_fallbacks:type_name -> modal.client.SandboxStatus.TerminationReason
-	888,  // 562: modal.client.SandboxStatus.since:type_name -> google.protobuf.Timestamp
-	888,  // 563: modal.client.SandboxStatus.deadline:type_name -> google.protobuf.Timestamp
-	570,  // 564: modal.client.SandboxTagsGetResponse.tags:type_name -> modal.client.SandboxTag
-	570,  // 565: modal.client.SandboxTagsSetRequest.tags:type_name -> modal.client.SandboxTag
-	888,  // 566: modal.client.SandboxTcpEvent.received_at:type_name -> google.protobuf.Timestamp
-	888,  // 567: modal.client.SandboxTcpEvent.connected_at:type_name -> google.protobuf.Timestamp
-	888,  // 568: modal.client.SandboxTcpEvent.closed_at:type_name -> google.protobuf.Timestamp
-	400,  // 569: modal.client.SandboxTerminateResponse.existing_result:type_name -> modal.client.GenericResult
-	400,  // 570: modal.client.SandboxWaitResponse.result:type_name -> modal.client.GenericResult
-	540,  // 571: modal.client.SandboxWaitResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
-	856,  // 572: modal.client.Schedule.cron:type_name -> modal.client.Schedule.Cron
-	857,  // 573: modal.client.Schedule.period:type_name -> modal.client.Schedule.Period
-	858,  // 574: modal.client.SecretCreateRequest.env_dict:type_name -> modal.client.SecretCreateRequest.EnvDictEntry
-	593,  // 575: modal.client.SecretGetInfoResponse.metadata:type_name -> modal.client.SecretMetadata
-	32,   // 576: modal.client.SecretGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
-	859,  // 577: modal.client.SecretGetOrCreateRequest.env_dict:type_name -> modal.client.SecretGetOrCreateRequest.EnvDictEntry
-	593,  // 578: modal.client.SecretGetOrCreateResponse.metadata:type_name -> modal.client.SecretMetadata
-	593,  // 579: modal.client.SecretListItem.metadata:type_name -> modal.client.SecretMetadata
-	431,  // 580: modal.client.SecretListRequest.pagination:type_name -> modal.client.ListPagination
-	590,  // 581: modal.client.SecretListResponse.items:type_name -> modal.client.SecretListItem
-	223,  // 582: modal.client.SecretMetadata.creation_info:type_name -> modal.client.CreationInfo
-	641,  // 583: modal.client.SecretSource.env:type_name -> modal.client.StringMap
-	860,  // 584: modal.client.SecretUpdateRequest.updates:type_name -> modal.client.SecretUpdateRequest.Update
-	888,  // 585: modal.client.ServerCountRequestsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 586: modal.client.ServerCountRequestsRequest.until:type_name -> google.protobuf.Timestamp
-	861,  // 587: modal.client.ServerCountRequestsResponse.buckets:type_name -> modal.client.ServerCountRequestsResponse.RequestBucket
-	888,  // 588: modal.client.ServerGetMetricsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 589: modal.client.ServerGetMetricsRequest.until:type_name -> google.protobuf.Timestamp
-	888,  // 590: modal.client.ServerGetMetricsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 591: modal.client.ServerGetMetricsResponse.until:type_name -> google.protobuf.Timestamp
-	377,  // 592: modal.client.ServerGetMetricsResponse.series:type_name -> modal.client.FunctionMetricSeries
-	888,  // 593: modal.client.ServerGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
-	888,  // 594: modal.client.ServerGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
-	888,  // 595: modal.client.ServerGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
-	888,  // 596: modal.client.ServerGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
-	863,  // 597: modal.client.ServerGetTimeRangeStatsResponse.request_count_by_status_code:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerStatusCodeCount
-	864,  // 598: modal.client.ServerGetTimeRangeStatsResponse.request_percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry
-	865,  // 599: modal.client.ServerGetTimeRangeStatsResponse.container_percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
-	862,  // 600: modal.client.ServerGetTimeRangeStatsResponse.inference:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats
-	869,  // 601: modal.client.ServerRequestFetchRequest.tail:type_name -> modal.client.ServerRequestFetchRequest.Tail
-	868,  // 602: modal.client.ServerRequestFetchRequest.range:type_name -> modal.client.ServerRequestFetchRequest.Range
-	604,  // 603: modal.client.ServerRequestFetchResponse.requests:type_name -> modal.client.ServerRequestInfo
-	888,  // 604: modal.client.ServerRequestInfo.timestamp:type_name -> google.protobuf.Timestamp
-	870,  // 605: modal.client.ServiceUser.environment_roles:type_name -> modal.client.ServiceUser.EnvironmentRoleEntry
-	871,  // 606: modal.client.ServiceUser.tokens:type_name -> modal.client.ServiceUser.TokenMetadata
-	888,  // 607: modal.client.ServiceUserCreateResponse.expires_at:type_name -> google.protobuf.Timestamp
-	696,  // 608: modal.client.ServiceUserIdentity.created_by:type_name -> modal.client.UserIdentity
-	605,  // 609: modal.client.ServiceUserInfoResponse.service_user:type_name -> modal.client.ServiceUser
-	605,  // 610: modal.client.ServiceUserListResponse.service_users:type_name -> modal.client.ServiceUser
-	872,  // 611: modal.client.ServiceUserRotateResponse.rotated:type_name -> modal.client.ServiceUserRotateResponse.RotationInfo
-	32,   // 612: modal.client.SharedVolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
-	308,  // 613: modal.client.SharedVolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
-	8,    // 614: modal.client.SharedVolumeListItem.cloud_provider:type_name -> modal.client.CloudProvider
-	623,  // 615: modal.client.SharedVolumeListResponse.items:type_name -> modal.client.SharedVolumeListItem
-	8,    // 616: modal.client.SharedVolumeMount.cloud_provider:type_name -> modal.client.CloudProvider
-	634,  // 617: modal.client.SnapshotGetResponse.metadata:type_name -> modal.client.SnapshotMetadata
-	44,   // 618: modal.client.SnapshotMetadata.status:type_name -> modal.client.SnapshotStatus
-	873,  // 619: modal.client.SnapshotMetadata.directory_image_ids:type_name -> modal.client.SnapshotMetadata.DirectoryImageIdsEntry
-	634,  // 620: modal.client.SnapshotWaitResponse.metadata:type_name -> modal.client.SnapshotMetadata
-	73,   // 621: modal.client.SpindleTokenMetricsLogRequest.kind:type_name -> modal.client.SpindleTokenMetricsLogRequest.Kind
-	639,  // 622: modal.client.StatsPercentileDistribution.percentiles:type_name -> modal.client.StatsPercentile
-	874,  // 623: modal.client.StringMap.contents:type_name -> modal.client.StringMap.ContentsEntry
-	508,  // 624: modal.client.SxSandboxCreateRequest.definition:type_name -> modal.client.Sandbox
-	570,  // 625: modal.client.SxSandboxCreateRequest.tags:type_name -> modal.client.SandboxTag
-	648,  // 626: modal.client.SxSandboxCreateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	649,  // 627: modal.client.SxSandboxGetRequest.name:type_name -> modal.client.SxSandboxNameLookup
-	888,  // 628: modal.client.SxSandboxGetResponse.terminated_at:type_name -> google.protobuf.Timestamp
-	648,  // 629: modal.client.SxSandboxGetResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	888,  // 630: modal.client.SxSandboxInfo.terminated_at:type_name -> google.protobuf.Timestamp
-	502,  // 631: modal.client.SxSandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
-	570,  // 632: modal.client.SxSandboxInfo.tags:type_name -> modal.client.SandboxTag
-	648,  // 633: modal.client.SxSandboxPauseResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	648,  // 634: modal.client.SxSandboxResumeResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	648,  // 635: modal.client.SxSandboxTerminateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
-	688,  // 636: modal.client.SxSandboxTunnelsListResponse.tunnels:type_name -> modal.client.TunnelData
-	665,  // 637: modal.client.TaskGetInfoResponse.info:type_name -> modal.client.TaskInfo
-	400,  // 638: modal.client.TaskInfo.result:type_name -> modal.client.GenericResult
-	45,   // 639: modal.client.TaskInfo.snapshot_behavior:type_name -> modal.client.TaskSnapshotBehavior
-	397,  // 640: modal.client.TaskInfo.gpu_config:type_name -> modal.client.GPUConfig
-	672,  // 641: modal.client.TaskListResponse.tasks:type_name -> modal.client.TaskStats
-	46,   // 642: modal.client.TaskLogs.task_state:type_name -> modal.client.TaskState
-	24,   // 643: modal.client.TaskLogs.file_descriptor:type_name -> modal.client.FileDescriptor
-	670,  // 644: modal.client.TaskLogs.task_progress:type_name -> modal.client.TaskProgress
-	668,  // 645: modal.client.TaskLogsBatch.items:type_name -> modal.client.TaskLogs
-	36,   // 646: modal.client.TaskProgress.progress_type:type_name -> modal.client.ProgressType
-	400,  // 647: modal.client.TaskResultRequest.result:type_name -> modal.client.GenericResult
-	47,   // 648: modal.client.TaskResultRequest.termination_reason:type_name -> modal.client.TaskTerminationReason
-	503,  // 649: modal.client.TaskTemplate.resources:type_name -> modal.client.Resources
-	875,  // 650: modal.client.TemplateListResponse.items:type_name -> modal.client.TemplateListResponse.TemplateListItem
-	696,  // 651: modal.client.TokenInfoGetResponse.user_identity:type_name -> modal.client.UserIdentity
-	609,  // 652: modal.client.TokenInfoGetResponse.service_user_identity:type_name -> modal.client.ServiceUserIdentity
-	888,  // 653: modal.client.TokenInfoGetResponse.created_at:type_name -> google.protobuf.Timestamp
-	888,  // 654: modal.client.TokenInfoGetResponse.expires_at:type_name -> google.protobuf.Timestamp
-	876,  // 655: modal.client.TokensListResponse.tokens:type_name -> modal.client.TokensListResponse.Token
-	48,   // 656: modal.client.TunnelStartRequest.tunnel_type:type_name -> modal.client.TunnelType
-	21,   // 657: modal.client.UserGroupEnvironmentSetRequest.role:type_name -> modal.client.EnvironmentRole
-	877,  // 658: modal.client.VolumeCreateOptions.experimental_options:type_name -> modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
-	719,  // 659: modal.client.VolumeGetByIdResponse.metadata:type_name -> modal.client.VolumeMetadata
-	32,   // 660: modal.client.VolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
-	49,   // 661: modal.client.VolumeGetOrCreateRequest.version:type_name -> modal.client.VolumeFsVersion
-	701,  // 662: modal.client.VolumeGetOrCreateRequest.create_options:type_name -> modal.client.VolumeCreateOptions
-	49,   // 663: modal.client.VolumeGetOrCreateResponse.version:type_name -> modal.client.VolumeFsVersion
-	719,  // 664: modal.client.VolumeGetOrCreateResponse.metadata:type_name -> modal.client.VolumeMetadata
-	308,  // 665: modal.client.VolumeListFiles2Response.entries:type_name -> modal.client.FileEntry
-	308,  // 666: modal.client.VolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
-	719,  // 667: modal.client.VolumeListItem.metadata:type_name -> modal.client.VolumeMetadata
-	431,  // 668: modal.client.VolumeListRequest.pagination:type_name -> modal.client.ListPagination
-	716,  // 669: modal.client.VolumeListResponse.items:type_name -> modal.client.VolumeListItem
-	49,   // 670: modal.client.VolumeMetadata.version:type_name -> modal.client.VolumeFsVersion
-	223,  // 671: modal.client.VolumeMetadata.creation_info:type_name -> modal.client.CreationInfo
-	878,  // 672: modal.client.VolumePutFiles2Request.files:type_name -> modal.client.VolumePutFiles2Request.File
-	880,  // 673: modal.client.VolumePutFiles2Response.missing_blocks:type_name -> modal.client.VolumePutFiles2Response.MissingBlock
-	447,  // 674: modal.client.VolumePutFilesRequest.files:type_name -> modal.client.MountFile
-	888,  // 675: modal.client.VolumePutFilesRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
-	74,   // 676: modal.client.Warning.type:type_name -> modal.client.Warning.WarningType
-	51,   // 677: modal.client.WebhookConfig.type:type_name -> modal.client.WebhookType
-	50,   // 678: modal.client.WebhookConfig.async_mode:type_name -> modal.client.WebhookAsyncMode
-	226,  // 679: modal.client.WebhookConfig.custom_domains:type_name -> modal.client.CustomDomainConfig
-	696,  // 680: modal.client.WebhookToken.created_by:type_name -> modal.client.UserIdentity
-	731,  // 681: modal.client.WebhookTokenListResponse.tokens:type_name -> modal.client.WebhookToken
-	881,  // 682: modal.client.WorkspaceBillingRatesResponse.rates:type_name -> modal.client.WorkspaceBillingRatesResponse.RatesEntry
-	882,  // 683: modal.client.WorkspaceBillingRatesResponse.deprecation_warnings:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
-	883,  // 684: modal.client.WorkspaceBillingRatesResponse.deprecation_errors:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
-	888,  // 685: modal.client.WorkspaceBillingReportItem.interval:type_name -> google.protobuf.Timestamp
-	884,  // 686: modal.client.WorkspaceBillingReportItem.tags:type_name -> modal.client.WorkspaceBillingReportItem.TagsEntry
-	885,  // 687: modal.client.WorkspaceBillingReportItem.cost_by_resource:type_name -> modal.client.WorkspaceBillingReportItem.CostByResourceEntry
-	888,  // 688: modal.client.WorkspaceBillingReportRequest.start_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 689: modal.client.WorkspaceBillingReportRequest.end_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 690: modal.client.WorkspaceBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 691: modal.client.WorkspaceBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
-	888,  // 692: modal.client.WorkspaceBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
-	886,  // 693: modal.client.WorkspaceBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
-	887,  // 694: modal.client.WorkspaceBillingSummaryResponse.adjustments:type_name -> modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
-	31,   // 695: modal.client.WorkspaceMembersListItem.member_role:type_name -> modal.client.MemberRole
-	29,   // 696: modal.client.WorkspaceMembersListItem.identity_provider_type:type_name -> modal.client.IdentityProviderType
-	748,  // 697: modal.client.WorkspaceMembersListResponse.members:type_name -> modal.client.WorkspaceMembersListItem
-	20,   // 698: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest.block_unauthenticated_resources:type_name -> modal.client.EnvironmentBlockUnauthenticatedResources
-	303,  // 699: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse.default_environment_settings:type_name -> modal.client.EnvironmentSettings
-	888,  // 700: modal.client.AppCountLogsResponse.LogBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	90,   // 701: modal.client.AppFunctionStatsGroup.ByNameEntry.value:type_name -> modal.client.AppFunctionStats
-	397,  // 702: modal.client.AppGetInfoResponse.FunctionInfoSummary.gpu_config:type_name -> modal.client.GPUConfig
-	581,  // 703: modal.client.AppGetInfoResponse.FunctionInfoSummary.schedule:type_name -> modal.client.Schedule
-	761,  // 704: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry.value:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummary
-	2,    // 705: modal.client.AppListResponse.AppListItem.state:type_name -> modal.client.AppState
-	110,  // 706: modal.client.AppListResponse.AppListItem.metadata:type_name -> modal.client.AppHandleMetadata
-	129,  // 707: modal.client.AppServerStatsGroup.ByNameEntry.value:type_name -> modal.client.AppServerStats
-	694,  // 708: modal.client.AutoscalerConfiguration.OverrideEventsEntry.value:type_name -> modal.client.UserActionInfo
-	247,  // 709: modal.client.DictListResponse.DictInfo.metadata:type_name -> modal.client.DictMetadata
-	17,   // 710: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.serving_mode:type_name -> modal.client.EndpointServingMode
-	56,   // 711: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.status:type_name -> modal.client.EndpointGetInfoResponse.EndpointStatus
-	272,  // 712: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.lifecycle:type_name -> modal.client.EndpointLifecycle
-	21,   // 713: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.role:type_name -> modal.client.EnvironmentRole
-	31,   // 714: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.member_role:type_name -> modal.client.MemberRole
-	21,   // 715: modal.client.EnvironmentGetRolesResponse.Principal.role:type_name -> modal.client.EnvironmentRole
-	298,  // 716: modal.client.EnvironmentGetRolesResponse.Principal.role_definition:type_name -> modal.client.EnvironmentRoleDefinition
-	21,   // 717: modal.client.EnvironmentGetRolesResponse.Principal.choosable_roles:type_name -> modal.client.EnvironmentRole
-	298,  // 718: modal.client.EnvironmentGetRolesResponse.Principal.choosable_role_definitions:type_name -> modal.client.EnvironmentRoleDefinition
-	31,   // 719: modal.client.EnvironmentGetRolesResponse.Principal.member_role:type_name -> modal.client.MemberRole
-	801,  // 720: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
-	440,  // 721: modal.client.Function.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	888,  // 722: modal.client.FunctionCallCountResponse.InputBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	888,  // 723: modal.client.FunctionCallFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
-	888,  // 724: modal.client.FunctionCallFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
-	440,  // 725: modal.client.FunctionData.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	317,  // 726: modal.client.FunctionData.RankedFunction.function:type_name -> modal.client.Function
-	640,  // 727: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	640,  // 728: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	369,  // 729: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry.value:type_name -> modal.client.FunctionHandleMetadata
-	440,  // 730: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
-	891,  // 731: modal.client.NotebookOutput.ExecuteResult.data:type_name -> google.protobuf.Struct
-	891,  // 732: modal.client.NotebookOutput.ExecuteResult.metadata:type_name -> google.protobuf.Struct
-	891,  // 733: modal.client.NotebookOutput.DisplayData.data:type_name -> google.protobuf.Struct
-	891,  // 734: modal.client.NotebookOutput.DisplayData.metadata:type_name -> google.protobuf.Struct
-	67,   // 735: modal.client.OutboundPolicy.IPRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	821,  // 736: modal.client.OutboundPolicy.IPRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	827,  // 737: modal.client.OutboundPolicy.IPRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	67,   // 738: modal.client.OutboundPolicy.TLSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	821,  // 739: modal.client.OutboundPolicy.TLSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	827,  // 740: modal.client.OutboundPolicy.TLSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	67,   // 741: modal.client.OutboundPolicy.HTTPSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
-	821,  // 742: modal.client.OutboundPolicy.HTTPSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
-	826,  // 743: modal.client.OutboundPolicy.HTTPSRoute.header_replacements:type_name -> modal.client.OutboundPolicy.HeaderReplacement
-	827,  // 744: modal.client.OutboundPolicy.HTTPSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	827,  // 745: modal.client.OutboundPolicy.AnyRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
-	830,  // 746: modal.client.OutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
-	831,  // 747: modal.client.OutboundPolicy.Redirect.block:type_name -> modal.client.OutboundPolicy.Redirect.Block
-	832,  // 748: modal.client.OutboundPolicy.Redirect.via_proxy:type_name -> modal.client.OutboundPolicy.Redirect.ViaProxy
-	833,  // 749: modal.client.OutboundPolicy.Redirect.via_sidecar:type_name -> modal.client.OutboundPolicy.Redirect.ViaSidecar
-	822,  // 750: modal.client.OutboundPolicy.Route.ip:type_name -> modal.client.OutboundPolicy.IPRoute
-	823,  // 751: modal.client.OutboundPolicy.Route.tls:type_name -> modal.client.OutboundPolicy.TLSRoute
-	824,  // 752: modal.client.OutboundPolicy.Route.https:type_name -> modal.client.OutboundPolicy.HTTPSRoute
-	825,  // 753: modal.client.OutboundPolicy.Route.any:type_name -> modal.client.OutboundPolicy.AnyRoute
-	495,  // 754: modal.client.QueueListResponse.QueueInfo.metadata:type_name -> modal.client.QueueMetadata
-	641,  // 755: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
-	641,  // 756: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
-	641,  // 757: modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry.value:type_name -> modal.client.StringMap
-	888,  // 758: modal.client.SandboxGetEventsRequest.Range.since:type_name -> google.protobuf.Timestamp
-	888,  // 759: modal.client.SandboxGetEventsRequest.Range.until:type_name -> google.protobuf.Timestamp
-	69,   // 760: modal.client.SandboxGetExitSnapshotResponse.Error.error_code:type_name -> modal.client.SandboxGetExitSnapshotResponse.ErrorCode
-	639,  // 761: modal.client.SandboxGetStatsResponse.ResourceStats.percentiles:type_name -> modal.client.StatsPercentile
-	640,  // 762: modal.client.SandboxGetStatsResponse.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	641,  // 763: modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry.value:type_name -> modal.client.StringMap
-	852,  // 764: modal.client.SandboxStatsGroup.TagsEntry.value:type_name -> modal.client.SandboxStatsGroup.TagValue
-	888,  // 765: modal.client.ServerCountRequestsResponse.RequestBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
-	30,   // 766: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.engine:type_name -> modal.client.LLMEngine
-	43,   // 767: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.status:type_name -> modal.client.ServerInferenceStatsStatus
-	866,  // 768: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
-	867,  // 769: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.scalar_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
-	640,  // 770: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	640,  // 771: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	640,  // 772: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
-	888,  // 773: modal.client.ServerRequestFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
-	888,  // 774: modal.client.ServerRequestFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
-	21,   // 775: modal.client.ServiceUser.EnvironmentRoleEntry.role:type_name -> modal.client.EnvironmentRole
-	298,  // 776: modal.client.ServiceUser.EnvironmentRoleEntry.environment_role_definition:type_name -> modal.client.EnvironmentRoleDefinition
-	888,  // 777: modal.client.ServiceUser.TokenMetadata.expires_at:type_name -> google.protobuf.Timestamp
-	888,  // 778: modal.client.ServiceUserRotateResponse.RotationInfo.expires_at:type_name -> google.protobuf.Timestamp
-	29,   // 779: modal.client.TokensListResponse.Token.identity_provider_type:type_name -> modal.client.IdentityProviderType
-	879,  // 780: modal.client.VolumePutFiles2Request.File.blocks:type_name -> modal.client.VolumePutFiles2Request.Block
-	76,   // 781: modal.client.ModalClient.AppClientDisconnect:input_type -> modal.client.AppClientDisconnectRequest
-	78,   // 782: modal.client.ModalClient.AppCountLogs:input_type -> modal.client.AppCountLogsRequest
-	80,   // 783: modal.client.ModalClient.AppCreate:input_type -> modal.client.AppCreateRequest
-	82,   // 784: modal.client.ModalClient.AppDeploy:input_type -> modal.client.AppDeployRequest
-	85,   // 785: modal.client.ModalClient.AppDeploymentHistory:input_type -> modal.client.AppDeploymentHistoryRequest
-	87,   // 786: modal.client.ModalClient.AppFetchLogs:input_type -> modal.client.AppFetchLogsRequest
-	92,   // 787: modal.client.ModalClient.AppGetByDeploymentName:input_type -> modal.client.AppGetByDeploymentNameRequest
-	94,   // 788: modal.client.ModalClient.AppGetInfo:input_type -> modal.client.AppGetInfoRequest
-	96,   // 789: modal.client.ModalClient.AppGetLayout:input_type -> modal.client.AppGetLayoutRequest
-	98,   // 790: modal.client.ModalClient.AppGetLifecycle:input_type -> modal.client.AppGetLifecycleRequest
-	100,  // 791: modal.client.ModalClient.AppGetLogs:input_type -> modal.client.AppGetLogsRequest
-	102,  // 792: modal.client.ModalClient.AppGetObjects:input_type -> modal.client.AppGetObjectsRequest
-	104,  // 793: modal.client.ModalClient.AppGetOrCreate:input_type -> modal.client.AppGetOrCreateRequest
-	106,  // 794: modal.client.ModalClient.AppGetTags:input_type -> modal.client.AppGetTagsRequest
-	108,  // 795: modal.client.ModalClient.AppGetTimeRangeStats:input_type -> modal.client.AppGetTimeRangeStatsRequest
-	111,  // 796: modal.client.ModalClient.AppHeartbeat:input_type -> modal.client.AppHeartbeatRequest
-	114,  // 797: modal.client.ModalClient.AppList:input_type -> modal.client.AppListRequest
-	116,  // 798: modal.client.ModalClient.AppLookup:input_type -> modal.client.AppLookupRequest
-	118,  // 799: modal.client.ModalClient.AppPromote:input_type -> modal.client.AppPromoteRequest
-	120,  // 800: modal.client.ModalClient.AppPublish:input_type -> modal.client.AppPublishRequest
-	123,  // 801: modal.client.ModalClient.AppRollback:input_type -> modal.client.AppRollbackRequest
-	125,  // 802: modal.client.ModalClient.AppRollover:input_type -> modal.client.AppRolloverRequest
-	131,  // 803: modal.client.ModalClient.AppSetObjects:input_type -> modal.client.AppSetObjectsRequest
-	132,  // 804: modal.client.ModalClient.AppSetTags:input_type -> modal.client.AppSetTagsRequest
-	133,  // 805: modal.client.ModalClient.AppStop:input_type -> modal.client.AppStopRequest
-	135,  // 806: modal.client.ModalClient.AttemptAwait:input_type -> modal.client.AttemptAwaitRequest
-	137,  // 807: modal.client.ModalClient.AttemptRetry:input_type -> modal.client.AttemptRetryRequest
-	139,  // 808: modal.client.ModalClient.AttemptStart:input_type -> modal.client.AttemptStartRequest
-	144,  // 809: modal.client.ModalClient.AuditLogCount:input_type -> modal.client.AuditLogCountRequest
-	148,  // 810: modal.client.ModalClient.AuditLogList:input_type -> modal.client.AuditLogListRequest
-	142,  // 811: modal.client.ModalClient.AuditLogPlan:input_type -> modal.client.AuditLogBucketsRequest
-	151,  // 812: modal.client.ModalClient.AuditLogSettingsGet:input_type -> modal.client.AuditLogSettingsGetRequest
-	154,  // 813: modal.client.ModalClient.AuthTokenGet:input_type -> modal.client.AuthTokenGetRequest
-	160,  // 814: modal.client.ModalClient.BlobCreate:input_type -> modal.client.BlobCreateRequest
-	162,  // 815: modal.client.ModalClient.BlobGet:input_type -> modal.client.BlobGetRequest
-	168,  // 816: modal.client.ModalClient.ClassCreate:input_type -> modal.client.ClassCreateRequest
-	170,  // 817: modal.client.ModalClient.ClassGet:input_type -> modal.client.ClassGetRequest
-	178,  // 818: modal.client.ModalClient.CliCommandSuggest:input_type -> modal.client.CliCommandSuggestRequest
-	889,  // 819: modal.client.ModalClient.ClientHello:input_type -> google.protobuf.Empty
-	182,  // 820: modal.client.ModalClient.ClusterGet:input_type -> modal.client.ClusterGetRequest
-	184,  // 821: modal.client.ModalClient.ClusterList:input_type -> modal.client.ClusterListRequest
-	187,  // 822: modal.client.ModalClient.ClusterReservationList:input_type -> modal.client.ClusterReservationListRequest
-	193,  // 823: modal.client.ModalClient.ContainerCheckpoint:input_type -> modal.client.ContainerCheckpointRequest
-	196,  // 824: modal.client.ModalClient.ContainerExec:input_type -> modal.client.ContainerExecRequest
-	194,  // 825: modal.client.ModalClient.ContainerExecGetOutput:input_type -> modal.client.ContainerExecGetOutputRequest
-	195,  // 826: modal.client.ModalClient.ContainerExecPutInput:input_type -> modal.client.ContainerExecPutInputRequest
-	198,  // 827: modal.client.ModalClient.ContainerExecWait:input_type -> modal.client.ContainerExecWaitRequest
-	213,  // 828: modal.client.ModalClient.ContainerFilesystemExec:input_type -> modal.client.ContainerFilesystemExecRequest
-	215,  // 829: modal.client.ModalClient.ContainerHeartbeat:input_type -> modal.client.ContainerHeartbeatRequest
-	889,  // 830: modal.client.ModalClient.ContainerHello:input_type -> google.protobuf.Empty
-	217,  // 831: modal.client.ModalClient.ContainerLog:input_type -> modal.client.ContainerLogRequest
-	218,  // 832: modal.client.ModalClient.ContainerReloadVolumes:input_type -> modal.client.ContainerReloadVolumesRequest
-	220,  // 833: modal.client.ModalClient.ContainerServerLifecycleReady:input_type -> modal.client.ContainerServerLifecycleReadyRequest
-	221,  // 834: modal.client.ModalClient.ContainerStop:input_type -> modal.client.ContainerStopRequest
-	224,  // 835: modal.client.ModalClient.CurlGetAuthToken:input_type -> modal.client.CurlAuthTokenRequest
-	230,  // 836: modal.client.ModalClient.DictClear:input_type -> modal.client.DictClearRequest
-	231,  // 837: modal.client.ModalClient.DictContains:input_type -> modal.client.DictContainsRequest
-	233,  // 838: modal.client.ModalClient.DictContents:input_type -> modal.client.DictContentsRequest
-	234,  // 839: modal.client.ModalClient.DictDelete:input_type -> modal.client.DictDeleteRequest
-	240,  // 840: modal.client.ModalClient.DictGet:input_type -> modal.client.DictGetRequest
-	236,  // 841: modal.client.ModalClient.DictGetById:input_type -> modal.client.DictGetByIdRequest
-	238,  // 842: modal.client.ModalClient.DictGetOrCreate:input_type -> modal.client.DictGetOrCreateRequest
-	242,  // 843: modal.client.ModalClient.DictHeartbeat:input_type -> modal.client.DictHeartbeatRequest
-	243,  // 844: modal.client.ModalClient.DictLen:input_type -> modal.client.DictLenRequest
-	245,  // 845: modal.client.ModalClient.DictList:input_type -> modal.client.DictListRequest
-	248,  // 846: modal.client.ModalClient.DictPop:input_type -> modal.client.DictPopRequest
-	250,  // 847: modal.client.ModalClient.DictUpdate:input_type -> modal.client.DictUpdateRequest
-	253,  // 848: modal.client.ModalClient.DomainCertificateVerify:input_type -> modal.client.DomainCertificateVerifyRequest
-	255,  // 849: modal.client.ModalClient.DomainCreate:input_type -> modal.client.DomainCreateRequest
-	257,  // 850: modal.client.ModalClient.DomainList:input_type -> modal.client.DomainListRequest
-	260,  // 851: modal.client.ModalClient.EndpointCreate:input_type -> modal.client.EndpointCreateRequest
-	263,  // 852: modal.client.ModalClient.EndpointGetByName:input_type -> modal.client.EndpointGetByNameRequest
-	265,  // 853: modal.client.ModalClient.EndpointGetInfo:input_type -> modal.client.EndpointGetInfoRequest
-	267,  // 854: modal.client.ModalClient.EndpointGetLibrary:input_type -> modal.client.EndpointGetLibraryRequest
-	269,  // 855: modal.client.ModalClient.EndpointGetLifecycle:input_type -> modal.client.EndpointGetLifecycleRequest
-	275,  // 856: modal.client.ModalClient.EndpointList:input_type -> modal.client.EndpointListRequest
-	281,  // 857: modal.client.ModalClient.EndpointStop:input_type -> modal.client.EndpointStopRequest
-	283,  // 858: modal.client.ModalClient.EnvironmentBillingSummary:input_type -> modal.client.EnvironmentBillingSummaryRequest
-	285,  // 859: modal.client.ModalClient.EnvironmentCreate:input_type -> modal.client.EnvironmentCreateRequest
-	286,  // 860: modal.client.ModalClient.EnvironmentDelete:input_type -> modal.client.EnvironmentDeleteRequest
-	287,  // 861: modal.client.ModalClient.EnvironmentGetBudget:input_type -> modal.client.EnvironmentGetBudgetRequest
-	289,  // 862: modal.client.ModalClient.EnvironmentGetManaged:input_type -> modal.client.EnvironmentGetManagedRequest
-	291,  // 863: modal.client.ModalClient.EnvironmentGetOrCreate:input_type -> modal.client.EnvironmentGetOrCreateRequest
-	293,  // 864: modal.client.ModalClient.EnvironmentGetRoles:input_type -> modal.client.EnvironmentGetRolesRequest
-	889,  // 865: modal.client.ModalClient.EnvironmentList:input_type -> google.protobuf.Empty
-	299,  // 866: modal.client.ModalClient.EnvironmentRoleSet:input_type -> modal.client.EnvironmentRoleSetRequest
-	300,  // 867: modal.client.ModalClient.EnvironmentSetBudget:input_type -> modal.client.EnvironmentSetBudgetRequest
-	301,  // 868: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:input_type -> modal.client.EnvironmentSetDefaultMemberRoleRequest
-	302,  // 869: modal.client.ModalClient.EnvironmentSetManaged:input_type -> modal.client.EnvironmentSetManagedRequest
-	304,  // 870: modal.client.ModalClient.EnvironmentUpdate:input_type -> modal.client.EnvironmentUpdateRequest
-	306,  // 871: modal.client.ModalClient.ExperimentalQuery:input_type -> modal.client.ExperimentalQueryRequest
-	309,  // 872: modal.client.ModalClient.FlashContainerDeregister:input_type -> modal.client.FlashContainerDeregisterRequest
-	310,  // 873: modal.client.ModalClient.FlashContainerList:input_type -> modal.client.FlashContainerListRequest
-	312,  // 874: modal.client.ModalClient.FlashContainerRegister:input_type -> modal.client.FlashContainerRegisterRequest
-	315,  // 875: modal.client.ModalClient.FlashSetTargetSlotsMetrics:input_type -> modal.client.FlashSetTargetSlotsMetricsRequest
-	318,  // 876: modal.client.ModalClient.FunctionAsyncInvoke:input_type -> modal.client.FunctionAsyncInvokeRequest
-	320,  // 877: modal.client.ModalClient.FunctionBindParams:input_type -> modal.client.FunctionBindParamsRequest
-	160,  // 878: modal.client.ModalClient.FunctionBlobCreate:input_type -> modal.client.BlobCreateRequest
-	162,  // 879: modal.client.ModalClient.FunctionBlobGet:input_type -> modal.client.BlobGetRequest
-	323,  // 880: modal.client.ModalClient.FunctionCallCancel:input_type -> modal.client.FunctionCallCancelRequest
-	324,  // 881: modal.client.ModalClient.FunctionCallCount:input_type -> modal.client.FunctionCallCountRequest
-	326,  // 882: modal.client.ModalClient.FunctionCallFetch:input_type -> modal.client.FunctionCallFetchRequest
-	328,  // 883: modal.client.ModalClient.FunctionCallFromId:input_type -> modal.client.FunctionCallFromIdRequest
-	330,  // 884: modal.client.ModalClient.FunctionCallGetDataIn:input_type -> modal.client.FunctionCallGetDataRequest
-	330,  // 885: modal.client.ModalClient.FunctionCallGetDataOut:input_type -> modal.client.FunctionCallGetDataRequest
-	331,  // 886: modal.client.ModalClient.FunctionCallGetInfo:input_type -> modal.client.FunctionCallGetInfoRequest
-	336,  // 887: modal.client.ModalClient.FunctionCallList:input_type -> modal.client.FunctionCallListRequest
-	338,  // 888: modal.client.ModalClient.FunctionCallPutDataOut:input_type -> modal.client.FunctionCallPutDataRequest
-	339,  // 889: modal.client.ModalClient.FunctionCreate:input_type -> modal.client.FunctionCreateRequest
-	343,  // 890: modal.client.ModalClient.FunctionFinishInputs:input_type -> modal.client.FunctionFinishInputsRequest
-	361,  // 891: modal.client.ModalClient.FunctionGet:input_type -> modal.client.FunctionGetRequest
-	344,  // 892: modal.client.ModalClient.FunctionGetById:input_type -> modal.client.FunctionGetByIdRequest
-	346,  // 893: modal.client.ModalClient.FunctionGetCallGraph:input_type -> modal.client.FunctionGetCallGraphRequest
-	348,  // 894: modal.client.ModalClient.FunctionGetCurrentStats:input_type -> modal.client.FunctionGetCurrentStatsRequest
-	349,  // 895: modal.client.ModalClient.FunctionGetDynamicConcurrency:input_type -> modal.client.FunctionGetDynamicConcurrencyRequest
-	351,  // 896: modal.client.ModalClient.FunctionGetFlashAuthToken:input_type -> modal.client.FunctionGetFlashAuthTokenRequest
-	354,  // 897: modal.client.ModalClient.FunctionGetInputs:input_type -> modal.client.FunctionGetInputsRequest
-	356,  // 898: modal.client.ModalClient.FunctionGetMetrics:input_type -> modal.client.FunctionGetMetricsRequest
-	359,  // 899: modal.client.ModalClient.FunctionGetOutputs:input_type -> modal.client.FunctionGetOutputsRequest
-	363,  // 900: modal.client.ModalClient.FunctionGetSchedulingParams:input_type -> modal.client.FunctionGetSchedulingParamsRequest
-	365,  // 901: modal.client.ModalClient.FunctionGetSerialized:input_type -> modal.client.FunctionGetSerializedRequest
-	367,  // 902: modal.client.ModalClient.FunctionGetTimeRangeStats:input_type -> modal.client.FunctionGetTimeRangeStatsRequest
-	371,  // 903: modal.client.ModalClient.FunctionListVariants:input_type -> modal.client.FunctionListVariantsRequest
-	374,  // 904: modal.client.ModalClient.FunctionMap:input_type -> modal.client.FunctionMapRequest
-	379,  // 905: modal.client.ModalClient.FunctionPrecreate:input_type -> modal.client.FunctionPrecreateRequest
-	382,  // 906: modal.client.ModalClient.FunctionPutInputs:input_type -> modal.client.FunctionPutInputsRequest
-	386,  // 907: modal.client.ModalClient.FunctionPutOutputs:input_type -> modal.client.FunctionPutOutputsRequest
-	388,  // 908: modal.client.ModalClient.FunctionRetryInputs:input_type -> modal.client.FunctionRetryInputsRequest
-	889,  // 909: modal.client.ModalClient.FunctionStartPtyShell:input_type -> google.protobuf.Empty
-	393,  // 910: modal.client.ModalClient.FunctionUpdateSchedulingParams:input_type -> modal.client.FunctionUpdateSchedulingParamsRequest
-	403,  // 911: modal.client.ModalClient.ImageBuildChainGet:input_type -> modal.client.ImageBuildChainGetRequest
-	407,  // 912: modal.client.ModalClient.ImageDelete:input_type -> modal.client.ImageDeleteRequest
-	408,  // 913: modal.client.ModalClient.ImageFromId:input_type -> modal.client.ImageFromIdRequest
-	410,  // 914: modal.client.ModalClient.ImageGetByTag:input_type -> modal.client.ImageGetByTagRequest
-	412,  // 915: modal.client.ModalClient.ImageGetOrCreate:input_type -> modal.client.ImageGetOrCreateRequest
-	414,  // 916: modal.client.ModalClient.ImageJoinStreaming:input_type -> modal.client.ImageJoinStreamingRequest
-	417,  // 917: modal.client.ModalClient.ImageListTags:input_type -> modal.client.ImageListTagsRequest
-	420,  // 918: modal.client.ModalClient.ImageNameDelete:input_type -> modal.client.ImageNameDeleteRequest
-	421,  // 919: modal.client.ModalClient.ImagePublish:input_type -> modal.client.ImagePublishRequest
-	425,  // 920: modal.client.ModalClient.ImageTagRevisions:input_type -> modal.client.ImageTagRevisionsRequest
-	433,  // 921: modal.client.ModalClient.MapAwait:input_type -> modal.client.MapAwaitRequest
-	435,  // 922: modal.client.ModalClient.MapCheckInputs:input_type -> modal.client.MapCheckInputsRequest
-	438,  // 923: modal.client.ModalClient.MapStartOrContinue:input_type -> modal.client.MapStartOrContinueRequest
-	443,  // 924: modal.client.ModalClient.MetricsGetInfo:input_type -> modal.client.MetricsGetInfoRequest
-	445,  // 925: modal.client.ModalClient.MountBatchedCheckExistence:input_type -> modal.client.MountBatchedCheckExistenceRequest
-	448,  // 926: modal.client.ModalClient.MountGetOrCreate:input_type -> modal.client.MountGetOrCreateRequest
-	451,  // 927: modal.client.ModalClient.MountPutFile:input_type -> modal.client.MountPutFileRequest
-	457,  // 928: modal.client.ModalClient.OIDCTokenExchange:input_type -> modal.client.OIDCTokenExchangeRequest
-	461,  // 929: modal.client.ModalClient.ObjectSuggest:input_type -> modal.client.ObjectSuggestRequest
-	470,  // 930: modal.client.ModalClient.ProxyAddIp:input_type -> modal.client.ProxyAddIpRequest
-	472,  // 931: modal.client.ModalClient.ProxyCreate:input_type -> modal.client.ProxyCreateRequest
-	474,  // 932: modal.client.ModalClient.ProxyDelete:input_type -> modal.client.ProxyDeleteRequest
-	475,  // 933: modal.client.ModalClient.ProxyGet:input_type -> modal.client.ProxyGetRequest
-	889,  // 934: modal.client.ModalClient.ProxyList:input_type -> google.protobuf.Empty
-	480,  // 935: modal.client.ModalClient.ProxyRemoveIp:input_type -> modal.client.ProxyRemoveIpRequest
-	481,  // 936: modal.client.ModalClient.QueueClear:input_type -> modal.client.QueueClearRequest
-	482,  // 937: modal.client.ModalClient.QueueDelete:input_type -> modal.client.QueueDeleteRequest
-	487,  // 938: modal.client.ModalClient.QueueGet:input_type -> modal.client.QueueGetRequest
-	483,  // 939: modal.client.ModalClient.QueueGetById:input_type -> modal.client.QueueGetByIdRequest
-	485,  // 940: modal.client.ModalClient.QueueGetOrCreate:input_type -> modal.client.QueueGetOrCreateRequest
-	489,  // 941: modal.client.ModalClient.QueueHeartbeat:input_type -> modal.client.QueueHeartbeatRequest
-	491,  // 942: modal.client.ModalClient.QueueLen:input_type -> modal.client.QueueLenRequest
-	493,  // 943: modal.client.ModalClient.QueueList:input_type -> modal.client.QueueListRequest
-	496,  // 944: modal.client.ModalClient.QueueNextItems:input_type -> modal.client.QueueNextItemsRequest
-	498,  // 945: modal.client.ModalClient.QueuePut:input_type -> modal.client.QueuePutRequest
-	509,  // 946: modal.client.ModalClient.SandboxContainerCreateV2:input_type -> modal.client.SandboxContainerCreateV2Request
-	513,  // 947: modal.client.ModalClient.SandboxCreate:input_type -> modal.client.SandboxCreateRequest
-	511,  // 948: modal.client.ModalClient.SandboxCreateConnectToken:input_type -> modal.client.SandboxCreateConnectTokenRequest
-	511,  // 949: modal.client.ModalClient.SandboxCreateConnectTokenV2:input_type -> modal.client.SandboxCreateConnectTokenRequest
-	515,  // 950: modal.client.ModalClient.SandboxCreateV2:input_type -> modal.client.SandboxCreateV2Request
-	519,  // 951: modal.client.ModalClient.SandboxGetCommandRouterAccess:input_type -> modal.client.SandboxGetCommandRouterAccessRequest
-	521,  // 952: modal.client.ModalClient.SandboxGetEvents:input_type -> modal.client.SandboxGetEventsRequest
-	523,  // 953: modal.client.ModalClient.SandboxGetExitSnapshot:input_type -> modal.client.SandboxGetExitSnapshotRequest
-	523,  // 954: modal.client.ModalClient.SandboxGetExitSnapshotV2:input_type -> modal.client.SandboxGetExitSnapshotRequest
-	525,  // 955: modal.client.ModalClient.SandboxGetFromName:input_type -> modal.client.SandboxGetFromNameRequest
-	525,  // 956: modal.client.ModalClient.SandboxGetFromNameV2:input_type -> modal.client.SandboxGetFromNameRequest
-	527,  // 957: modal.client.ModalClient.SandboxGetLogs:input_type -> modal.client.SandboxGetLogsRequest
-	528,  // 958: modal.client.ModalClient.SandboxGetResourceUsage:input_type -> modal.client.SandboxGetResourceUsageRequest
-	530,  // 959: modal.client.ModalClient.SandboxGetStats:input_type -> modal.client.SandboxGetStatsRequest
-	530,  // 960: modal.client.ModalClient.SandboxGetStatsV2:input_type -> modal.client.SandboxGetStatsRequest
-	532,  // 961: modal.client.ModalClient.SandboxGetStatus:input_type -> modal.client.SandboxGetStatusRequest
-	534,  // 962: modal.client.ModalClient.SandboxGetTaskId:input_type -> modal.client.SandboxGetTaskIdRequest
-	534,  // 963: modal.client.ModalClient.SandboxGetTaskIdV2:input_type -> modal.client.SandboxGetTaskIdRequest
-	536,  // 964: modal.client.ModalClient.SandboxGetTimeRangeStats:input_type -> modal.client.SandboxGetTimeRangeStatsRequest
-	538,  // 965: modal.client.ModalClient.SandboxGetTunnels:input_type -> modal.client.SandboxGetTunnelsRequest
-	538,  // 966: modal.client.ModalClient.SandboxGetTunnelsV2:input_type -> modal.client.SandboxGetTunnelsRequest
-	543,  // 967: modal.client.ModalClient.SandboxList:input_type -> modal.client.SandboxListRequest
-	543,  // 968: modal.client.ModalClient.SandboxListV2:input_type -> modal.client.SandboxListRequest
-	545,  // 969: modal.client.ModalClient.SandboxRestore:input_type -> modal.client.SandboxRestoreRequest
-	547,  // 970: modal.client.ModalClient.SandboxRestoreV2:input_type -> modal.client.SandboxRestoreV2Request
-	549,  // 971: modal.client.ModalClient.SandboxSetName:input_type -> modal.client.SandboxSetNameRequest
-	551,  // 972: modal.client.ModalClient.SandboxSetOutboundPolicy:input_type -> modal.client.SandboxSetOutboundPolicyRequest
-	551,  // 973: modal.client.ModalClient.SandboxSetOutboundPolicyV2:input_type -> modal.client.SandboxSetOutboundPolicyRequest
-	562,  // 974: modal.client.ModalClient.SandboxSnapshot:input_type -> modal.client.SandboxSnapshotRequest
-	553,  // 975: modal.client.ModalClient.SandboxSnapshotDelete:input_type -> modal.client.SandboxSnapshotDeleteRequest
-	557,  // 976: modal.client.ModalClient.SandboxSnapshotFs:input_type -> modal.client.SandboxSnapshotFsRequest
-	555,  // 977: modal.client.ModalClient.SandboxSnapshotFsAsync:input_type -> modal.client.SandboxSnapshotFsAsyncRequest
-	554,  // 978: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:input_type -> modal.client.SandboxSnapshotFsAsyncGetRequest
-	559,  // 979: modal.client.ModalClient.SandboxSnapshotGet:input_type -> modal.client.SandboxSnapshotGetRequest
-	564,  // 980: modal.client.ModalClient.SandboxSnapshotWait:input_type -> modal.client.SandboxSnapshotWaitRequest
-	568,  // 981: modal.client.ModalClient.SandboxStdinWrite:input_type -> modal.client.SandboxStdinWriteRequest
-	571,  // 982: modal.client.ModalClient.SandboxTagsGet:input_type -> modal.client.SandboxTagsGetRequest
-	571,  // 983: modal.client.ModalClient.SandboxTagsGetV2:input_type -> modal.client.SandboxTagsGetRequest
-	573,  // 984: modal.client.ModalClient.SandboxTagsSet:input_type -> modal.client.SandboxTagsSetRequest
-	573,  // 985: modal.client.ModalClient.SandboxTagsSetV2:input_type -> modal.client.SandboxTagsSetRequest
-	575,  // 986: modal.client.ModalClient.SandboxTerminate:input_type -> modal.client.SandboxTerminateRequest
-	575,  // 987: modal.client.ModalClient.SandboxTerminateV2:input_type -> modal.client.SandboxTerminateRequest
-	577,  // 988: modal.client.ModalClient.SandboxWait:input_type -> modal.client.SandboxWaitRequest
-	579,  // 989: modal.client.ModalClient.SandboxWaitUntilReady:input_type -> modal.client.SandboxWaitUntilReadyRequest
-	577,  // 990: modal.client.ModalClient.SandboxWaitV2:input_type -> modal.client.SandboxWaitRequest
-	585,  // 991: modal.client.ModalClient.SecretDelete:input_type -> modal.client.SecretDeleteRequest
-	586,  // 992: modal.client.ModalClient.SecretGetInfo:input_type -> modal.client.SecretGetInfoRequest
-	588,  // 993: modal.client.ModalClient.SecretGetOrCreate:input_type -> modal.client.SecretGetOrCreateRequest
-	591,  // 994: modal.client.ModalClient.SecretList:input_type -> modal.client.SecretListRequest
-	595,  // 995: modal.client.ModalClient.SecretUpdate:input_type -> modal.client.SecretUpdateRequest
-	596,  // 996: modal.client.ModalClient.ServerCountRequests:input_type -> modal.client.ServerCountRequestsRequest
-	598,  // 997: modal.client.ModalClient.ServerGetMetrics:input_type -> modal.client.ServerGetMetricsRequest
-	600,  // 998: modal.client.ModalClient.ServerGetTimeRangeStats:input_type -> modal.client.ServerGetTimeRangeStatsRequest
-	602,  // 999: modal.client.ModalClient.ServerRequestFetch:input_type -> modal.client.ServerRequestFetchRequest
-	606,  // 1000: modal.client.ModalClient.ServiceUserCreate:input_type -> modal.client.ServiceUserCreateRequest
-	608,  // 1001: modal.client.ModalClient.ServiceUserDelete:input_type -> modal.client.ServiceUserDeleteRequest
-	610,  // 1002: modal.client.ModalClient.ServiceUserInfo:input_type -> modal.client.ServiceUserInfoRequest
-	889,  // 1003: modal.client.ModalClient.ServiceUserList:input_type -> google.protobuf.Empty
-	613,  // 1004: modal.client.ModalClient.ServiceUserRotate:input_type -> modal.client.ServiceUserRotateRequest
-	615,  // 1005: modal.client.ModalClient.SharedVolumeDelete:input_type -> modal.client.SharedVolumeDeleteRequest
-	616,  // 1006: modal.client.ModalClient.SharedVolumeGetFile:input_type -> modal.client.SharedVolumeGetFileRequest
-	618,  // 1007: modal.client.ModalClient.SharedVolumeGetOrCreate:input_type -> modal.client.SharedVolumeGetOrCreateRequest
-	620,  // 1008: modal.client.ModalClient.SharedVolumeHeartbeat:input_type -> modal.client.SharedVolumeHeartbeatRequest
-	624,  // 1009: modal.client.ModalClient.SharedVolumeList:input_type -> modal.client.SharedVolumeListRequest
-	621,  // 1010: modal.client.ModalClient.SharedVolumeListFiles:input_type -> modal.client.SharedVolumeListFilesRequest
-	621,  // 1011: modal.client.ModalClient.SharedVolumeListFilesStream:input_type -> modal.client.SharedVolumeListFilesRequest
-	627,  // 1012: modal.client.ModalClient.SharedVolumePutFile:input_type -> modal.client.SharedVolumePutFileRequest
-	629,  // 1013: modal.client.ModalClient.SharedVolumeRemoveFile:input_type -> modal.client.SharedVolumeRemoveFileRequest
-	630,  // 1014: modal.client.ModalClient.SnapshotDelete:input_type -> modal.client.SnapshotDeleteRequest
-	632,  // 1015: modal.client.ModalClient.SnapshotGet:input_type -> modal.client.SnapshotGetRequest
-	636,  // 1016: modal.client.ModalClient.SnapshotWait:input_type -> modal.client.SnapshotWaitRequest
-	638,  // 1017: modal.client.ModalClient.SpindleTokenMetricsLog:input_type -> modal.client.SpindleTokenMetricsLogRequest
-	644,  // 1018: modal.client.ModalClient.SxSandboxCreate:input_type -> modal.client.SxSandboxCreateRequest
-	642,  // 1019: modal.client.ModalClient.SxSandboxCreateConnectToken:input_type -> modal.client.SxSandboxCreateConnectTokenRequest
-	646,  // 1020: modal.client.ModalClient.SxSandboxGet:input_type -> modal.client.SxSandboxGetRequest
-	650,  // 1021: modal.client.ModalClient.SxSandboxPause:input_type -> modal.client.SxSandboxPauseRequest
-	652,  // 1022: modal.client.ModalClient.SxSandboxResume:input_type -> modal.client.SxSandboxResumeRequest
-	654,  // 1023: modal.client.ModalClient.SxSandboxTerminate:input_type -> modal.client.SxSandboxTerminateRequest
-	656,  // 1024: modal.client.ModalClient.SxSandboxTunnelsList:input_type -> modal.client.SxSandboxTunnelsListRequest
-	658,  // 1025: modal.client.ModalClient.TaskClusterHello:input_type -> modal.client.TaskClusterHelloRequest
-	889,  // 1026: modal.client.ModalClient.TaskCurrentInputs:input_type -> google.protobuf.Empty
-	661,  // 1027: modal.client.ModalClient.TaskGetCommandRouterAccess:input_type -> modal.client.TaskGetCommandRouterAccessRequest
-	663,  // 1028: modal.client.ModalClient.TaskGetInfo:input_type -> modal.client.TaskGetInfoRequest
-	666,  // 1029: modal.client.ModalClient.TaskList:input_type -> modal.client.TaskListRequest
-	671,  // 1030: modal.client.ModalClient.TaskResult:input_type -> modal.client.TaskResultRequest
-	674,  // 1031: modal.client.ModalClient.TemplateList:input_type -> modal.client.TemplateListRequest
-	677,  // 1032: modal.client.ModalClient.TokenDelete:input_type -> modal.client.TokenDeleteRequest
-	679,  // 1033: modal.client.ModalClient.TokenDisable:input_type -> modal.client.TokenDisableRequest
-	680,  // 1034: modal.client.ModalClient.TokenEnable:input_type -> modal.client.TokenEnableRequest
-	681,  // 1035: modal.client.ModalClient.TokenFlowCreate:input_type -> modal.client.TokenFlowCreateRequest
-	683,  // 1036: modal.client.ModalClient.TokenFlowWait:input_type -> modal.client.TokenFlowWaitRequest
-	685,  // 1037: modal.client.ModalClient.TokenInfoGet:input_type -> modal.client.TokenInfoGetRequest
-	889,  // 1038: modal.client.ModalClient.TokensList:input_type -> google.protobuf.Empty
-	689,  // 1039: modal.client.ModalClient.TunnelStart:input_type -> modal.client.TunnelStartRequest
-	691,  // 1040: modal.client.ModalClient.TunnelStop:input_type -> modal.client.TunnelStopRequest
-	695,  // 1041: modal.client.ModalClient.UserGroupEnvironmentSet:input_type -> modal.client.UserGroupEnvironmentSetRequest
-	697,  // 1042: modal.client.ModalClient.VolumeCommit:input_type -> modal.client.VolumeCommitRequest
-	700,  // 1043: modal.client.ModalClient.VolumeCopyFiles:input_type -> modal.client.VolumeCopyFilesRequest
-	699,  // 1044: modal.client.ModalClient.VolumeCopyFiles2:input_type -> modal.client.VolumeCopyFiles2Request
-	702,  // 1045: modal.client.ModalClient.VolumeDelete:input_type -> modal.client.VolumeDeleteRequest
-	703,  // 1046: modal.client.ModalClient.VolumeGetById:input_type -> modal.client.VolumeGetByIdRequest
-	707,  // 1047: modal.client.ModalClient.VolumeGetFile:input_type -> modal.client.VolumeGetFileRequest
-	705,  // 1048: modal.client.ModalClient.VolumeGetFile2:input_type -> modal.client.VolumeGetFile2Request
-	709,  // 1049: modal.client.ModalClient.VolumeGetOrCreate:input_type -> modal.client.VolumeGetOrCreateRequest
-	711,  // 1050: modal.client.ModalClient.VolumeHeartbeat:input_type -> modal.client.VolumeHeartbeatRequest
-	717,  // 1051: modal.client.ModalClient.VolumeList:input_type -> modal.client.VolumeListRequest
-	714,  // 1052: modal.client.ModalClient.VolumeListFiles:input_type -> modal.client.VolumeListFilesRequest
-	712,  // 1053: modal.client.ModalClient.VolumeListFiles2:input_type -> modal.client.VolumeListFiles2Request
-	723,  // 1054: modal.client.ModalClient.VolumePutFiles:input_type -> modal.client.VolumePutFilesRequest
-	721,  // 1055: modal.client.ModalClient.VolumePutFiles2:input_type -> modal.client.VolumePutFiles2Request
-	724,  // 1056: modal.client.ModalClient.VolumeReload:input_type -> modal.client.VolumeReloadRequest
-	726,  // 1057: modal.client.ModalClient.VolumeRemoveFile:input_type -> modal.client.VolumeRemoveFileRequest
-	725,  // 1058: modal.client.ModalClient.VolumeRemoveFile2:input_type -> modal.client.VolumeRemoveFile2Request
-	727,  // 1059: modal.client.ModalClient.VolumeRename:input_type -> modal.client.VolumeRenameRequest
-	732,  // 1060: modal.client.ModalClient.WebhookTokenCreate:input_type -> modal.client.WebhookTokenCreateRequest
-	677,  // 1061: modal.client.ModalClient.WebhookTokenDelete:input_type -> modal.client.TokenDeleteRequest
-	733,  // 1062: modal.client.ModalClient.WebhookTokenEnvironmentAdd:input_type -> modal.client.WebhookTokenEnvironmentAddRequest
-	734,  // 1063: modal.client.ModalClient.WebhookTokenEnvironmentList:input_type -> modal.client.WebhookTokenEnvironmentListRequest
-	736,  // 1064: modal.client.ModalClient.WebhookTokenEnvironmentRemove:input_type -> modal.client.WebhookTokenEnvironmentRemoveRequest
-	889,  // 1065: modal.client.ModalClient.WebhookTokenList:input_type -> google.protobuf.Empty
-	737,  // 1066: modal.client.ModalClient.WebhookTokenListForEnvironment:input_type -> modal.client.WebhookTokenListForEnvironmentRequest
-	739,  // 1067: modal.client.ModalClient.WebhookTokenUpdate:input_type -> modal.client.WebhookTokenUpdateRequest
-	740,  // 1068: modal.client.ModalClient.WorkspaceBillingRates:input_type -> modal.client.WorkspaceBillingRatesRequest
-	743,  // 1069: modal.client.ModalClient.WorkspaceBillingReport:input_type -> modal.client.WorkspaceBillingReportRequest
-	744,  // 1070: modal.client.ModalClient.WorkspaceBillingSummary:input_type -> modal.client.WorkspaceBillingSummaryRequest
-	746,  // 1071: modal.client.ModalClient.WorkspaceDashboardUrlGet:input_type -> modal.client.WorkspaceDashboardUrlRequest
-	889,  // 1072: modal.client.ModalClient.WorkspaceMembersList:input_type -> google.protobuf.Empty
-	889,  // 1073: modal.client.ModalClient.WorkspaceNameLookup:input_type -> google.protobuf.Empty
-	752,  // 1074: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:input_type -> modal.client.WorkspaceSetDefaultEnvironmentRequest
-	753,  // 1075: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:input_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
-	755,  // 1076: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:input_type -> modal.client.WorkspaceSetImageBuilderVersionRequest
-	889,  // 1077: modal.client.ModalClient.WorkspaceSettings:input_type -> google.protobuf.Empty
-	889,  // 1078: modal.client.ModalClient.AppClientDisconnect:output_type -> google.protobuf.Empty
-	79,   // 1079: modal.client.ModalClient.AppCountLogs:output_type -> modal.client.AppCountLogsResponse
-	81,   // 1080: modal.client.ModalClient.AppCreate:output_type -> modal.client.AppCreateResponse
-	83,   // 1081: modal.client.ModalClient.AppDeploy:output_type -> modal.client.AppDeployResponse
-	86,   // 1082: modal.client.ModalClient.AppDeploymentHistory:output_type -> modal.client.AppDeploymentHistoryResponse
-	88,   // 1083: modal.client.ModalClient.AppFetchLogs:output_type -> modal.client.AppFetchLogsResponse
-	93,   // 1084: modal.client.ModalClient.AppGetByDeploymentName:output_type -> modal.client.AppGetByDeploymentNameResponse
-	95,   // 1085: modal.client.ModalClient.AppGetInfo:output_type -> modal.client.AppGetInfoResponse
-	97,   // 1086: modal.client.ModalClient.AppGetLayout:output_type -> modal.client.AppGetLayoutResponse
-	99,   // 1087: modal.client.ModalClient.AppGetLifecycle:output_type -> modal.client.AppGetLifecycleResponse
-	669,  // 1088: modal.client.ModalClient.AppGetLogs:output_type -> modal.client.TaskLogsBatch
-	103,  // 1089: modal.client.ModalClient.AppGetObjects:output_type -> modal.client.AppGetObjectsResponse
-	105,  // 1090: modal.client.ModalClient.AppGetOrCreate:output_type -> modal.client.AppGetOrCreateResponse
-	107,  // 1091: modal.client.ModalClient.AppGetTags:output_type -> modal.client.AppGetTagsResponse
-	109,  // 1092: modal.client.ModalClient.AppGetTimeRangeStats:output_type -> modal.client.AppGetTimeRangeStatsResponse
-	889,  // 1093: modal.client.ModalClient.AppHeartbeat:output_type -> google.protobuf.Empty
-	115,  // 1094: modal.client.ModalClient.AppList:output_type -> modal.client.AppListResponse
-	117,  // 1095: modal.client.ModalClient.AppLookup:output_type -> modal.client.AppLookupResponse
-	119,  // 1096: modal.client.ModalClient.AppPromote:output_type -> modal.client.AppPromoteResponse
-	121,  // 1097: modal.client.ModalClient.AppPublish:output_type -> modal.client.AppPublishResponse
-	124,  // 1098: modal.client.ModalClient.AppRollback:output_type -> modal.client.AppRollbackResponse
-	126,  // 1099: modal.client.ModalClient.AppRollover:output_type -> modal.client.AppRolloverResponse
-	889,  // 1100: modal.client.ModalClient.AppSetObjects:output_type -> google.protobuf.Empty
-	889,  // 1101: modal.client.ModalClient.AppSetTags:output_type -> google.protobuf.Empty
-	889,  // 1102: modal.client.ModalClient.AppStop:output_type -> google.protobuf.Empty
-	136,  // 1103: modal.client.ModalClient.AttemptAwait:output_type -> modal.client.AttemptAwaitResponse
-	138,  // 1104: modal.client.ModalClient.AttemptRetry:output_type -> modal.client.AttemptRetryResponse
-	140,  // 1105: modal.client.ModalClient.AttemptStart:output_type -> modal.client.AttemptStartResponse
-	145,  // 1106: modal.client.ModalClient.AuditLogCount:output_type -> modal.client.AuditLogCountResponse
-	149,  // 1107: modal.client.ModalClient.AuditLogList:output_type -> modal.client.AuditLogListResponse
-	150,  // 1108: modal.client.ModalClient.AuditLogPlan:output_type -> modal.client.AuditLogPlanResponse
-	152,  // 1109: modal.client.ModalClient.AuditLogSettingsGet:output_type -> modal.client.AuditLogSettingsGetResponse
-	155,  // 1110: modal.client.ModalClient.AuthTokenGet:output_type -> modal.client.AuthTokenGetResponse
-	161,  // 1111: modal.client.ModalClient.BlobCreate:output_type -> modal.client.BlobCreateResponse
-	163,  // 1112: modal.client.ModalClient.BlobGet:output_type -> modal.client.BlobGetResponse
-	169,  // 1113: modal.client.ModalClient.ClassCreate:output_type -> modal.client.ClassCreateResponse
-	171,  // 1114: modal.client.ModalClient.ClassGet:output_type -> modal.client.ClassGetResponse
-	179,  // 1115: modal.client.ModalClient.CliCommandSuggest:output_type -> modal.client.CliCommandSuggestResponse
-	180,  // 1116: modal.client.ModalClient.ClientHello:output_type -> modal.client.ClientHelloResponse
-	183,  // 1117: modal.client.ModalClient.ClusterGet:output_type -> modal.client.ClusterGetResponse
-	185,  // 1118: modal.client.ModalClient.ClusterList:output_type -> modal.client.ClusterListResponse
-	188,  // 1119: modal.client.ModalClient.ClusterReservationList:output_type -> modal.client.ClusterReservationListResponse
-	889,  // 1120: modal.client.ModalClient.ContainerCheckpoint:output_type -> google.protobuf.Empty
-	197,  // 1121: modal.client.ModalClient.ContainerExec:output_type -> modal.client.ContainerExecResponse
-	505,  // 1122: modal.client.ModalClient.ContainerExecGetOutput:output_type -> modal.client.RuntimeOutputBatch
-	889,  // 1123: modal.client.ModalClient.ContainerExecPutInput:output_type -> google.protobuf.Empty
-	199,  // 1124: modal.client.ModalClient.ContainerExecWait:output_type -> modal.client.ContainerExecWaitResponse
-	214,  // 1125: modal.client.ModalClient.ContainerFilesystemExec:output_type -> modal.client.ContainerFilesystemExecResponse
-	216,  // 1126: modal.client.ModalClient.ContainerHeartbeat:output_type -> modal.client.ContainerHeartbeatResponse
-	889,  // 1127: modal.client.ModalClient.ContainerHello:output_type -> google.protobuf.Empty
-	889,  // 1128: modal.client.ModalClient.ContainerLog:output_type -> google.protobuf.Empty
-	219,  // 1129: modal.client.ModalClient.ContainerReloadVolumes:output_type -> modal.client.ContainerReloadVolumesResponse
-	889,  // 1130: modal.client.ModalClient.ContainerServerLifecycleReady:output_type -> google.protobuf.Empty
-	222,  // 1131: modal.client.ModalClient.ContainerStop:output_type -> modal.client.ContainerStopResponse
-	225,  // 1132: modal.client.ModalClient.CurlGetAuthToken:output_type -> modal.client.CurlAuthTokenResponse
-	889,  // 1133: modal.client.ModalClient.DictClear:output_type -> google.protobuf.Empty
-	232,  // 1134: modal.client.ModalClient.DictContains:output_type -> modal.client.DictContainsResponse
-	235,  // 1135: modal.client.ModalClient.DictContents:output_type -> modal.client.DictEntry
-	889,  // 1136: modal.client.ModalClient.DictDelete:output_type -> google.protobuf.Empty
-	241,  // 1137: modal.client.ModalClient.DictGet:output_type -> modal.client.DictGetResponse
-	237,  // 1138: modal.client.ModalClient.DictGetById:output_type -> modal.client.DictGetByIdResponse
-	239,  // 1139: modal.client.ModalClient.DictGetOrCreate:output_type -> modal.client.DictGetOrCreateResponse
-	889,  // 1140: modal.client.ModalClient.DictHeartbeat:output_type -> google.protobuf.Empty
-	244,  // 1141: modal.client.ModalClient.DictLen:output_type -> modal.client.DictLenResponse
-	246,  // 1142: modal.client.ModalClient.DictList:output_type -> modal.client.DictListResponse
-	249,  // 1143: modal.client.ModalClient.DictPop:output_type -> modal.client.DictPopResponse
-	251,  // 1144: modal.client.ModalClient.DictUpdate:output_type -> modal.client.DictUpdateResponse
-	254,  // 1145: modal.client.ModalClient.DomainCertificateVerify:output_type -> modal.client.DomainCertificateVerifyResponse
-	256,  // 1146: modal.client.ModalClient.DomainCreate:output_type -> modal.client.DomainCreateResponse
-	258,  // 1147: modal.client.ModalClient.DomainList:output_type -> modal.client.DomainListResponse
-	261,  // 1148: modal.client.ModalClient.EndpointCreate:output_type -> modal.client.EndpointCreateResponse
-	264,  // 1149: modal.client.ModalClient.EndpointGetByName:output_type -> modal.client.EndpointGetByNameResponse
-	266,  // 1150: modal.client.ModalClient.EndpointGetInfo:output_type -> modal.client.EndpointGetInfoResponse
-	268,  // 1151: modal.client.ModalClient.EndpointGetLibrary:output_type -> modal.client.EndpointGetLibraryResponse
-	270,  // 1152: modal.client.ModalClient.EndpointGetLifecycle:output_type -> modal.client.EndpointGetLifecycleResponse
-	276,  // 1153: modal.client.ModalClient.EndpointList:output_type -> modal.client.EndpointListResponse
-	282,  // 1154: modal.client.ModalClient.EndpointStop:output_type -> modal.client.EndpointStopResponse
-	284,  // 1155: modal.client.ModalClient.EnvironmentBillingSummary:output_type -> modal.client.EnvironmentBillingSummaryResponse
-	889,  // 1156: modal.client.ModalClient.EnvironmentCreate:output_type -> google.protobuf.Empty
-	889,  // 1157: modal.client.ModalClient.EnvironmentDelete:output_type -> google.protobuf.Empty
-	288,  // 1158: modal.client.ModalClient.EnvironmentGetBudget:output_type -> modal.client.EnvironmentGetBudgetResponse
-	290,  // 1159: modal.client.ModalClient.EnvironmentGetManaged:output_type -> modal.client.EnvironmentGetManagedResponse
-	292,  // 1160: modal.client.ModalClient.EnvironmentGetOrCreate:output_type -> modal.client.EnvironmentGetOrCreateResponse
-	294,  // 1161: modal.client.ModalClient.EnvironmentGetRoles:output_type -> modal.client.EnvironmentGetRolesResponse
-	296,  // 1162: modal.client.ModalClient.EnvironmentList:output_type -> modal.client.EnvironmentListResponse
-	889,  // 1163: modal.client.ModalClient.EnvironmentRoleSet:output_type -> google.protobuf.Empty
-	889,  // 1164: modal.client.ModalClient.EnvironmentSetBudget:output_type -> google.protobuf.Empty
-	889,  // 1165: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:output_type -> google.protobuf.Empty
-	889,  // 1166: modal.client.ModalClient.EnvironmentSetManaged:output_type -> google.protobuf.Empty
-	295,  // 1167: modal.client.ModalClient.EnvironmentUpdate:output_type -> modal.client.EnvironmentListItem
-	307,  // 1168: modal.client.ModalClient.ExperimentalQuery:output_type -> modal.client.ExperimentalQueryResponse
-	889,  // 1169: modal.client.ModalClient.FlashContainerDeregister:output_type -> google.protobuf.Empty
-	311,  // 1170: modal.client.ModalClient.FlashContainerList:output_type -> modal.client.FlashContainerListResponse
-	313,  // 1171: modal.client.ModalClient.FlashContainerRegister:output_type -> modal.client.FlashContainerRegisterResponse
-	316,  // 1172: modal.client.ModalClient.FlashSetTargetSlotsMetrics:output_type -> modal.client.FlashSetTargetSlotsMetricsResponse
-	319,  // 1173: modal.client.ModalClient.FunctionAsyncInvoke:output_type -> modal.client.FunctionAsyncInvokeResponse
-	321,  // 1174: modal.client.ModalClient.FunctionBindParams:output_type -> modal.client.FunctionBindParamsResponse
-	161,  // 1175: modal.client.ModalClient.FunctionBlobCreate:output_type -> modal.client.BlobCreateResponse
-	163,  // 1176: modal.client.ModalClient.FunctionBlobGet:output_type -> modal.client.BlobGetResponse
-	889,  // 1177: modal.client.ModalClient.FunctionCallCancel:output_type -> google.protobuf.Empty
-	325,  // 1178: modal.client.ModalClient.FunctionCallCount:output_type -> modal.client.FunctionCallCountResponse
-	327,  // 1179: modal.client.ModalClient.FunctionCallFetch:output_type -> modal.client.FunctionCallFetchResponse
-	329,  // 1180: modal.client.ModalClient.FunctionCallFromId:output_type -> modal.client.FunctionCallFromIdResponse
-	229,  // 1181: modal.client.ModalClient.FunctionCallGetDataIn:output_type -> modal.client.DataChunk
-	229,  // 1182: modal.client.ModalClient.FunctionCallGetDataOut:output_type -> modal.client.DataChunk
-	332,  // 1183: modal.client.ModalClient.FunctionCallGetInfo:output_type -> modal.client.FunctionCallGetInfoResponse
-	337,  // 1184: modal.client.ModalClient.FunctionCallList:output_type -> modal.client.FunctionCallListResponse
-	889,  // 1185: modal.client.ModalClient.FunctionCallPutDataOut:output_type -> google.protobuf.Empty
-	340,  // 1186: modal.client.ModalClient.FunctionCreate:output_type -> modal.client.FunctionCreateResponse
-	889,  // 1187: modal.client.ModalClient.FunctionFinishInputs:output_type -> google.protobuf.Empty
-	362,  // 1188: modal.client.ModalClient.FunctionGet:output_type -> modal.client.FunctionGetResponse
-	345,  // 1189: modal.client.ModalClient.FunctionGetById:output_type -> modal.client.FunctionGetByIdResponse
-	347,  // 1190: modal.client.ModalClient.FunctionGetCallGraph:output_type -> modal.client.FunctionGetCallGraphResponse
-	392,  // 1191: modal.client.ModalClient.FunctionGetCurrentStats:output_type -> modal.client.FunctionStats
-	350,  // 1192: modal.client.ModalClient.FunctionGetDynamicConcurrency:output_type -> modal.client.FunctionGetDynamicConcurrencyResponse
-	352,  // 1193: modal.client.ModalClient.FunctionGetFlashAuthToken:output_type -> modal.client.FunctionGetFlashAuthTokenResponse
-	355,  // 1194: modal.client.ModalClient.FunctionGetInputs:output_type -> modal.client.FunctionGetInputsResponse
-	357,  // 1195: modal.client.ModalClient.FunctionGetMetrics:output_type -> modal.client.FunctionGetMetricsResponse
-	360,  // 1196: modal.client.ModalClient.FunctionGetOutputs:output_type -> modal.client.FunctionGetOutputsResponse
-	364,  // 1197: modal.client.ModalClient.FunctionGetSchedulingParams:output_type -> modal.client.FunctionGetSchedulingParamsResponse
-	366,  // 1198: modal.client.ModalClient.FunctionGetSerialized:output_type -> modal.client.FunctionGetSerializedResponse
-	368,  // 1199: modal.client.ModalClient.FunctionGetTimeRangeStats:output_type -> modal.client.FunctionGetTimeRangeStatsResponse
-	372,  // 1200: modal.client.ModalClient.FunctionListVariants:output_type -> modal.client.FunctionListVariantsResponse
-	375,  // 1201: modal.client.ModalClient.FunctionMap:output_type -> modal.client.FunctionMapResponse
-	380,  // 1202: modal.client.ModalClient.FunctionPrecreate:output_type -> modal.client.FunctionPrecreateResponse
-	383,  // 1203: modal.client.ModalClient.FunctionPutInputs:output_type -> modal.client.FunctionPutInputsResponse
-	889,  // 1204: modal.client.ModalClient.FunctionPutOutputs:output_type -> google.protobuf.Empty
-	389,  // 1205: modal.client.ModalClient.FunctionRetryInputs:output_type -> modal.client.FunctionRetryInputsResponse
-	889,  // 1206: modal.client.ModalClient.FunctionStartPtyShell:output_type -> google.protobuf.Empty
-	394,  // 1207: modal.client.ModalClient.FunctionUpdateSchedulingParams:output_type -> modal.client.FunctionUpdateSchedulingParamsResponse
-	404,  // 1208: modal.client.ModalClient.ImageBuildChainGet:output_type -> modal.client.ImageBuildChainGetResponse
-	889,  // 1209: modal.client.ModalClient.ImageDelete:output_type -> google.protobuf.Empty
-	409,  // 1210: modal.client.ModalClient.ImageFromId:output_type -> modal.client.ImageFromIdResponse
-	411,  // 1211: modal.client.ModalClient.ImageGetByTag:output_type -> modal.client.ImageGetByTagResponse
-	413,  // 1212: modal.client.ModalClient.ImageGetOrCreate:output_type -> modal.client.ImageGetOrCreateResponse
-	415,  // 1213: modal.client.ModalClient.ImageJoinStreaming:output_type -> modal.client.ImageJoinStreamingResponse
-	418,  // 1214: modal.client.ModalClient.ImageListTags:output_type -> modal.client.ImageListTagsResponse
-	889,  // 1215: modal.client.ModalClient.ImageNameDelete:output_type -> google.protobuf.Empty
-	422,  // 1216: modal.client.ModalClient.ImagePublish:output_type -> modal.client.ImagePublishResponse
-	426,  // 1217: modal.client.ModalClient.ImageTagRevisions:output_type -> modal.client.ImageTagRevisionsResponse
-	434,  // 1218: modal.client.ModalClient.MapAwait:output_type -> modal.client.MapAwaitResponse
-	436,  // 1219: modal.client.ModalClient.MapCheckInputs:output_type -> modal.client.MapCheckInputsResponse
-	439,  // 1220: modal.client.ModalClient.MapStartOrContinue:output_type -> modal.client.MapStartOrContinueResponse
-	444,  // 1221: modal.client.ModalClient.MetricsGetInfo:output_type -> modal.client.MetricsGetInfoResponse
-	446,  // 1222: modal.client.ModalClient.MountBatchedCheckExistence:output_type -> modal.client.MountBatchedCheckExistenceResponse
-	449,  // 1223: modal.client.ModalClient.MountGetOrCreate:output_type -> modal.client.MountGetOrCreateResponse
-	452,  // 1224: modal.client.ModalClient.MountPutFile:output_type -> modal.client.MountPutFileResponse
-	458,  // 1225: modal.client.ModalClient.OIDCTokenExchange:output_type -> modal.client.OIDCTokenExchangeResponse
-	462,  // 1226: modal.client.ModalClient.ObjectSuggest:output_type -> modal.client.ObjectSuggestResponse
-	471,  // 1227: modal.client.ModalClient.ProxyAddIp:output_type -> modal.client.ProxyAddIpResponse
-	473,  // 1228: modal.client.ModalClient.ProxyCreate:output_type -> modal.client.ProxyCreateResponse
-	889,  // 1229: modal.client.ModalClient.ProxyDelete:output_type -> google.protobuf.Empty
-	476,  // 1230: modal.client.ModalClient.ProxyGet:output_type -> modal.client.ProxyGetResponse
-	479,  // 1231: modal.client.ModalClient.ProxyList:output_type -> modal.client.ProxyListResponse
-	889,  // 1232: modal.client.ModalClient.ProxyRemoveIp:output_type -> google.protobuf.Empty
-	889,  // 1233: modal.client.ModalClient.QueueClear:output_type -> google.protobuf.Empty
-	889,  // 1234: modal.client.ModalClient.QueueDelete:output_type -> google.protobuf.Empty
-	488,  // 1235: modal.client.ModalClient.QueueGet:output_type -> modal.client.QueueGetResponse
-	484,  // 1236: modal.client.ModalClient.QueueGetById:output_type -> modal.client.QueueGetByIdResponse
-	486,  // 1237: modal.client.ModalClient.QueueGetOrCreate:output_type -> modal.client.QueueGetOrCreateResponse
-	889,  // 1238: modal.client.ModalClient.QueueHeartbeat:output_type -> google.protobuf.Empty
-	492,  // 1239: modal.client.ModalClient.QueueLen:output_type -> modal.client.QueueLenResponse
-	494,  // 1240: modal.client.ModalClient.QueueList:output_type -> modal.client.QueueListResponse
-	497,  // 1241: modal.client.ModalClient.QueueNextItems:output_type -> modal.client.QueueNextItemsResponse
-	889,  // 1242: modal.client.ModalClient.QueuePut:output_type -> google.protobuf.Empty
-	510,  // 1243: modal.client.ModalClient.SandboxContainerCreateV2:output_type -> modal.client.SandboxContainerCreateV2Response
-	514,  // 1244: modal.client.ModalClient.SandboxCreate:output_type -> modal.client.SandboxCreateResponse
-	512,  // 1245: modal.client.ModalClient.SandboxCreateConnectToken:output_type -> modal.client.SandboxCreateConnectTokenResponse
-	512,  // 1246: modal.client.ModalClient.SandboxCreateConnectTokenV2:output_type -> modal.client.SandboxCreateConnectTokenResponse
-	516,  // 1247: modal.client.ModalClient.SandboxCreateV2:output_type -> modal.client.SandboxCreateV2Response
-	520,  // 1248: modal.client.ModalClient.SandboxGetCommandRouterAccess:output_type -> modal.client.SandboxGetCommandRouterAccessResponse
-	522,  // 1249: modal.client.ModalClient.SandboxGetEvents:output_type -> modal.client.SandboxGetEventsResponse
-	524,  // 1250: modal.client.ModalClient.SandboxGetExitSnapshot:output_type -> modal.client.SandboxGetExitSnapshotResponse
-	524,  // 1251: modal.client.ModalClient.SandboxGetExitSnapshotV2:output_type -> modal.client.SandboxGetExitSnapshotResponse
-	526,  // 1252: modal.client.ModalClient.SandboxGetFromName:output_type -> modal.client.SandboxGetFromNameResponse
-	526,  // 1253: modal.client.ModalClient.SandboxGetFromNameV2:output_type -> modal.client.SandboxGetFromNameResponse
-	669,  // 1254: modal.client.ModalClient.SandboxGetLogs:output_type -> modal.client.TaskLogsBatch
-	529,  // 1255: modal.client.ModalClient.SandboxGetResourceUsage:output_type -> modal.client.SandboxGetResourceUsageResponse
-	531,  // 1256: modal.client.ModalClient.SandboxGetStats:output_type -> modal.client.SandboxGetStatsResponse
-	531,  // 1257: modal.client.ModalClient.SandboxGetStatsV2:output_type -> modal.client.SandboxGetStatsResponse
-	533,  // 1258: modal.client.ModalClient.SandboxGetStatus:output_type -> modal.client.SandboxGetStatusResponse
-	535,  // 1259: modal.client.ModalClient.SandboxGetTaskId:output_type -> modal.client.SandboxGetTaskIdResponse
-	535,  // 1260: modal.client.ModalClient.SandboxGetTaskIdV2:output_type -> modal.client.SandboxGetTaskIdResponse
-	537,  // 1261: modal.client.ModalClient.SandboxGetTimeRangeStats:output_type -> modal.client.SandboxGetTimeRangeStatsResponse
-	539,  // 1262: modal.client.ModalClient.SandboxGetTunnels:output_type -> modal.client.SandboxGetTunnelsResponse
-	539,  // 1263: modal.client.ModalClient.SandboxGetTunnelsV2:output_type -> modal.client.SandboxGetTunnelsResponse
-	544,  // 1264: modal.client.ModalClient.SandboxList:output_type -> modal.client.SandboxListResponse
-	544,  // 1265: modal.client.ModalClient.SandboxListV2:output_type -> modal.client.SandboxListResponse
-	546,  // 1266: modal.client.ModalClient.SandboxRestore:output_type -> modal.client.SandboxRestoreResponse
-	548,  // 1267: modal.client.ModalClient.SandboxRestoreV2:output_type -> modal.client.SandboxRestoreV2Response
-	550,  // 1268: modal.client.ModalClient.SandboxSetName:output_type -> modal.client.SandboxSetNameResponse
-	552,  // 1269: modal.client.ModalClient.SandboxSetOutboundPolicy:output_type -> modal.client.SandboxSetOutboundPolicyResponse
-	552,  // 1270: modal.client.ModalClient.SandboxSetOutboundPolicyV2:output_type -> modal.client.SandboxSetOutboundPolicyResponse
-	563,  // 1271: modal.client.ModalClient.SandboxSnapshot:output_type -> modal.client.SandboxSnapshotResponse
-	889,  // 1272: modal.client.ModalClient.SandboxSnapshotDelete:output_type -> google.protobuf.Empty
-	558,  // 1273: modal.client.ModalClient.SandboxSnapshotFs:output_type -> modal.client.SandboxSnapshotFsResponse
-	556,  // 1274: modal.client.ModalClient.SandboxSnapshotFsAsync:output_type -> modal.client.SandboxSnapshotFsAsyncResponse
-	558,  // 1275: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:output_type -> modal.client.SandboxSnapshotFsResponse
-	560,  // 1276: modal.client.ModalClient.SandboxSnapshotGet:output_type -> modal.client.SandboxSnapshotGetResponse
-	565,  // 1277: modal.client.ModalClient.SandboxSnapshotWait:output_type -> modal.client.SandboxSnapshotWaitResponse
-	569,  // 1278: modal.client.ModalClient.SandboxStdinWrite:output_type -> modal.client.SandboxStdinWriteResponse
-	572,  // 1279: modal.client.ModalClient.SandboxTagsGet:output_type -> modal.client.SandboxTagsGetResponse
-	572,  // 1280: modal.client.ModalClient.SandboxTagsGetV2:output_type -> modal.client.SandboxTagsGetResponse
-	889,  // 1281: modal.client.ModalClient.SandboxTagsSet:output_type -> google.protobuf.Empty
-	889,  // 1282: modal.client.ModalClient.SandboxTagsSetV2:output_type -> google.protobuf.Empty
-	576,  // 1283: modal.client.ModalClient.SandboxTerminate:output_type -> modal.client.SandboxTerminateResponse
-	576,  // 1284: modal.client.ModalClient.SandboxTerminateV2:output_type -> modal.client.SandboxTerminateResponse
-	578,  // 1285: modal.client.ModalClient.SandboxWait:output_type -> modal.client.SandboxWaitResponse
-	580,  // 1286: modal.client.ModalClient.SandboxWaitUntilReady:output_type -> modal.client.SandboxWaitUntilReadyResponse
-	578,  // 1287: modal.client.ModalClient.SandboxWaitV2:output_type -> modal.client.SandboxWaitResponse
-	889,  // 1288: modal.client.ModalClient.SecretDelete:output_type -> google.protobuf.Empty
-	587,  // 1289: modal.client.ModalClient.SecretGetInfo:output_type -> modal.client.SecretGetInfoResponse
-	589,  // 1290: modal.client.ModalClient.SecretGetOrCreate:output_type -> modal.client.SecretGetOrCreateResponse
-	592,  // 1291: modal.client.ModalClient.SecretList:output_type -> modal.client.SecretListResponse
-	889,  // 1292: modal.client.ModalClient.SecretUpdate:output_type -> google.protobuf.Empty
-	597,  // 1293: modal.client.ModalClient.ServerCountRequests:output_type -> modal.client.ServerCountRequestsResponse
-	599,  // 1294: modal.client.ModalClient.ServerGetMetrics:output_type -> modal.client.ServerGetMetricsResponse
-	601,  // 1295: modal.client.ModalClient.ServerGetTimeRangeStats:output_type -> modal.client.ServerGetTimeRangeStatsResponse
-	603,  // 1296: modal.client.ModalClient.ServerRequestFetch:output_type -> modal.client.ServerRequestFetchResponse
-	607,  // 1297: modal.client.ModalClient.ServiceUserCreate:output_type -> modal.client.ServiceUserCreateResponse
-	889,  // 1298: modal.client.ModalClient.ServiceUserDelete:output_type -> google.protobuf.Empty
-	611,  // 1299: modal.client.ModalClient.ServiceUserInfo:output_type -> modal.client.ServiceUserInfoResponse
-	612,  // 1300: modal.client.ModalClient.ServiceUserList:output_type -> modal.client.ServiceUserListResponse
-	614,  // 1301: modal.client.ModalClient.ServiceUserRotate:output_type -> modal.client.ServiceUserRotateResponse
-	889,  // 1302: modal.client.ModalClient.SharedVolumeDelete:output_type -> google.protobuf.Empty
-	617,  // 1303: modal.client.ModalClient.SharedVolumeGetFile:output_type -> modal.client.SharedVolumeGetFileResponse
-	619,  // 1304: modal.client.ModalClient.SharedVolumeGetOrCreate:output_type -> modal.client.SharedVolumeGetOrCreateResponse
-	889,  // 1305: modal.client.ModalClient.SharedVolumeHeartbeat:output_type -> google.protobuf.Empty
-	625,  // 1306: modal.client.ModalClient.SharedVolumeList:output_type -> modal.client.SharedVolumeListResponse
-	622,  // 1307: modal.client.ModalClient.SharedVolumeListFiles:output_type -> modal.client.SharedVolumeListFilesResponse
-	622,  // 1308: modal.client.ModalClient.SharedVolumeListFilesStream:output_type -> modal.client.SharedVolumeListFilesResponse
-	628,  // 1309: modal.client.ModalClient.SharedVolumePutFile:output_type -> modal.client.SharedVolumePutFileResponse
-	889,  // 1310: modal.client.ModalClient.SharedVolumeRemoveFile:output_type -> google.protobuf.Empty
-	631,  // 1311: modal.client.ModalClient.SnapshotDelete:output_type -> modal.client.SnapshotDeleteResponse
-	633,  // 1312: modal.client.ModalClient.SnapshotGet:output_type -> modal.client.SnapshotGetResponse
-	637,  // 1313: modal.client.ModalClient.SnapshotWait:output_type -> modal.client.SnapshotWaitResponse
-	889,  // 1314: modal.client.ModalClient.SpindleTokenMetricsLog:output_type -> google.protobuf.Empty
-	645,  // 1315: modal.client.ModalClient.SxSandboxCreate:output_type -> modal.client.SxSandboxCreateResponse
-	643,  // 1316: modal.client.ModalClient.SxSandboxCreateConnectToken:output_type -> modal.client.SxSandboxCreateConnectTokenResponse
-	647,  // 1317: modal.client.ModalClient.SxSandboxGet:output_type -> modal.client.SxSandboxGetResponse
-	651,  // 1318: modal.client.ModalClient.SxSandboxPause:output_type -> modal.client.SxSandboxPauseResponse
-	653,  // 1319: modal.client.ModalClient.SxSandboxResume:output_type -> modal.client.SxSandboxResumeResponse
-	655,  // 1320: modal.client.ModalClient.SxSandboxTerminate:output_type -> modal.client.SxSandboxTerminateResponse
-	657,  // 1321: modal.client.ModalClient.SxSandboxTunnelsList:output_type -> modal.client.SxSandboxTunnelsListResponse
-	659,  // 1322: modal.client.ModalClient.TaskClusterHello:output_type -> modal.client.TaskClusterHelloResponse
-	660,  // 1323: modal.client.ModalClient.TaskCurrentInputs:output_type -> modal.client.TaskCurrentInputsResponse
-	662,  // 1324: modal.client.ModalClient.TaskGetCommandRouterAccess:output_type -> modal.client.TaskGetCommandRouterAccessResponse
-	664,  // 1325: modal.client.ModalClient.TaskGetInfo:output_type -> modal.client.TaskGetInfoResponse
-	667,  // 1326: modal.client.ModalClient.TaskList:output_type -> modal.client.TaskListResponse
-	889,  // 1327: modal.client.ModalClient.TaskResult:output_type -> google.protobuf.Empty
-	675,  // 1328: modal.client.ModalClient.TemplateList:output_type -> modal.client.TemplateListResponse
-	678,  // 1329: modal.client.ModalClient.TokenDelete:output_type -> modal.client.TokenDeleteResponse
-	889,  // 1330: modal.client.ModalClient.TokenDisable:output_type -> google.protobuf.Empty
-	889,  // 1331: modal.client.ModalClient.TokenEnable:output_type -> google.protobuf.Empty
-	682,  // 1332: modal.client.ModalClient.TokenFlowCreate:output_type -> modal.client.TokenFlowCreateResponse
-	684,  // 1333: modal.client.ModalClient.TokenFlowWait:output_type -> modal.client.TokenFlowWaitResponse
-	686,  // 1334: modal.client.ModalClient.TokenInfoGet:output_type -> modal.client.TokenInfoGetResponse
-	687,  // 1335: modal.client.ModalClient.TokensList:output_type -> modal.client.TokensListResponse
-	690,  // 1336: modal.client.ModalClient.TunnelStart:output_type -> modal.client.TunnelStartResponse
-	692,  // 1337: modal.client.ModalClient.TunnelStop:output_type -> modal.client.TunnelStopResponse
-	889,  // 1338: modal.client.ModalClient.UserGroupEnvironmentSet:output_type -> google.protobuf.Empty
-	698,  // 1339: modal.client.ModalClient.VolumeCommit:output_type -> modal.client.VolumeCommitResponse
-	889,  // 1340: modal.client.ModalClient.VolumeCopyFiles:output_type -> google.protobuf.Empty
-	889,  // 1341: modal.client.ModalClient.VolumeCopyFiles2:output_type -> google.protobuf.Empty
-	889,  // 1342: modal.client.ModalClient.VolumeDelete:output_type -> google.protobuf.Empty
-	704,  // 1343: modal.client.ModalClient.VolumeGetById:output_type -> modal.client.VolumeGetByIdResponse
-	708,  // 1344: modal.client.ModalClient.VolumeGetFile:output_type -> modal.client.VolumeGetFileResponse
-	706,  // 1345: modal.client.ModalClient.VolumeGetFile2:output_type -> modal.client.VolumeGetFile2Response
-	710,  // 1346: modal.client.ModalClient.VolumeGetOrCreate:output_type -> modal.client.VolumeGetOrCreateResponse
-	889,  // 1347: modal.client.ModalClient.VolumeHeartbeat:output_type -> google.protobuf.Empty
-	718,  // 1348: modal.client.ModalClient.VolumeList:output_type -> modal.client.VolumeListResponse
-	715,  // 1349: modal.client.ModalClient.VolumeListFiles:output_type -> modal.client.VolumeListFilesResponse
-	713,  // 1350: modal.client.ModalClient.VolumeListFiles2:output_type -> modal.client.VolumeListFiles2Response
-	889,  // 1351: modal.client.ModalClient.VolumePutFiles:output_type -> google.protobuf.Empty
-	722,  // 1352: modal.client.ModalClient.VolumePutFiles2:output_type -> modal.client.VolumePutFiles2Response
-	889,  // 1353: modal.client.ModalClient.VolumeReload:output_type -> google.protobuf.Empty
-	889,  // 1354: modal.client.ModalClient.VolumeRemoveFile:output_type -> google.protobuf.Empty
-	889,  // 1355: modal.client.ModalClient.VolumeRemoveFile2:output_type -> google.protobuf.Empty
-	889,  // 1356: modal.client.ModalClient.VolumeRename:output_type -> google.protobuf.Empty
-	676,  // 1357: modal.client.ModalClient.WebhookTokenCreate:output_type -> modal.client.TokenCreateResponse
-	889,  // 1358: modal.client.ModalClient.WebhookTokenDelete:output_type -> google.protobuf.Empty
-	889,  // 1359: modal.client.ModalClient.WebhookTokenEnvironmentAdd:output_type -> google.protobuf.Empty
-	735,  // 1360: modal.client.ModalClient.WebhookTokenEnvironmentList:output_type -> modal.client.WebhookTokenEnvironmentListResponse
-	889,  // 1361: modal.client.ModalClient.WebhookTokenEnvironmentRemove:output_type -> google.protobuf.Empty
-	738,  // 1362: modal.client.ModalClient.WebhookTokenList:output_type -> modal.client.WebhookTokenListResponse
-	738,  // 1363: modal.client.ModalClient.WebhookTokenListForEnvironment:output_type -> modal.client.WebhookTokenListResponse
-	731,  // 1364: modal.client.ModalClient.WebhookTokenUpdate:output_type -> modal.client.WebhookToken
-	741,  // 1365: modal.client.ModalClient.WorkspaceBillingRates:output_type -> modal.client.WorkspaceBillingRatesResponse
-	742,  // 1366: modal.client.ModalClient.WorkspaceBillingReport:output_type -> modal.client.WorkspaceBillingReportItem
-	745,  // 1367: modal.client.ModalClient.WorkspaceBillingSummary:output_type -> modal.client.WorkspaceBillingSummaryResponse
-	747,  // 1368: modal.client.ModalClient.WorkspaceDashboardUrlGet:output_type -> modal.client.WorkspaceDashboardUrlResponse
-	749,  // 1369: modal.client.ModalClient.WorkspaceMembersList:output_type -> modal.client.WorkspaceMembersListResponse
-	750,  // 1370: modal.client.ModalClient.WorkspaceNameLookup:output_type -> modal.client.WorkspaceNameLookupResponse
-	889,  // 1371: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:output_type -> google.protobuf.Empty
-	754,  // 1372: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:output_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
-	756,  // 1373: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:output_type -> modal.client.WorkspaceSetImageBuilderVersionResponse
-	757,  // 1374: modal.client.ModalClient.WorkspaceSettings:output_type -> modal.client.WorkspaceSettingsResponse
-	1078, // [1078:1375] is the sub-list for method output_type
-	781,  // [781:1078] is the sub-list for method input_type
-	781,  // [781:781] is the sub-list for extension type_name
-	781,  // [781:781] is the sub-list for extension extendee
-	0,    // [0:781] is the sub-list for field type_name
+	545,  // 497: modal.client.SandboxEntry.sandbox:type_name -> modal.client.SandboxInfo
+	653,  // 498: modal.client.SandboxEntry.persistent_sandbox:type_name -> modal.client.SxSandboxInfo
+	519,  // 499: modal.client.SandboxEvent.exec:type_name -> modal.client.SandboxExecEvent
+	579,  // 500: modal.client.SandboxEvent.tcp:type_name -> modal.client.SandboxTcpEvent
+	544,  // 501: modal.client.SandboxEvent.http:type_name -> modal.client.SandboxHttpEvent
+	893,  // 502: modal.client.SandboxExecEvent.received_at:type_name -> google.protobuf.Timestamp
+	893,  // 503: modal.client.SandboxExecEvent.started_at:type_name -> google.protobuf.Timestamp
+	893,  // 504: modal.client.SandboxExecEvent.finished_at:type_name -> google.protobuf.Timestamp
+	517,  // 505: modal.client.SandboxGetByNameResponse.sandbox:type_name -> modal.client.SandboxEntry
+	848,  // 506: modal.client.SandboxGetEventsRequest.tail:type_name -> modal.client.SandboxGetEventsRequest.Tail
+	847,  // 507: modal.client.SandboxGetEventsRequest.range:type_name -> modal.client.SandboxGetEventsRequest.Range
+	41,   // 508: modal.client.SandboxGetEventsRequest.event_type:type_name -> modal.client.SandboxEventType
+	40,   // 509: modal.client.SandboxGetEventsRequest.state:type_name -> modal.client.SandboxEventState
+	518,  // 510: modal.client.SandboxGetEventsResponse.events:type_name -> modal.client.SandboxEvent
+	849,  // 511: modal.client.SandboxGetExitSnapshotResponse.success:type_name -> modal.client.SandboxGetExitSnapshotResponse.Success
+	850,  // 512: modal.client.SandboxGetExitSnapshotResponse.pending:type_name -> modal.client.SandboxGetExitSnapshotResponse.Pending
+	851,  // 513: modal.client.SandboxGetExitSnapshotResponse.error:type_name -> modal.client.SandboxGetExitSnapshotResponse.Error
+	543,  // 514: modal.client.SandboxGetFromNameResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
+	24,   // 515: modal.client.SandboxGetLogsRequest.file_descriptor:type_name -> modal.client.FileDescriptor
+	893,  // 516: modal.client.SandboxGetStatsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 517: modal.client.SandboxGetStatsRequest.until:type_name -> google.protobuf.Timestamp
+	852,  // 518: modal.client.SandboxGetStatsResponse.cost_by_resource:type_name -> modal.client.SandboxGetStatsResponse.CostByResourceEntry
+	853,  // 519: modal.client.SandboxGetStatsResponse.cpu_cores:type_name -> modal.client.SandboxGetStatsResponse.ResourceStats
+	853,  // 520: modal.client.SandboxGetStatsResponse.memory_gib:type_name -> modal.client.SandboxGetStatsResponse.ResourceStats
+	893,  // 521: modal.client.SandboxGetStatsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 522: modal.client.SandboxGetStatsResponse.until:type_name -> google.protobuf.Timestamp
+	854,  // 523: modal.client.SandboxGetStatsResponse.percentile_stats:type_name -> modal.client.SandboxGetStatsResponse.PercentileStatsEntry
+	572,  // 524: modal.client.SandboxGetStatusResponse.status:type_name -> modal.client.SandboxStatus
+	400,  // 525: modal.client.SandboxGetTaskIdResponse.task_result:type_name -> modal.client.GenericResult
+	893,  // 526: modal.client.SandboxGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 527: modal.client.SandboxGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
+	855,  // 528: modal.client.SandboxGetTimeRangeStatsRequest.tags:type_name -> modal.client.SandboxGetTimeRangeStatsRequest.TagsEntry
+	571,  // 529: modal.client.SandboxGetTimeRangeStatsResponse.groups:type_name -> modal.client.SandboxStatsGroup
+	400,  // 530: modal.client.SandboxGetTunnelsResponse.result:type_name -> modal.client.GenericResult
+	693,  // 531: modal.client.SandboxGetTunnelsResponse.tunnels:type_name -> modal.client.TunnelData
+	400,  // 532: modal.client.SandboxHandleMetadata.result:type_name -> modal.client.GenericResult
+	893,  // 533: modal.client.SandboxHttpEvent.received_at:type_name -> google.protobuf.Timestamp
+	893,  // 534: modal.client.SandboxHttpEvent.connected_at:type_name -> google.protobuf.Timestamp
+	893,  // 535: modal.client.SandboxHttpEvent.upgraded_at:type_name -> google.protobuf.Timestamp
+	893,  // 536: modal.client.SandboxHttpEvent.finished_at:type_name -> google.protobuf.Timestamp
+	670,  // 537: modal.client.SandboxInfo.task_info:type_name -> modal.client.TaskInfo
+	575,  // 538: modal.client.SandboxInfo.tags:type_name -> modal.client.SandboxTag
+	502,  // 539: modal.client.SandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
+	468,  // 540: modal.client.SandboxInfo.readiness_probe:type_name -> modal.client.Probe
+	693,  // 541: modal.client.SandboxInfo.tunnels:type_name -> modal.client.TunnelData
+	543,  // 542: modal.client.SandboxInfo.metadata:type_name -> modal.client.SandboxHandleMetadata
+	572,  // 543: modal.client.SandboxInfo.status:type_name -> modal.client.SandboxStatus
+	575,  // 544: modal.client.SandboxListPageRequest.tags:type_name -> modal.client.SandboxTag
+	517,  // 545: modal.client.SandboxListPageResponse.sandboxes:type_name -> modal.client.SandboxEntry
+	575,  // 546: modal.client.SandboxListRequest.tags:type_name -> modal.client.SandboxTag
+	545,  // 547: modal.client.SandboxListResponse.sandboxes:type_name -> modal.client.SandboxInfo
+	70,   // 548: modal.client.SandboxRestoreRequest.sandbox_name_override_type:type_name -> modal.client.SandboxRestoreRequest.SandboxNameOverrideType
+	725,  // 549: modal.client.SandboxRestoreRequest.volume_mounts:type_name -> modal.client.VolumeMount
+	70,   // 550: modal.client.SandboxRestoreV2Request.sandbox_name_override_type:type_name -> modal.client.SandboxRestoreRequest.SandboxNameOverrideType
+	693,  // 551: modal.client.SandboxRestoreV2Response.tunnels:type_name -> modal.client.TunnelData
+	543,  // 552: modal.client.SandboxRestoreV2Response.metadata:type_name -> modal.client.SandboxHandleMetadata
+	190,  // 553: modal.client.SandboxRestoreV2Response.command_router_access:type_name -> modal.client.CommandRouterAccess
+	464,  // 554: modal.client.SandboxSetOutboundPolicyRequest.outbound_policy:type_name -> modal.client.OutboundPolicy
+	856,  // 555: modal.client.SandboxSetOutboundPolicyRequest.outbound_policy_ephemeral_secrets:type_name -> modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry
+	400,  // 556: modal.client.SandboxSnapshotFsResponse.result:type_name -> modal.client.GenericResult
+	419,  // 557: modal.client.SandboxSnapshotFsResponse.image_metadata:type_name -> modal.client.ImageMetadata
+	566,  // 558: modal.client.SandboxSnapshotGetResponse.handle_metadata:type_name -> modal.client.SandboxSnapshotHandleMetadata
+	400,  // 559: modal.client.SandboxSnapshotWaitResponse.result:type_name -> modal.client.GenericResult
+	858,  // 560: modal.client.SandboxStatsGroup.tags:type_name -> modal.client.SandboxStatsGroup.TagsEntry
+	859,  // 561: modal.client.SandboxStatsGroup.cost_by_resource:type_name -> modal.client.SandboxStatsGroup.CostByResourceEntry
+	860,  // 562: modal.client.SandboxStatsGroup.cost_by_resource_str:type_name -> modal.client.SandboxStatsGroup.CostByResourceStrEntry
+	71,   // 563: modal.client.SandboxStatus.state:type_name -> modal.client.SandboxStatus.State
+	71,   // 564: modal.client.SandboxStatus.state_fallbacks:type_name -> modal.client.SandboxStatus.State
+	72,   // 565: modal.client.SandboxStatus.termination_reason:type_name -> modal.client.SandboxStatus.TerminationReason
+	72,   // 566: modal.client.SandboxStatus.termination_reason_fallbacks:type_name -> modal.client.SandboxStatus.TerminationReason
+	893,  // 567: modal.client.SandboxStatus.since:type_name -> google.protobuf.Timestamp
+	893,  // 568: modal.client.SandboxStatus.deadline:type_name -> google.protobuf.Timestamp
+	575,  // 569: modal.client.SandboxTagsGetResponse.tags:type_name -> modal.client.SandboxTag
+	575,  // 570: modal.client.SandboxTagsSetRequest.tags:type_name -> modal.client.SandboxTag
+	893,  // 571: modal.client.SandboxTcpEvent.received_at:type_name -> google.protobuf.Timestamp
+	893,  // 572: modal.client.SandboxTcpEvent.connected_at:type_name -> google.protobuf.Timestamp
+	893,  // 573: modal.client.SandboxTcpEvent.closed_at:type_name -> google.protobuf.Timestamp
+	400,  // 574: modal.client.SandboxTerminateResponse.existing_result:type_name -> modal.client.GenericResult
+	400,  // 575: modal.client.SandboxWaitResponse.result:type_name -> modal.client.GenericResult
+	543,  // 576: modal.client.SandboxWaitResponse.metadata:type_name -> modal.client.SandboxHandleMetadata
+	861,  // 577: modal.client.Schedule.cron:type_name -> modal.client.Schedule.Cron
+	862,  // 578: modal.client.Schedule.period:type_name -> modal.client.Schedule.Period
+	863,  // 579: modal.client.SecretCreateRequest.env_dict:type_name -> modal.client.SecretCreateRequest.EnvDictEntry
+	598,  // 580: modal.client.SecretGetInfoResponse.metadata:type_name -> modal.client.SecretMetadata
+	32,   // 581: modal.client.SecretGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
+	864,  // 582: modal.client.SecretGetOrCreateRequest.env_dict:type_name -> modal.client.SecretGetOrCreateRequest.EnvDictEntry
+	598,  // 583: modal.client.SecretGetOrCreateResponse.metadata:type_name -> modal.client.SecretMetadata
+	598,  // 584: modal.client.SecretListItem.metadata:type_name -> modal.client.SecretMetadata
+	431,  // 585: modal.client.SecretListRequest.pagination:type_name -> modal.client.ListPagination
+	595,  // 586: modal.client.SecretListResponse.items:type_name -> modal.client.SecretListItem
+	223,  // 587: modal.client.SecretMetadata.creation_info:type_name -> modal.client.CreationInfo
+	646,  // 588: modal.client.SecretSource.env:type_name -> modal.client.StringMap
+	865,  // 589: modal.client.SecretUpdateRequest.updates:type_name -> modal.client.SecretUpdateRequest.Update
+	893,  // 590: modal.client.ServerCountRequestsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 591: modal.client.ServerCountRequestsRequest.until:type_name -> google.protobuf.Timestamp
+	866,  // 592: modal.client.ServerCountRequestsResponse.buckets:type_name -> modal.client.ServerCountRequestsResponse.RequestBucket
+	893,  // 593: modal.client.ServerGetMetricsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 594: modal.client.ServerGetMetricsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 595: modal.client.ServerGetMetricsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 596: modal.client.ServerGetMetricsResponse.until:type_name -> google.protobuf.Timestamp
+	377,  // 597: modal.client.ServerGetMetricsResponse.series:type_name -> modal.client.FunctionMetricSeries
+	893,  // 598: modal.client.ServerGetTimeRangeStatsRequest.since:type_name -> google.protobuf.Timestamp
+	893,  // 599: modal.client.ServerGetTimeRangeStatsRequest.until:type_name -> google.protobuf.Timestamp
+	893,  // 600: modal.client.ServerGetTimeRangeStatsResponse.since:type_name -> google.protobuf.Timestamp
+	893,  // 601: modal.client.ServerGetTimeRangeStatsResponse.until:type_name -> google.protobuf.Timestamp
+	868,  // 602: modal.client.ServerGetTimeRangeStatsResponse.request_count_by_status_code:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerStatusCodeCount
+	869,  // 603: modal.client.ServerGetTimeRangeStatsResponse.request_percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry
+	870,  // 604: modal.client.ServerGetTimeRangeStatsResponse.container_percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry
+	867,  // 605: modal.client.ServerGetTimeRangeStatsResponse.inference:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats
+	874,  // 606: modal.client.ServerRequestFetchRequest.tail:type_name -> modal.client.ServerRequestFetchRequest.Tail
+	873,  // 607: modal.client.ServerRequestFetchRequest.range:type_name -> modal.client.ServerRequestFetchRequest.Range
+	609,  // 608: modal.client.ServerRequestFetchResponse.requests:type_name -> modal.client.ServerRequestInfo
+	893,  // 609: modal.client.ServerRequestInfo.timestamp:type_name -> google.protobuf.Timestamp
+	875,  // 610: modal.client.ServiceUser.environment_roles:type_name -> modal.client.ServiceUser.EnvironmentRoleEntry
+	876,  // 611: modal.client.ServiceUser.tokens:type_name -> modal.client.ServiceUser.TokenMetadata
+	893,  // 612: modal.client.ServiceUserCreateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	701,  // 613: modal.client.ServiceUserIdentity.created_by:type_name -> modal.client.UserIdentity
+	610,  // 614: modal.client.ServiceUserInfoResponse.service_user:type_name -> modal.client.ServiceUser
+	610,  // 615: modal.client.ServiceUserListResponse.service_users:type_name -> modal.client.ServiceUser
+	877,  // 616: modal.client.ServiceUserRotateResponse.rotated:type_name -> modal.client.ServiceUserRotateResponse.RotationInfo
+	32,   // 617: modal.client.SharedVolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
+	308,  // 618: modal.client.SharedVolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
+	8,    // 619: modal.client.SharedVolumeListItem.cloud_provider:type_name -> modal.client.CloudProvider
+	628,  // 620: modal.client.SharedVolumeListResponse.items:type_name -> modal.client.SharedVolumeListItem
+	8,    // 621: modal.client.SharedVolumeMount.cloud_provider:type_name -> modal.client.CloudProvider
+	639,  // 622: modal.client.SnapshotGetResponse.metadata:type_name -> modal.client.SnapshotMetadata
+	44,   // 623: modal.client.SnapshotMetadata.status:type_name -> modal.client.SnapshotStatus
+	878,  // 624: modal.client.SnapshotMetadata.directory_image_ids:type_name -> modal.client.SnapshotMetadata.DirectoryImageIdsEntry
+	639,  // 625: modal.client.SnapshotWaitResponse.metadata:type_name -> modal.client.SnapshotMetadata
+	73,   // 626: modal.client.SpindleTokenMetricsLogRequest.kind:type_name -> modal.client.SpindleTokenMetricsLogRequest.Kind
+	644,  // 627: modal.client.StatsPercentileDistribution.percentiles:type_name -> modal.client.StatsPercentile
+	879,  // 628: modal.client.StringMap.contents:type_name -> modal.client.StringMap.ContentsEntry
+	508,  // 629: modal.client.SxSandboxCreateRequest.definition:type_name -> modal.client.Sandbox
+	575,  // 630: modal.client.SxSandboxCreateRequest.tags:type_name -> modal.client.SandboxTag
+	653,  // 631: modal.client.SxSandboxCreateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	654,  // 632: modal.client.SxSandboxGetRequest.name:type_name -> modal.client.SxSandboxNameLookup
+	893,  // 633: modal.client.SxSandboxGetResponse.terminated_at:type_name -> google.protobuf.Timestamp
+	653,  // 634: modal.client.SxSandboxGetResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	893,  // 635: modal.client.SxSandboxInfo.terminated_at:type_name -> google.protobuf.Timestamp
+	502,  // 636: modal.client.SxSandboxInfo.resource_info:type_name -> modal.client.ResourceInfo
+	575,  // 637: modal.client.SxSandboxInfo.tags:type_name -> modal.client.SandboxTag
+	893,  // 638: modal.client.SxSandboxInfo.created_at:type_name -> google.protobuf.Timestamp
+	653,  // 639: modal.client.SxSandboxPauseResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	653,  // 640: modal.client.SxSandboxResumeResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	653,  // 641: modal.client.SxSandboxTerminateResponse.sandbox:type_name -> modal.client.SxSandboxInfo
+	693,  // 642: modal.client.SxSandboxTunnelsListResponse.tunnels:type_name -> modal.client.TunnelData
+	670,  // 643: modal.client.TaskGetInfoResponse.info:type_name -> modal.client.TaskInfo
+	400,  // 644: modal.client.TaskInfo.result:type_name -> modal.client.GenericResult
+	45,   // 645: modal.client.TaskInfo.snapshot_behavior:type_name -> modal.client.TaskSnapshotBehavior
+	397,  // 646: modal.client.TaskInfo.gpu_config:type_name -> modal.client.GPUConfig
+	677,  // 647: modal.client.TaskListResponse.tasks:type_name -> modal.client.TaskStats
+	46,   // 648: modal.client.TaskLogs.task_state:type_name -> modal.client.TaskState
+	24,   // 649: modal.client.TaskLogs.file_descriptor:type_name -> modal.client.FileDescriptor
+	675,  // 650: modal.client.TaskLogs.task_progress:type_name -> modal.client.TaskProgress
+	673,  // 651: modal.client.TaskLogsBatch.items:type_name -> modal.client.TaskLogs
+	36,   // 652: modal.client.TaskProgress.progress_type:type_name -> modal.client.ProgressType
+	400,  // 653: modal.client.TaskResultRequest.result:type_name -> modal.client.GenericResult
+	47,   // 654: modal.client.TaskResultRequest.termination_reason:type_name -> modal.client.TaskTerminationReason
+	503,  // 655: modal.client.TaskTemplate.resources:type_name -> modal.client.Resources
+	880,  // 656: modal.client.TemplateListResponse.items:type_name -> modal.client.TemplateListResponse.TemplateListItem
+	701,  // 657: modal.client.TokenInfoGetResponse.user_identity:type_name -> modal.client.UserIdentity
+	614,  // 658: modal.client.TokenInfoGetResponse.service_user_identity:type_name -> modal.client.ServiceUserIdentity
+	893,  // 659: modal.client.TokenInfoGetResponse.created_at:type_name -> google.protobuf.Timestamp
+	893,  // 660: modal.client.TokenInfoGetResponse.expires_at:type_name -> google.protobuf.Timestamp
+	881,  // 661: modal.client.TokensListResponse.tokens:type_name -> modal.client.TokensListResponse.Token
+	48,   // 662: modal.client.TunnelStartRequest.tunnel_type:type_name -> modal.client.TunnelType
+	21,   // 663: modal.client.UserGroupEnvironmentSetRequest.role:type_name -> modal.client.EnvironmentRole
+	882,  // 664: modal.client.VolumeCreateOptions.experimental_options:type_name -> modal.client.VolumeCreateOptions.ExperimentalOptionsEntry
+	724,  // 665: modal.client.VolumeGetByIdResponse.metadata:type_name -> modal.client.VolumeMetadata
+	32,   // 666: modal.client.VolumeGetOrCreateRequest.object_creation_type:type_name -> modal.client.ObjectCreationType
+	49,   // 667: modal.client.VolumeGetOrCreateRequest.version:type_name -> modal.client.VolumeFsVersion
+	706,  // 668: modal.client.VolumeGetOrCreateRequest.create_options:type_name -> modal.client.VolumeCreateOptions
+	49,   // 669: modal.client.VolumeGetOrCreateResponse.version:type_name -> modal.client.VolumeFsVersion
+	724,  // 670: modal.client.VolumeGetOrCreateResponse.metadata:type_name -> modal.client.VolumeMetadata
+	308,  // 671: modal.client.VolumeListFiles2Response.entries:type_name -> modal.client.FileEntry
+	308,  // 672: modal.client.VolumeListFilesResponse.entries:type_name -> modal.client.FileEntry
+	724,  // 673: modal.client.VolumeListItem.metadata:type_name -> modal.client.VolumeMetadata
+	431,  // 674: modal.client.VolumeListRequest.pagination:type_name -> modal.client.ListPagination
+	721,  // 675: modal.client.VolumeListResponse.items:type_name -> modal.client.VolumeListItem
+	49,   // 676: modal.client.VolumeMetadata.version:type_name -> modal.client.VolumeFsVersion
+	223,  // 677: modal.client.VolumeMetadata.creation_info:type_name -> modal.client.CreationInfo
+	883,  // 678: modal.client.VolumePutFiles2Request.files:type_name -> modal.client.VolumePutFiles2Request.File
+	885,  // 679: modal.client.VolumePutFiles2Response.missing_blocks:type_name -> modal.client.VolumePutFiles2Response.MissingBlock
+	447,  // 680: modal.client.VolumePutFilesRequest.files:type_name -> modal.client.MountFile
+	893,  // 681: modal.client.VolumePutFilesRequest.earliest_checked_at:type_name -> google.protobuf.Timestamp
+	74,   // 682: modal.client.Warning.type:type_name -> modal.client.Warning.WarningType
+	51,   // 683: modal.client.WebhookConfig.type:type_name -> modal.client.WebhookType
+	50,   // 684: modal.client.WebhookConfig.async_mode:type_name -> modal.client.WebhookAsyncMode
+	226,  // 685: modal.client.WebhookConfig.custom_domains:type_name -> modal.client.CustomDomainConfig
+	701,  // 686: modal.client.WebhookToken.created_by:type_name -> modal.client.UserIdentity
+	736,  // 687: modal.client.WebhookTokenListResponse.tokens:type_name -> modal.client.WebhookToken
+	886,  // 688: modal.client.WorkspaceBillingRatesResponse.rates:type_name -> modal.client.WorkspaceBillingRatesResponse.RatesEntry
+	887,  // 689: modal.client.WorkspaceBillingRatesResponse.deprecation_warnings:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationWarningsEntry
+	888,  // 690: modal.client.WorkspaceBillingRatesResponse.deprecation_errors:type_name -> modal.client.WorkspaceBillingRatesResponse.DeprecationErrorsEntry
+	893,  // 691: modal.client.WorkspaceBillingReportItem.interval:type_name -> google.protobuf.Timestamp
+	889,  // 692: modal.client.WorkspaceBillingReportItem.tags:type_name -> modal.client.WorkspaceBillingReportItem.TagsEntry
+	890,  // 693: modal.client.WorkspaceBillingReportItem.cost_by_resource:type_name -> modal.client.WorkspaceBillingReportItem.CostByResourceEntry
+	893,  // 694: modal.client.WorkspaceBillingReportRequest.start_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 695: modal.client.WorkspaceBillingReportRequest.end_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 696: modal.client.WorkspaceBillingSummaryRequest.start_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 697: modal.client.WorkspaceBillingSummaryResponse.start_timestamp:type_name -> google.protobuf.Timestamp
+	893,  // 698: modal.client.WorkspaceBillingSummaryResponse.end_timestamp:type_name -> google.protobuf.Timestamp
+	891,  // 699: modal.client.WorkspaceBillingSummaryResponse.metered_cost_breakdown:type_name -> modal.client.WorkspaceBillingSummaryResponse.MeteredCostBreakdownEntry
+	892,  // 700: modal.client.WorkspaceBillingSummaryResponse.adjustments:type_name -> modal.client.WorkspaceBillingSummaryResponse.AdjustmentsEntry
+	31,   // 701: modal.client.WorkspaceMembersListItem.member_role:type_name -> modal.client.MemberRole
+	29,   // 702: modal.client.WorkspaceMembersListItem.identity_provider_type:type_name -> modal.client.IdentityProviderType
+	753,  // 703: modal.client.WorkspaceMembersListResponse.members:type_name -> modal.client.WorkspaceMembersListItem
+	20,   // 704: modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest.block_unauthenticated_resources:type_name -> modal.client.EnvironmentBlockUnauthenticatedResources
+	303,  // 705: modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse.default_environment_settings:type_name -> modal.client.EnvironmentSettings
+	893,  // 706: modal.client.AppCountLogsResponse.LogBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	90,   // 707: modal.client.AppFunctionStatsGroup.ByNameEntry.value:type_name -> modal.client.AppFunctionStats
+	397,  // 708: modal.client.AppGetInfoResponse.FunctionInfoSummary.gpu_config:type_name -> modal.client.GPUConfig
+	586,  // 709: modal.client.AppGetInfoResponse.FunctionInfoSummary.schedule:type_name -> modal.client.Schedule
+	766,  // 710: modal.client.AppGetInfoResponse.FunctionInfoSummariesEntry.value:type_name -> modal.client.AppGetInfoResponse.FunctionInfoSummary
+	2,    // 711: modal.client.AppListResponse.AppListItem.state:type_name -> modal.client.AppState
+	110,  // 712: modal.client.AppListResponse.AppListItem.metadata:type_name -> modal.client.AppHandleMetadata
+	129,  // 713: modal.client.AppServerStatsGroup.ByNameEntry.value:type_name -> modal.client.AppServerStats
+	699,  // 714: modal.client.AutoscalerConfiguration.OverrideEventsEntry.value:type_name -> modal.client.UserActionInfo
+	247,  // 715: modal.client.DictListResponse.DictInfo.metadata:type_name -> modal.client.DictMetadata
+	17,   // 716: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.serving_mode:type_name -> modal.client.EndpointServingMode
+	56,   // 717: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.status:type_name -> modal.client.EndpointGetInfoResponse.EndpointStatus
+	272,  // 718: modal.client.EndpointGetInfoResponse.EndpointInfoSummary.lifecycle:type_name -> modal.client.EndpointLifecycle
+	21,   // 719: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.role:type_name -> modal.client.EnvironmentRole
+	31,   // 720: modal.client.EnvironmentGetManagedResponse.PrincipalEnvRole.member_role:type_name -> modal.client.MemberRole
+	21,   // 721: modal.client.EnvironmentGetRolesResponse.Principal.role:type_name -> modal.client.EnvironmentRole
+	298,  // 722: modal.client.EnvironmentGetRolesResponse.Principal.role_definition:type_name -> modal.client.EnvironmentRoleDefinition
+	21,   // 723: modal.client.EnvironmentGetRolesResponse.Principal.choosable_roles:type_name -> modal.client.EnvironmentRole
+	298,  // 724: modal.client.EnvironmentGetRolesResponse.Principal.choosable_role_definitions:type_name -> modal.client.EnvironmentRoleDefinition
+	31,   // 725: modal.client.EnvironmentGetRolesResponse.Principal.member_role:type_name -> modal.client.MemberRole
+	806,  // 726: modal.client.ExperimentalOutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.ExperimentalOutboundPolicy.HeaderReplacement.HeadersEntry
+	440,  // 727: modal.client.Function.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	893,  // 728: modal.client.FunctionCallCountResponse.InputBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	893,  // 729: modal.client.FunctionCallFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
+	893,  // 730: modal.client.FunctionCallFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
+	440,  // 731: modal.client.FunctionData.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	317,  // 732: modal.client.FunctionData.RankedFunction.function:type_name -> modal.client.Function
+	645,  // 733: modal.client.FunctionGetTimeRangeStatsResponse.InputPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	645,  // 734: modal.client.FunctionGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	369,  // 735: modal.client.FunctionHandleMetadata.MethodHandleMetadataEntry.value:type_name -> modal.client.FunctionHandleMetadata
+	440,  // 736: modal.client.FunctionPrecreateRequest.MethodDefinitionsEntry.value:type_name -> modal.client.MethodDefinition
+	896,  // 737: modal.client.NotebookOutput.ExecuteResult.data:type_name -> google.protobuf.Struct
+	896,  // 738: modal.client.NotebookOutput.ExecuteResult.metadata:type_name -> google.protobuf.Struct
+	896,  // 739: modal.client.NotebookOutput.DisplayData.data:type_name -> google.protobuf.Struct
+	896,  // 740: modal.client.NotebookOutput.DisplayData.metadata:type_name -> google.protobuf.Struct
+	67,   // 741: modal.client.OutboundPolicy.IPRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	826,  // 742: modal.client.OutboundPolicy.IPRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	832,  // 743: modal.client.OutboundPolicy.IPRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	67,   // 744: modal.client.OutboundPolicy.TLSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	826,  // 745: modal.client.OutboundPolicy.TLSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	832,  // 746: modal.client.OutboundPolicy.TLSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	67,   // 747: modal.client.OutboundPolicy.HTTPSRoute.transport:type_name -> modal.client.OutboundPolicy.Transport
+	826,  // 748: modal.client.OutboundPolicy.HTTPSRoute.ports:type_name -> modal.client.OutboundPolicy.PortRange
+	831,  // 749: modal.client.OutboundPolicy.HTTPSRoute.header_replacements:type_name -> modal.client.OutboundPolicy.HeaderReplacement
+	832,  // 750: modal.client.OutboundPolicy.HTTPSRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	832,  // 751: modal.client.OutboundPolicy.AnyRoute.redirect:type_name -> modal.client.OutboundPolicy.Redirect
+	835,  // 752: modal.client.OutboundPolicy.HeaderReplacement.headers:type_name -> modal.client.OutboundPolicy.HeaderReplacement.HeadersEntry
+	836,  // 753: modal.client.OutboundPolicy.Redirect.block:type_name -> modal.client.OutboundPolicy.Redirect.Block
+	837,  // 754: modal.client.OutboundPolicy.Redirect.via_proxy:type_name -> modal.client.OutboundPolicy.Redirect.ViaProxy
+	838,  // 755: modal.client.OutboundPolicy.Redirect.via_sidecar:type_name -> modal.client.OutboundPolicy.Redirect.ViaSidecar
+	827,  // 756: modal.client.OutboundPolicy.Route.ip:type_name -> modal.client.OutboundPolicy.IPRoute
+	828,  // 757: modal.client.OutboundPolicy.Route.tls:type_name -> modal.client.OutboundPolicy.TLSRoute
+	829,  // 758: modal.client.OutboundPolicy.Route.https:type_name -> modal.client.OutboundPolicy.HTTPSRoute
+	830,  // 759: modal.client.OutboundPolicy.Route.any:type_name -> modal.client.OutboundPolicy.AnyRoute
+	495,  // 760: modal.client.QueueListResponse.QueueInfo.metadata:type_name -> modal.client.QueueMetadata
+	646,  // 761: modal.client.SandboxContainerCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
+	646,  // 762: modal.client.SandboxCreateV2Request.CloudBucketMountCredentialsEntry.value:type_name -> modal.client.StringMap
+	646,  // 763: modal.client.SandboxCreateV2Request.OutboundPolicyEphemeralSecretsEntry.value:type_name -> modal.client.StringMap
+	893,  // 764: modal.client.SandboxGetEventsRequest.Range.since:type_name -> google.protobuf.Timestamp
+	893,  // 765: modal.client.SandboxGetEventsRequest.Range.until:type_name -> google.protobuf.Timestamp
+	69,   // 766: modal.client.SandboxGetExitSnapshotResponse.Error.error_code:type_name -> modal.client.SandboxGetExitSnapshotResponse.ErrorCode
+	644,  // 767: modal.client.SandboxGetStatsResponse.ResourceStats.percentiles:type_name -> modal.client.StatsPercentile
+	645,  // 768: modal.client.SandboxGetStatsResponse.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	646,  // 769: modal.client.SandboxSetOutboundPolicyRequest.OutboundPolicyEphemeralSecretsEntry.value:type_name -> modal.client.StringMap
+	857,  // 770: modal.client.SandboxStatsGroup.TagsEntry.value:type_name -> modal.client.SandboxStatsGroup.TagValue
+	893,  // 771: modal.client.ServerCountRequestsResponse.RequestBucket.bucket_start_at:type_name -> google.protobuf.Timestamp
+	30,   // 772: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.engine:type_name -> modal.client.LLMEngine
+	43,   // 773: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.status:type_name -> modal.client.ServerInferenceStatsStatus
+	871,  // 774: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.percentile_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry
+	872,  // 775: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.scalar_stats:type_name -> modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.ScalarStatsEntry
+	645,  // 776: modal.client.ServerGetTimeRangeStatsResponse.RequestPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	645,  // 777: modal.client.ServerGetTimeRangeStatsResponse.ContainerPercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	645,  // 778: modal.client.ServerGetTimeRangeStatsResponse.ServerInferenceStats.PercentileStatsEntry.value:type_name -> modal.client.StatsPercentileDistribution
+	893,  // 779: modal.client.ServerRequestFetchRequest.Range.since:type_name -> google.protobuf.Timestamp
+	893,  // 780: modal.client.ServerRequestFetchRequest.Range.until:type_name -> google.protobuf.Timestamp
+	21,   // 781: modal.client.ServiceUser.EnvironmentRoleEntry.role:type_name -> modal.client.EnvironmentRole
+	298,  // 782: modal.client.ServiceUser.EnvironmentRoleEntry.environment_role_definition:type_name -> modal.client.EnvironmentRoleDefinition
+	893,  // 783: modal.client.ServiceUser.TokenMetadata.expires_at:type_name -> google.protobuf.Timestamp
+	893,  // 784: modal.client.ServiceUserRotateResponse.RotationInfo.expires_at:type_name -> google.protobuf.Timestamp
+	29,   // 785: modal.client.TokensListResponse.Token.identity_provider_type:type_name -> modal.client.IdentityProviderType
+	884,  // 786: modal.client.VolumePutFiles2Request.File.blocks:type_name -> modal.client.VolumePutFiles2Request.Block
+	76,   // 787: modal.client.ModalClient.AppClientDisconnect:input_type -> modal.client.AppClientDisconnectRequest
+	78,   // 788: modal.client.ModalClient.AppCountLogs:input_type -> modal.client.AppCountLogsRequest
+	80,   // 789: modal.client.ModalClient.AppCreate:input_type -> modal.client.AppCreateRequest
+	82,   // 790: modal.client.ModalClient.AppDeploy:input_type -> modal.client.AppDeployRequest
+	85,   // 791: modal.client.ModalClient.AppDeploymentHistory:input_type -> modal.client.AppDeploymentHistoryRequest
+	87,   // 792: modal.client.ModalClient.AppFetchLogs:input_type -> modal.client.AppFetchLogsRequest
+	92,   // 793: modal.client.ModalClient.AppGetByDeploymentName:input_type -> modal.client.AppGetByDeploymentNameRequest
+	94,   // 794: modal.client.ModalClient.AppGetInfo:input_type -> modal.client.AppGetInfoRequest
+	96,   // 795: modal.client.ModalClient.AppGetLayout:input_type -> modal.client.AppGetLayoutRequest
+	98,   // 796: modal.client.ModalClient.AppGetLifecycle:input_type -> modal.client.AppGetLifecycleRequest
+	100,  // 797: modal.client.ModalClient.AppGetLogs:input_type -> modal.client.AppGetLogsRequest
+	102,  // 798: modal.client.ModalClient.AppGetObjects:input_type -> modal.client.AppGetObjectsRequest
+	104,  // 799: modal.client.ModalClient.AppGetOrCreate:input_type -> modal.client.AppGetOrCreateRequest
+	106,  // 800: modal.client.ModalClient.AppGetTags:input_type -> modal.client.AppGetTagsRequest
+	108,  // 801: modal.client.ModalClient.AppGetTimeRangeStats:input_type -> modal.client.AppGetTimeRangeStatsRequest
+	111,  // 802: modal.client.ModalClient.AppHeartbeat:input_type -> modal.client.AppHeartbeatRequest
+	114,  // 803: modal.client.ModalClient.AppList:input_type -> modal.client.AppListRequest
+	116,  // 804: modal.client.ModalClient.AppLookup:input_type -> modal.client.AppLookupRequest
+	118,  // 805: modal.client.ModalClient.AppPromote:input_type -> modal.client.AppPromoteRequest
+	120,  // 806: modal.client.ModalClient.AppPublish:input_type -> modal.client.AppPublishRequest
+	123,  // 807: modal.client.ModalClient.AppRollback:input_type -> modal.client.AppRollbackRequest
+	125,  // 808: modal.client.ModalClient.AppRollover:input_type -> modal.client.AppRolloverRequest
+	131,  // 809: modal.client.ModalClient.AppSetObjects:input_type -> modal.client.AppSetObjectsRequest
+	132,  // 810: modal.client.ModalClient.AppSetTags:input_type -> modal.client.AppSetTagsRequest
+	133,  // 811: modal.client.ModalClient.AppStop:input_type -> modal.client.AppStopRequest
+	135,  // 812: modal.client.ModalClient.AttemptAwait:input_type -> modal.client.AttemptAwaitRequest
+	137,  // 813: modal.client.ModalClient.AttemptRetry:input_type -> modal.client.AttemptRetryRequest
+	139,  // 814: modal.client.ModalClient.AttemptStart:input_type -> modal.client.AttemptStartRequest
+	144,  // 815: modal.client.ModalClient.AuditLogCount:input_type -> modal.client.AuditLogCountRequest
+	148,  // 816: modal.client.ModalClient.AuditLogList:input_type -> modal.client.AuditLogListRequest
+	142,  // 817: modal.client.ModalClient.AuditLogPlan:input_type -> modal.client.AuditLogBucketsRequest
+	151,  // 818: modal.client.ModalClient.AuditLogSettingsGet:input_type -> modal.client.AuditLogSettingsGetRequest
+	154,  // 819: modal.client.ModalClient.AuthTokenGet:input_type -> modal.client.AuthTokenGetRequest
+	160,  // 820: modal.client.ModalClient.BlobCreate:input_type -> modal.client.BlobCreateRequest
+	162,  // 821: modal.client.ModalClient.BlobGet:input_type -> modal.client.BlobGetRequest
+	168,  // 822: modal.client.ModalClient.ClassCreate:input_type -> modal.client.ClassCreateRequest
+	170,  // 823: modal.client.ModalClient.ClassGet:input_type -> modal.client.ClassGetRequest
+	178,  // 824: modal.client.ModalClient.CliCommandSuggest:input_type -> modal.client.CliCommandSuggestRequest
+	894,  // 825: modal.client.ModalClient.ClientHello:input_type -> google.protobuf.Empty
+	182,  // 826: modal.client.ModalClient.ClusterGet:input_type -> modal.client.ClusterGetRequest
+	184,  // 827: modal.client.ModalClient.ClusterList:input_type -> modal.client.ClusterListRequest
+	187,  // 828: modal.client.ModalClient.ClusterReservationList:input_type -> modal.client.ClusterReservationListRequest
+	193,  // 829: modal.client.ModalClient.ContainerCheckpoint:input_type -> modal.client.ContainerCheckpointRequest
+	196,  // 830: modal.client.ModalClient.ContainerExec:input_type -> modal.client.ContainerExecRequest
+	194,  // 831: modal.client.ModalClient.ContainerExecGetOutput:input_type -> modal.client.ContainerExecGetOutputRequest
+	195,  // 832: modal.client.ModalClient.ContainerExecPutInput:input_type -> modal.client.ContainerExecPutInputRequest
+	198,  // 833: modal.client.ModalClient.ContainerExecWait:input_type -> modal.client.ContainerExecWaitRequest
+	213,  // 834: modal.client.ModalClient.ContainerFilesystemExec:input_type -> modal.client.ContainerFilesystemExecRequest
+	215,  // 835: modal.client.ModalClient.ContainerHeartbeat:input_type -> modal.client.ContainerHeartbeatRequest
+	894,  // 836: modal.client.ModalClient.ContainerHello:input_type -> google.protobuf.Empty
+	217,  // 837: modal.client.ModalClient.ContainerLog:input_type -> modal.client.ContainerLogRequest
+	218,  // 838: modal.client.ModalClient.ContainerReloadVolumes:input_type -> modal.client.ContainerReloadVolumesRequest
+	220,  // 839: modal.client.ModalClient.ContainerServerLifecycleReady:input_type -> modal.client.ContainerServerLifecycleReadyRequest
+	221,  // 840: modal.client.ModalClient.ContainerStop:input_type -> modal.client.ContainerStopRequest
+	224,  // 841: modal.client.ModalClient.CurlGetAuthToken:input_type -> modal.client.CurlAuthTokenRequest
+	230,  // 842: modal.client.ModalClient.DictClear:input_type -> modal.client.DictClearRequest
+	231,  // 843: modal.client.ModalClient.DictContains:input_type -> modal.client.DictContainsRequest
+	233,  // 844: modal.client.ModalClient.DictContents:input_type -> modal.client.DictContentsRequest
+	234,  // 845: modal.client.ModalClient.DictDelete:input_type -> modal.client.DictDeleteRequest
+	240,  // 846: modal.client.ModalClient.DictGet:input_type -> modal.client.DictGetRequest
+	236,  // 847: modal.client.ModalClient.DictGetById:input_type -> modal.client.DictGetByIdRequest
+	238,  // 848: modal.client.ModalClient.DictGetOrCreate:input_type -> modal.client.DictGetOrCreateRequest
+	242,  // 849: modal.client.ModalClient.DictHeartbeat:input_type -> modal.client.DictHeartbeatRequest
+	243,  // 850: modal.client.ModalClient.DictLen:input_type -> modal.client.DictLenRequest
+	245,  // 851: modal.client.ModalClient.DictList:input_type -> modal.client.DictListRequest
+	248,  // 852: modal.client.ModalClient.DictPop:input_type -> modal.client.DictPopRequest
+	250,  // 853: modal.client.ModalClient.DictUpdate:input_type -> modal.client.DictUpdateRequest
+	253,  // 854: modal.client.ModalClient.DomainCertificateVerify:input_type -> modal.client.DomainCertificateVerifyRequest
+	255,  // 855: modal.client.ModalClient.DomainCreate:input_type -> modal.client.DomainCreateRequest
+	257,  // 856: modal.client.ModalClient.DomainList:input_type -> modal.client.DomainListRequest
+	260,  // 857: modal.client.ModalClient.EndpointCreate:input_type -> modal.client.EndpointCreateRequest
+	263,  // 858: modal.client.ModalClient.EndpointGetByName:input_type -> modal.client.EndpointGetByNameRequest
+	265,  // 859: modal.client.ModalClient.EndpointGetInfo:input_type -> modal.client.EndpointGetInfoRequest
+	267,  // 860: modal.client.ModalClient.EndpointGetLibrary:input_type -> modal.client.EndpointGetLibraryRequest
+	269,  // 861: modal.client.ModalClient.EndpointGetLifecycle:input_type -> modal.client.EndpointGetLifecycleRequest
+	275,  // 862: modal.client.ModalClient.EndpointList:input_type -> modal.client.EndpointListRequest
+	281,  // 863: modal.client.ModalClient.EndpointStop:input_type -> modal.client.EndpointStopRequest
+	283,  // 864: modal.client.ModalClient.EnvironmentBillingSummary:input_type -> modal.client.EnvironmentBillingSummaryRequest
+	285,  // 865: modal.client.ModalClient.EnvironmentCreate:input_type -> modal.client.EnvironmentCreateRequest
+	286,  // 866: modal.client.ModalClient.EnvironmentDelete:input_type -> modal.client.EnvironmentDeleteRequest
+	287,  // 867: modal.client.ModalClient.EnvironmentGetBudget:input_type -> modal.client.EnvironmentGetBudgetRequest
+	289,  // 868: modal.client.ModalClient.EnvironmentGetManaged:input_type -> modal.client.EnvironmentGetManagedRequest
+	291,  // 869: modal.client.ModalClient.EnvironmentGetOrCreate:input_type -> modal.client.EnvironmentGetOrCreateRequest
+	293,  // 870: modal.client.ModalClient.EnvironmentGetRoles:input_type -> modal.client.EnvironmentGetRolesRequest
+	894,  // 871: modal.client.ModalClient.EnvironmentList:input_type -> google.protobuf.Empty
+	299,  // 872: modal.client.ModalClient.EnvironmentRoleSet:input_type -> modal.client.EnvironmentRoleSetRequest
+	300,  // 873: modal.client.ModalClient.EnvironmentSetBudget:input_type -> modal.client.EnvironmentSetBudgetRequest
+	301,  // 874: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:input_type -> modal.client.EnvironmentSetDefaultMemberRoleRequest
+	302,  // 875: modal.client.ModalClient.EnvironmentSetManaged:input_type -> modal.client.EnvironmentSetManagedRequest
+	304,  // 876: modal.client.ModalClient.EnvironmentUpdate:input_type -> modal.client.EnvironmentUpdateRequest
+	306,  // 877: modal.client.ModalClient.ExperimentalQuery:input_type -> modal.client.ExperimentalQueryRequest
+	309,  // 878: modal.client.ModalClient.FlashContainerDeregister:input_type -> modal.client.FlashContainerDeregisterRequest
+	310,  // 879: modal.client.ModalClient.FlashContainerList:input_type -> modal.client.FlashContainerListRequest
+	312,  // 880: modal.client.ModalClient.FlashContainerRegister:input_type -> modal.client.FlashContainerRegisterRequest
+	315,  // 881: modal.client.ModalClient.FlashSetTargetSlotsMetrics:input_type -> modal.client.FlashSetTargetSlotsMetricsRequest
+	318,  // 882: modal.client.ModalClient.FunctionAsyncInvoke:input_type -> modal.client.FunctionAsyncInvokeRequest
+	320,  // 883: modal.client.ModalClient.FunctionBindParams:input_type -> modal.client.FunctionBindParamsRequest
+	160,  // 884: modal.client.ModalClient.FunctionBlobCreate:input_type -> modal.client.BlobCreateRequest
+	162,  // 885: modal.client.ModalClient.FunctionBlobGet:input_type -> modal.client.BlobGetRequest
+	323,  // 886: modal.client.ModalClient.FunctionCallCancel:input_type -> modal.client.FunctionCallCancelRequest
+	324,  // 887: modal.client.ModalClient.FunctionCallCount:input_type -> modal.client.FunctionCallCountRequest
+	326,  // 888: modal.client.ModalClient.FunctionCallFetch:input_type -> modal.client.FunctionCallFetchRequest
+	328,  // 889: modal.client.ModalClient.FunctionCallFromId:input_type -> modal.client.FunctionCallFromIdRequest
+	330,  // 890: modal.client.ModalClient.FunctionCallGetDataIn:input_type -> modal.client.FunctionCallGetDataRequest
+	330,  // 891: modal.client.ModalClient.FunctionCallGetDataOut:input_type -> modal.client.FunctionCallGetDataRequest
+	331,  // 892: modal.client.ModalClient.FunctionCallGetInfo:input_type -> modal.client.FunctionCallGetInfoRequest
+	336,  // 893: modal.client.ModalClient.FunctionCallList:input_type -> modal.client.FunctionCallListRequest
+	338,  // 894: modal.client.ModalClient.FunctionCallPutDataOut:input_type -> modal.client.FunctionCallPutDataRequest
+	339,  // 895: modal.client.ModalClient.FunctionCreate:input_type -> modal.client.FunctionCreateRequest
+	343,  // 896: modal.client.ModalClient.FunctionFinishInputs:input_type -> modal.client.FunctionFinishInputsRequest
+	361,  // 897: modal.client.ModalClient.FunctionGet:input_type -> modal.client.FunctionGetRequest
+	344,  // 898: modal.client.ModalClient.FunctionGetById:input_type -> modal.client.FunctionGetByIdRequest
+	346,  // 899: modal.client.ModalClient.FunctionGetCallGraph:input_type -> modal.client.FunctionGetCallGraphRequest
+	348,  // 900: modal.client.ModalClient.FunctionGetCurrentStats:input_type -> modal.client.FunctionGetCurrentStatsRequest
+	349,  // 901: modal.client.ModalClient.FunctionGetDynamicConcurrency:input_type -> modal.client.FunctionGetDynamicConcurrencyRequest
+	351,  // 902: modal.client.ModalClient.FunctionGetFlashAuthToken:input_type -> modal.client.FunctionGetFlashAuthTokenRequest
+	354,  // 903: modal.client.ModalClient.FunctionGetInputs:input_type -> modal.client.FunctionGetInputsRequest
+	356,  // 904: modal.client.ModalClient.FunctionGetMetrics:input_type -> modal.client.FunctionGetMetricsRequest
+	359,  // 905: modal.client.ModalClient.FunctionGetOutputs:input_type -> modal.client.FunctionGetOutputsRequest
+	363,  // 906: modal.client.ModalClient.FunctionGetSchedulingParams:input_type -> modal.client.FunctionGetSchedulingParamsRequest
+	365,  // 907: modal.client.ModalClient.FunctionGetSerialized:input_type -> modal.client.FunctionGetSerializedRequest
+	367,  // 908: modal.client.ModalClient.FunctionGetTimeRangeStats:input_type -> modal.client.FunctionGetTimeRangeStatsRequest
+	371,  // 909: modal.client.ModalClient.FunctionListVariants:input_type -> modal.client.FunctionListVariantsRequest
+	374,  // 910: modal.client.ModalClient.FunctionMap:input_type -> modal.client.FunctionMapRequest
+	379,  // 911: modal.client.ModalClient.FunctionPrecreate:input_type -> modal.client.FunctionPrecreateRequest
+	382,  // 912: modal.client.ModalClient.FunctionPutInputs:input_type -> modal.client.FunctionPutInputsRequest
+	386,  // 913: modal.client.ModalClient.FunctionPutOutputs:input_type -> modal.client.FunctionPutOutputsRequest
+	388,  // 914: modal.client.ModalClient.FunctionRetryInputs:input_type -> modal.client.FunctionRetryInputsRequest
+	894,  // 915: modal.client.ModalClient.FunctionStartPtyShell:input_type -> google.protobuf.Empty
+	393,  // 916: modal.client.ModalClient.FunctionUpdateSchedulingParams:input_type -> modal.client.FunctionUpdateSchedulingParamsRequest
+	403,  // 917: modal.client.ModalClient.ImageBuildChainGet:input_type -> modal.client.ImageBuildChainGetRequest
+	407,  // 918: modal.client.ModalClient.ImageDelete:input_type -> modal.client.ImageDeleteRequest
+	408,  // 919: modal.client.ModalClient.ImageFromId:input_type -> modal.client.ImageFromIdRequest
+	410,  // 920: modal.client.ModalClient.ImageGetByTag:input_type -> modal.client.ImageGetByTagRequest
+	412,  // 921: modal.client.ModalClient.ImageGetOrCreate:input_type -> modal.client.ImageGetOrCreateRequest
+	414,  // 922: modal.client.ModalClient.ImageJoinStreaming:input_type -> modal.client.ImageJoinStreamingRequest
+	417,  // 923: modal.client.ModalClient.ImageListTags:input_type -> modal.client.ImageListTagsRequest
+	420,  // 924: modal.client.ModalClient.ImageNameDelete:input_type -> modal.client.ImageNameDeleteRequest
+	421,  // 925: modal.client.ModalClient.ImagePublish:input_type -> modal.client.ImagePublishRequest
+	425,  // 926: modal.client.ModalClient.ImageTagRevisions:input_type -> modal.client.ImageTagRevisionsRequest
+	433,  // 927: modal.client.ModalClient.MapAwait:input_type -> modal.client.MapAwaitRequest
+	435,  // 928: modal.client.ModalClient.MapCheckInputs:input_type -> modal.client.MapCheckInputsRequest
+	438,  // 929: modal.client.ModalClient.MapStartOrContinue:input_type -> modal.client.MapStartOrContinueRequest
+	443,  // 930: modal.client.ModalClient.MetricsGetInfo:input_type -> modal.client.MetricsGetInfoRequest
+	445,  // 931: modal.client.ModalClient.MountBatchedCheckExistence:input_type -> modal.client.MountBatchedCheckExistenceRequest
+	448,  // 932: modal.client.ModalClient.MountGetOrCreate:input_type -> modal.client.MountGetOrCreateRequest
+	451,  // 933: modal.client.ModalClient.MountPutFile:input_type -> modal.client.MountPutFileRequest
+	457,  // 934: modal.client.ModalClient.OIDCTokenExchange:input_type -> modal.client.OIDCTokenExchangeRequest
+	461,  // 935: modal.client.ModalClient.ObjectSuggest:input_type -> modal.client.ObjectSuggestRequest
+	470,  // 936: modal.client.ModalClient.ProxyAddIp:input_type -> modal.client.ProxyAddIpRequest
+	472,  // 937: modal.client.ModalClient.ProxyCreate:input_type -> modal.client.ProxyCreateRequest
+	474,  // 938: modal.client.ModalClient.ProxyDelete:input_type -> modal.client.ProxyDeleteRequest
+	475,  // 939: modal.client.ModalClient.ProxyGet:input_type -> modal.client.ProxyGetRequest
+	894,  // 940: modal.client.ModalClient.ProxyList:input_type -> google.protobuf.Empty
+	480,  // 941: modal.client.ModalClient.ProxyRemoveIp:input_type -> modal.client.ProxyRemoveIpRequest
+	481,  // 942: modal.client.ModalClient.QueueClear:input_type -> modal.client.QueueClearRequest
+	482,  // 943: modal.client.ModalClient.QueueDelete:input_type -> modal.client.QueueDeleteRequest
+	487,  // 944: modal.client.ModalClient.QueueGet:input_type -> modal.client.QueueGetRequest
+	483,  // 945: modal.client.ModalClient.QueueGetById:input_type -> modal.client.QueueGetByIdRequest
+	485,  // 946: modal.client.ModalClient.QueueGetOrCreate:input_type -> modal.client.QueueGetOrCreateRequest
+	489,  // 947: modal.client.ModalClient.QueueHeartbeat:input_type -> modal.client.QueueHeartbeatRequest
+	491,  // 948: modal.client.ModalClient.QueueLen:input_type -> modal.client.QueueLenRequest
+	493,  // 949: modal.client.ModalClient.QueueList:input_type -> modal.client.QueueListRequest
+	496,  // 950: modal.client.ModalClient.QueueNextItems:input_type -> modal.client.QueueNextItemsRequest
+	498,  // 951: modal.client.ModalClient.QueuePut:input_type -> modal.client.QueuePutRequest
+	509,  // 952: modal.client.ModalClient.SandboxContainerCreateV2:input_type -> modal.client.SandboxContainerCreateV2Request
+	513,  // 953: modal.client.ModalClient.SandboxCreate:input_type -> modal.client.SandboxCreateRequest
+	511,  // 954: modal.client.ModalClient.SandboxCreateConnectToken:input_type -> modal.client.SandboxCreateConnectTokenRequest
+	511,  // 955: modal.client.ModalClient.SandboxCreateConnectTokenV2:input_type -> modal.client.SandboxCreateConnectTokenRequest
+	515,  // 956: modal.client.ModalClient.SandboxCreateV2:input_type -> modal.client.SandboxCreateV2Request
+	520,  // 957: modal.client.ModalClient.SandboxGetByName:input_type -> modal.client.SandboxGetByNameRequest
+	522,  // 958: modal.client.ModalClient.SandboxGetCommandRouterAccess:input_type -> modal.client.SandboxGetCommandRouterAccessRequest
+	524,  // 959: modal.client.ModalClient.SandboxGetEvents:input_type -> modal.client.SandboxGetEventsRequest
+	526,  // 960: modal.client.ModalClient.SandboxGetExitSnapshot:input_type -> modal.client.SandboxGetExitSnapshotRequest
+	526,  // 961: modal.client.ModalClient.SandboxGetExitSnapshotV2:input_type -> modal.client.SandboxGetExitSnapshotRequest
+	528,  // 962: modal.client.ModalClient.SandboxGetFromName:input_type -> modal.client.SandboxGetFromNameRequest
+	528,  // 963: modal.client.ModalClient.SandboxGetFromNameV2:input_type -> modal.client.SandboxGetFromNameRequest
+	530,  // 964: modal.client.ModalClient.SandboxGetLogs:input_type -> modal.client.SandboxGetLogsRequest
+	531,  // 965: modal.client.ModalClient.SandboxGetResourceUsage:input_type -> modal.client.SandboxGetResourceUsageRequest
+	533,  // 966: modal.client.ModalClient.SandboxGetStats:input_type -> modal.client.SandboxGetStatsRequest
+	533,  // 967: modal.client.ModalClient.SandboxGetStatsV2:input_type -> modal.client.SandboxGetStatsRequest
+	535,  // 968: modal.client.ModalClient.SandboxGetStatus:input_type -> modal.client.SandboxGetStatusRequest
+	537,  // 969: modal.client.ModalClient.SandboxGetTaskId:input_type -> modal.client.SandboxGetTaskIdRequest
+	537,  // 970: modal.client.ModalClient.SandboxGetTaskIdV2:input_type -> modal.client.SandboxGetTaskIdRequest
+	539,  // 971: modal.client.ModalClient.SandboxGetTimeRangeStats:input_type -> modal.client.SandboxGetTimeRangeStatsRequest
+	541,  // 972: modal.client.ModalClient.SandboxGetTunnels:input_type -> modal.client.SandboxGetTunnelsRequest
+	541,  // 973: modal.client.ModalClient.SandboxGetTunnelsV2:input_type -> modal.client.SandboxGetTunnelsRequest
+	548,  // 974: modal.client.ModalClient.SandboxList:input_type -> modal.client.SandboxListRequest
+	546,  // 975: modal.client.ModalClient.SandboxListPage:input_type -> modal.client.SandboxListPageRequest
+	548,  // 976: modal.client.ModalClient.SandboxListV2:input_type -> modal.client.SandboxListRequest
+	550,  // 977: modal.client.ModalClient.SandboxRestore:input_type -> modal.client.SandboxRestoreRequest
+	552,  // 978: modal.client.ModalClient.SandboxRestoreV2:input_type -> modal.client.SandboxRestoreV2Request
+	554,  // 979: modal.client.ModalClient.SandboxSetName:input_type -> modal.client.SandboxSetNameRequest
+	556,  // 980: modal.client.ModalClient.SandboxSetOutboundPolicy:input_type -> modal.client.SandboxSetOutboundPolicyRequest
+	556,  // 981: modal.client.ModalClient.SandboxSetOutboundPolicyV2:input_type -> modal.client.SandboxSetOutboundPolicyRequest
+	567,  // 982: modal.client.ModalClient.SandboxSnapshot:input_type -> modal.client.SandboxSnapshotRequest
+	558,  // 983: modal.client.ModalClient.SandboxSnapshotDelete:input_type -> modal.client.SandboxSnapshotDeleteRequest
+	562,  // 984: modal.client.ModalClient.SandboxSnapshotFs:input_type -> modal.client.SandboxSnapshotFsRequest
+	560,  // 985: modal.client.ModalClient.SandboxSnapshotFsAsync:input_type -> modal.client.SandboxSnapshotFsAsyncRequest
+	559,  // 986: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:input_type -> modal.client.SandboxSnapshotFsAsyncGetRequest
+	564,  // 987: modal.client.ModalClient.SandboxSnapshotGet:input_type -> modal.client.SandboxSnapshotGetRequest
+	569,  // 988: modal.client.ModalClient.SandboxSnapshotWait:input_type -> modal.client.SandboxSnapshotWaitRequest
+	573,  // 989: modal.client.ModalClient.SandboxStdinWrite:input_type -> modal.client.SandboxStdinWriteRequest
+	576,  // 990: modal.client.ModalClient.SandboxTagsGet:input_type -> modal.client.SandboxTagsGetRequest
+	576,  // 991: modal.client.ModalClient.SandboxTagsGetV2:input_type -> modal.client.SandboxTagsGetRequest
+	578,  // 992: modal.client.ModalClient.SandboxTagsSet:input_type -> modal.client.SandboxTagsSetRequest
+	578,  // 993: modal.client.ModalClient.SandboxTagsSetV2:input_type -> modal.client.SandboxTagsSetRequest
+	580,  // 994: modal.client.ModalClient.SandboxTerminate:input_type -> modal.client.SandboxTerminateRequest
+	580,  // 995: modal.client.ModalClient.SandboxTerminateV2:input_type -> modal.client.SandboxTerminateRequest
+	582,  // 996: modal.client.ModalClient.SandboxWait:input_type -> modal.client.SandboxWaitRequest
+	584,  // 997: modal.client.ModalClient.SandboxWaitUntilReady:input_type -> modal.client.SandboxWaitUntilReadyRequest
+	582,  // 998: modal.client.ModalClient.SandboxWaitV2:input_type -> modal.client.SandboxWaitRequest
+	590,  // 999: modal.client.ModalClient.SecretDelete:input_type -> modal.client.SecretDeleteRequest
+	591,  // 1000: modal.client.ModalClient.SecretGetInfo:input_type -> modal.client.SecretGetInfoRequest
+	593,  // 1001: modal.client.ModalClient.SecretGetOrCreate:input_type -> modal.client.SecretGetOrCreateRequest
+	596,  // 1002: modal.client.ModalClient.SecretList:input_type -> modal.client.SecretListRequest
+	600,  // 1003: modal.client.ModalClient.SecretUpdate:input_type -> modal.client.SecretUpdateRequest
+	601,  // 1004: modal.client.ModalClient.ServerCountRequests:input_type -> modal.client.ServerCountRequestsRequest
+	603,  // 1005: modal.client.ModalClient.ServerGetMetrics:input_type -> modal.client.ServerGetMetricsRequest
+	605,  // 1006: modal.client.ModalClient.ServerGetTimeRangeStats:input_type -> modal.client.ServerGetTimeRangeStatsRequest
+	607,  // 1007: modal.client.ModalClient.ServerRequestFetch:input_type -> modal.client.ServerRequestFetchRequest
+	611,  // 1008: modal.client.ModalClient.ServiceUserCreate:input_type -> modal.client.ServiceUserCreateRequest
+	613,  // 1009: modal.client.ModalClient.ServiceUserDelete:input_type -> modal.client.ServiceUserDeleteRequest
+	615,  // 1010: modal.client.ModalClient.ServiceUserInfo:input_type -> modal.client.ServiceUserInfoRequest
+	894,  // 1011: modal.client.ModalClient.ServiceUserList:input_type -> google.protobuf.Empty
+	618,  // 1012: modal.client.ModalClient.ServiceUserRotate:input_type -> modal.client.ServiceUserRotateRequest
+	620,  // 1013: modal.client.ModalClient.SharedVolumeDelete:input_type -> modal.client.SharedVolumeDeleteRequest
+	621,  // 1014: modal.client.ModalClient.SharedVolumeGetFile:input_type -> modal.client.SharedVolumeGetFileRequest
+	623,  // 1015: modal.client.ModalClient.SharedVolumeGetOrCreate:input_type -> modal.client.SharedVolumeGetOrCreateRequest
+	625,  // 1016: modal.client.ModalClient.SharedVolumeHeartbeat:input_type -> modal.client.SharedVolumeHeartbeatRequest
+	629,  // 1017: modal.client.ModalClient.SharedVolumeList:input_type -> modal.client.SharedVolumeListRequest
+	626,  // 1018: modal.client.ModalClient.SharedVolumeListFiles:input_type -> modal.client.SharedVolumeListFilesRequest
+	626,  // 1019: modal.client.ModalClient.SharedVolumeListFilesStream:input_type -> modal.client.SharedVolumeListFilesRequest
+	632,  // 1020: modal.client.ModalClient.SharedVolumePutFile:input_type -> modal.client.SharedVolumePutFileRequest
+	634,  // 1021: modal.client.ModalClient.SharedVolumeRemoveFile:input_type -> modal.client.SharedVolumeRemoveFileRequest
+	635,  // 1022: modal.client.ModalClient.SnapshotDelete:input_type -> modal.client.SnapshotDeleteRequest
+	637,  // 1023: modal.client.ModalClient.SnapshotGet:input_type -> modal.client.SnapshotGetRequest
+	641,  // 1024: modal.client.ModalClient.SnapshotWait:input_type -> modal.client.SnapshotWaitRequest
+	643,  // 1025: modal.client.ModalClient.SpindleTokenMetricsLog:input_type -> modal.client.SpindleTokenMetricsLogRequest
+	649,  // 1026: modal.client.ModalClient.SxSandboxCreate:input_type -> modal.client.SxSandboxCreateRequest
+	647,  // 1027: modal.client.ModalClient.SxSandboxCreateConnectToken:input_type -> modal.client.SxSandboxCreateConnectTokenRequest
+	651,  // 1028: modal.client.ModalClient.SxSandboxGet:input_type -> modal.client.SxSandboxGetRequest
+	655,  // 1029: modal.client.ModalClient.SxSandboxPause:input_type -> modal.client.SxSandboxPauseRequest
+	657,  // 1030: modal.client.ModalClient.SxSandboxResume:input_type -> modal.client.SxSandboxResumeRequest
+	659,  // 1031: modal.client.ModalClient.SxSandboxTerminate:input_type -> modal.client.SxSandboxTerminateRequest
+	661,  // 1032: modal.client.ModalClient.SxSandboxTunnelsList:input_type -> modal.client.SxSandboxTunnelsListRequest
+	663,  // 1033: modal.client.ModalClient.TaskClusterHello:input_type -> modal.client.TaskClusterHelloRequest
+	894,  // 1034: modal.client.ModalClient.TaskCurrentInputs:input_type -> google.protobuf.Empty
+	666,  // 1035: modal.client.ModalClient.TaskGetCommandRouterAccess:input_type -> modal.client.TaskGetCommandRouterAccessRequest
+	668,  // 1036: modal.client.ModalClient.TaskGetInfo:input_type -> modal.client.TaskGetInfoRequest
+	671,  // 1037: modal.client.ModalClient.TaskList:input_type -> modal.client.TaskListRequest
+	676,  // 1038: modal.client.ModalClient.TaskResult:input_type -> modal.client.TaskResultRequest
+	679,  // 1039: modal.client.ModalClient.TemplateList:input_type -> modal.client.TemplateListRequest
+	682,  // 1040: modal.client.ModalClient.TokenDelete:input_type -> modal.client.TokenDeleteRequest
+	684,  // 1041: modal.client.ModalClient.TokenDisable:input_type -> modal.client.TokenDisableRequest
+	685,  // 1042: modal.client.ModalClient.TokenEnable:input_type -> modal.client.TokenEnableRequest
+	686,  // 1043: modal.client.ModalClient.TokenFlowCreate:input_type -> modal.client.TokenFlowCreateRequest
+	688,  // 1044: modal.client.ModalClient.TokenFlowWait:input_type -> modal.client.TokenFlowWaitRequest
+	690,  // 1045: modal.client.ModalClient.TokenInfoGet:input_type -> modal.client.TokenInfoGetRequest
+	894,  // 1046: modal.client.ModalClient.TokensList:input_type -> google.protobuf.Empty
+	694,  // 1047: modal.client.ModalClient.TunnelStart:input_type -> modal.client.TunnelStartRequest
+	696,  // 1048: modal.client.ModalClient.TunnelStop:input_type -> modal.client.TunnelStopRequest
+	700,  // 1049: modal.client.ModalClient.UserGroupEnvironmentSet:input_type -> modal.client.UserGroupEnvironmentSetRequest
+	702,  // 1050: modal.client.ModalClient.VolumeCommit:input_type -> modal.client.VolumeCommitRequest
+	705,  // 1051: modal.client.ModalClient.VolumeCopyFiles:input_type -> modal.client.VolumeCopyFilesRequest
+	704,  // 1052: modal.client.ModalClient.VolumeCopyFiles2:input_type -> modal.client.VolumeCopyFiles2Request
+	707,  // 1053: modal.client.ModalClient.VolumeDelete:input_type -> modal.client.VolumeDeleteRequest
+	708,  // 1054: modal.client.ModalClient.VolumeGetById:input_type -> modal.client.VolumeGetByIdRequest
+	712,  // 1055: modal.client.ModalClient.VolumeGetFile:input_type -> modal.client.VolumeGetFileRequest
+	710,  // 1056: modal.client.ModalClient.VolumeGetFile2:input_type -> modal.client.VolumeGetFile2Request
+	714,  // 1057: modal.client.ModalClient.VolumeGetOrCreate:input_type -> modal.client.VolumeGetOrCreateRequest
+	716,  // 1058: modal.client.ModalClient.VolumeHeartbeat:input_type -> modal.client.VolumeHeartbeatRequest
+	722,  // 1059: modal.client.ModalClient.VolumeList:input_type -> modal.client.VolumeListRequest
+	719,  // 1060: modal.client.ModalClient.VolumeListFiles:input_type -> modal.client.VolumeListFilesRequest
+	717,  // 1061: modal.client.ModalClient.VolumeListFiles2:input_type -> modal.client.VolumeListFiles2Request
+	728,  // 1062: modal.client.ModalClient.VolumePutFiles:input_type -> modal.client.VolumePutFilesRequest
+	726,  // 1063: modal.client.ModalClient.VolumePutFiles2:input_type -> modal.client.VolumePutFiles2Request
+	729,  // 1064: modal.client.ModalClient.VolumeReload:input_type -> modal.client.VolumeReloadRequest
+	731,  // 1065: modal.client.ModalClient.VolumeRemoveFile:input_type -> modal.client.VolumeRemoveFileRequest
+	730,  // 1066: modal.client.ModalClient.VolumeRemoveFile2:input_type -> modal.client.VolumeRemoveFile2Request
+	732,  // 1067: modal.client.ModalClient.VolumeRename:input_type -> modal.client.VolumeRenameRequest
+	737,  // 1068: modal.client.ModalClient.WebhookTokenCreate:input_type -> modal.client.WebhookTokenCreateRequest
+	682,  // 1069: modal.client.ModalClient.WebhookTokenDelete:input_type -> modal.client.TokenDeleteRequest
+	738,  // 1070: modal.client.ModalClient.WebhookTokenEnvironmentAdd:input_type -> modal.client.WebhookTokenEnvironmentAddRequest
+	739,  // 1071: modal.client.ModalClient.WebhookTokenEnvironmentList:input_type -> modal.client.WebhookTokenEnvironmentListRequest
+	741,  // 1072: modal.client.ModalClient.WebhookTokenEnvironmentRemove:input_type -> modal.client.WebhookTokenEnvironmentRemoveRequest
+	894,  // 1073: modal.client.ModalClient.WebhookTokenList:input_type -> google.protobuf.Empty
+	742,  // 1074: modal.client.ModalClient.WebhookTokenListForEnvironment:input_type -> modal.client.WebhookTokenListForEnvironmentRequest
+	744,  // 1075: modal.client.ModalClient.WebhookTokenUpdate:input_type -> modal.client.WebhookTokenUpdateRequest
+	745,  // 1076: modal.client.ModalClient.WorkspaceBillingRates:input_type -> modal.client.WorkspaceBillingRatesRequest
+	748,  // 1077: modal.client.ModalClient.WorkspaceBillingReport:input_type -> modal.client.WorkspaceBillingReportRequest
+	749,  // 1078: modal.client.ModalClient.WorkspaceBillingSummary:input_type -> modal.client.WorkspaceBillingSummaryRequest
+	751,  // 1079: modal.client.ModalClient.WorkspaceDashboardUrlGet:input_type -> modal.client.WorkspaceDashboardUrlRequest
+	894,  // 1080: modal.client.ModalClient.WorkspaceMembersList:input_type -> google.protobuf.Empty
+	894,  // 1081: modal.client.ModalClient.WorkspaceNameLookup:input_type -> google.protobuf.Empty
+	757,  // 1082: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:input_type -> modal.client.WorkspaceSetDefaultEnvironmentRequest
+	758,  // 1083: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:input_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsRequest
+	760,  // 1084: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:input_type -> modal.client.WorkspaceSetImageBuilderVersionRequest
+	894,  // 1085: modal.client.ModalClient.WorkspaceSettings:input_type -> google.protobuf.Empty
+	894,  // 1086: modal.client.ModalClient.AppClientDisconnect:output_type -> google.protobuf.Empty
+	79,   // 1087: modal.client.ModalClient.AppCountLogs:output_type -> modal.client.AppCountLogsResponse
+	81,   // 1088: modal.client.ModalClient.AppCreate:output_type -> modal.client.AppCreateResponse
+	83,   // 1089: modal.client.ModalClient.AppDeploy:output_type -> modal.client.AppDeployResponse
+	86,   // 1090: modal.client.ModalClient.AppDeploymentHistory:output_type -> modal.client.AppDeploymentHistoryResponse
+	88,   // 1091: modal.client.ModalClient.AppFetchLogs:output_type -> modal.client.AppFetchLogsResponse
+	93,   // 1092: modal.client.ModalClient.AppGetByDeploymentName:output_type -> modal.client.AppGetByDeploymentNameResponse
+	95,   // 1093: modal.client.ModalClient.AppGetInfo:output_type -> modal.client.AppGetInfoResponse
+	97,   // 1094: modal.client.ModalClient.AppGetLayout:output_type -> modal.client.AppGetLayoutResponse
+	99,   // 1095: modal.client.ModalClient.AppGetLifecycle:output_type -> modal.client.AppGetLifecycleResponse
+	674,  // 1096: modal.client.ModalClient.AppGetLogs:output_type -> modal.client.TaskLogsBatch
+	103,  // 1097: modal.client.ModalClient.AppGetObjects:output_type -> modal.client.AppGetObjectsResponse
+	105,  // 1098: modal.client.ModalClient.AppGetOrCreate:output_type -> modal.client.AppGetOrCreateResponse
+	107,  // 1099: modal.client.ModalClient.AppGetTags:output_type -> modal.client.AppGetTagsResponse
+	109,  // 1100: modal.client.ModalClient.AppGetTimeRangeStats:output_type -> modal.client.AppGetTimeRangeStatsResponse
+	894,  // 1101: modal.client.ModalClient.AppHeartbeat:output_type -> google.protobuf.Empty
+	115,  // 1102: modal.client.ModalClient.AppList:output_type -> modal.client.AppListResponse
+	117,  // 1103: modal.client.ModalClient.AppLookup:output_type -> modal.client.AppLookupResponse
+	119,  // 1104: modal.client.ModalClient.AppPromote:output_type -> modal.client.AppPromoteResponse
+	121,  // 1105: modal.client.ModalClient.AppPublish:output_type -> modal.client.AppPublishResponse
+	124,  // 1106: modal.client.ModalClient.AppRollback:output_type -> modal.client.AppRollbackResponse
+	126,  // 1107: modal.client.ModalClient.AppRollover:output_type -> modal.client.AppRolloverResponse
+	894,  // 1108: modal.client.ModalClient.AppSetObjects:output_type -> google.protobuf.Empty
+	894,  // 1109: modal.client.ModalClient.AppSetTags:output_type -> google.protobuf.Empty
+	894,  // 1110: modal.client.ModalClient.AppStop:output_type -> google.protobuf.Empty
+	136,  // 1111: modal.client.ModalClient.AttemptAwait:output_type -> modal.client.AttemptAwaitResponse
+	138,  // 1112: modal.client.ModalClient.AttemptRetry:output_type -> modal.client.AttemptRetryResponse
+	140,  // 1113: modal.client.ModalClient.AttemptStart:output_type -> modal.client.AttemptStartResponse
+	145,  // 1114: modal.client.ModalClient.AuditLogCount:output_type -> modal.client.AuditLogCountResponse
+	149,  // 1115: modal.client.ModalClient.AuditLogList:output_type -> modal.client.AuditLogListResponse
+	150,  // 1116: modal.client.ModalClient.AuditLogPlan:output_type -> modal.client.AuditLogPlanResponse
+	152,  // 1117: modal.client.ModalClient.AuditLogSettingsGet:output_type -> modal.client.AuditLogSettingsGetResponse
+	155,  // 1118: modal.client.ModalClient.AuthTokenGet:output_type -> modal.client.AuthTokenGetResponse
+	161,  // 1119: modal.client.ModalClient.BlobCreate:output_type -> modal.client.BlobCreateResponse
+	163,  // 1120: modal.client.ModalClient.BlobGet:output_type -> modal.client.BlobGetResponse
+	169,  // 1121: modal.client.ModalClient.ClassCreate:output_type -> modal.client.ClassCreateResponse
+	171,  // 1122: modal.client.ModalClient.ClassGet:output_type -> modal.client.ClassGetResponse
+	179,  // 1123: modal.client.ModalClient.CliCommandSuggest:output_type -> modal.client.CliCommandSuggestResponse
+	180,  // 1124: modal.client.ModalClient.ClientHello:output_type -> modal.client.ClientHelloResponse
+	183,  // 1125: modal.client.ModalClient.ClusterGet:output_type -> modal.client.ClusterGetResponse
+	185,  // 1126: modal.client.ModalClient.ClusterList:output_type -> modal.client.ClusterListResponse
+	188,  // 1127: modal.client.ModalClient.ClusterReservationList:output_type -> modal.client.ClusterReservationListResponse
+	894,  // 1128: modal.client.ModalClient.ContainerCheckpoint:output_type -> google.protobuf.Empty
+	197,  // 1129: modal.client.ModalClient.ContainerExec:output_type -> modal.client.ContainerExecResponse
+	505,  // 1130: modal.client.ModalClient.ContainerExecGetOutput:output_type -> modal.client.RuntimeOutputBatch
+	894,  // 1131: modal.client.ModalClient.ContainerExecPutInput:output_type -> google.protobuf.Empty
+	199,  // 1132: modal.client.ModalClient.ContainerExecWait:output_type -> modal.client.ContainerExecWaitResponse
+	214,  // 1133: modal.client.ModalClient.ContainerFilesystemExec:output_type -> modal.client.ContainerFilesystemExecResponse
+	216,  // 1134: modal.client.ModalClient.ContainerHeartbeat:output_type -> modal.client.ContainerHeartbeatResponse
+	894,  // 1135: modal.client.ModalClient.ContainerHello:output_type -> google.protobuf.Empty
+	894,  // 1136: modal.client.ModalClient.ContainerLog:output_type -> google.protobuf.Empty
+	219,  // 1137: modal.client.ModalClient.ContainerReloadVolumes:output_type -> modal.client.ContainerReloadVolumesResponse
+	894,  // 1138: modal.client.ModalClient.ContainerServerLifecycleReady:output_type -> google.protobuf.Empty
+	222,  // 1139: modal.client.ModalClient.ContainerStop:output_type -> modal.client.ContainerStopResponse
+	225,  // 1140: modal.client.ModalClient.CurlGetAuthToken:output_type -> modal.client.CurlAuthTokenResponse
+	894,  // 1141: modal.client.ModalClient.DictClear:output_type -> google.protobuf.Empty
+	232,  // 1142: modal.client.ModalClient.DictContains:output_type -> modal.client.DictContainsResponse
+	235,  // 1143: modal.client.ModalClient.DictContents:output_type -> modal.client.DictEntry
+	894,  // 1144: modal.client.ModalClient.DictDelete:output_type -> google.protobuf.Empty
+	241,  // 1145: modal.client.ModalClient.DictGet:output_type -> modal.client.DictGetResponse
+	237,  // 1146: modal.client.ModalClient.DictGetById:output_type -> modal.client.DictGetByIdResponse
+	239,  // 1147: modal.client.ModalClient.DictGetOrCreate:output_type -> modal.client.DictGetOrCreateResponse
+	894,  // 1148: modal.client.ModalClient.DictHeartbeat:output_type -> google.protobuf.Empty
+	244,  // 1149: modal.client.ModalClient.DictLen:output_type -> modal.client.DictLenResponse
+	246,  // 1150: modal.client.ModalClient.DictList:output_type -> modal.client.DictListResponse
+	249,  // 1151: modal.client.ModalClient.DictPop:output_type -> modal.client.DictPopResponse
+	251,  // 1152: modal.client.ModalClient.DictUpdate:output_type -> modal.client.DictUpdateResponse
+	254,  // 1153: modal.client.ModalClient.DomainCertificateVerify:output_type -> modal.client.DomainCertificateVerifyResponse
+	256,  // 1154: modal.client.ModalClient.DomainCreate:output_type -> modal.client.DomainCreateResponse
+	258,  // 1155: modal.client.ModalClient.DomainList:output_type -> modal.client.DomainListResponse
+	261,  // 1156: modal.client.ModalClient.EndpointCreate:output_type -> modal.client.EndpointCreateResponse
+	264,  // 1157: modal.client.ModalClient.EndpointGetByName:output_type -> modal.client.EndpointGetByNameResponse
+	266,  // 1158: modal.client.ModalClient.EndpointGetInfo:output_type -> modal.client.EndpointGetInfoResponse
+	268,  // 1159: modal.client.ModalClient.EndpointGetLibrary:output_type -> modal.client.EndpointGetLibraryResponse
+	270,  // 1160: modal.client.ModalClient.EndpointGetLifecycle:output_type -> modal.client.EndpointGetLifecycleResponse
+	276,  // 1161: modal.client.ModalClient.EndpointList:output_type -> modal.client.EndpointListResponse
+	282,  // 1162: modal.client.ModalClient.EndpointStop:output_type -> modal.client.EndpointStopResponse
+	284,  // 1163: modal.client.ModalClient.EnvironmentBillingSummary:output_type -> modal.client.EnvironmentBillingSummaryResponse
+	894,  // 1164: modal.client.ModalClient.EnvironmentCreate:output_type -> google.protobuf.Empty
+	894,  // 1165: modal.client.ModalClient.EnvironmentDelete:output_type -> google.protobuf.Empty
+	288,  // 1166: modal.client.ModalClient.EnvironmentGetBudget:output_type -> modal.client.EnvironmentGetBudgetResponse
+	290,  // 1167: modal.client.ModalClient.EnvironmentGetManaged:output_type -> modal.client.EnvironmentGetManagedResponse
+	292,  // 1168: modal.client.ModalClient.EnvironmentGetOrCreate:output_type -> modal.client.EnvironmentGetOrCreateResponse
+	294,  // 1169: modal.client.ModalClient.EnvironmentGetRoles:output_type -> modal.client.EnvironmentGetRolesResponse
+	296,  // 1170: modal.client.ModalClient.EnvironmentList:output_type -> modal.client.EnvironmentListResponse
+	894,  // 1171: modal.client.ModalClient.EnvironmentRoleSet:output_type -> google.protobuf.Empty
+	894,  // 1172: modal.client.ModalClient.EnvironmentSetBudget:output_type -> google.protobuf.Empty
+	894,  // 1173: modal.client.ModalClient.EnvironmentSetDefaultMemberRole:output_type -> google.protobuf.Empty
+	894,  // 1174: modal.client.ModalClient.EnvironmentSetManaged:output_type -> google.protobuf.Empty
+	295,  // 1175: modal.client.ModalClient.EnvironmentUpdate:output_type -> modal.client.EnvironmentListItem
+	307,  // 1176: modal.client.ModalClient.ExperimentalQuery:output_type -> modal.client.ExperimentalQueryResponse
+	894,  // 1177: modal.client.ModalClient.FlashContainerDeregister:output_type -> google.protobuf.Empty
+	311,  // 1178: modal.client.ModalClient.FlashContainerList:output_type -> modal.client.FlashContainerListResponse
+	313,  // 1179: modal.client.ModalClient.FlashContainerRegister:output_type -> modal.client.FlashContainerRegisterResponse
+	316,  // 1180: modal.client.ModalClient.FlashSetTargetSlotsMetrics:output_type -> modal.client.FlashSetTargetSlotsMetricsResponse
+	319,  // 1181: modal.client.ModalClient.FunctionAsyncInvoke:output_type -> modal.client.FunctionAsyncInvokeResponse
+	321,  // 1182: modal.client.ModalClient.FunctionBindParams:output_type -> modal.client.FunctionBindParamsResponse
+	161,  // 1183: modal.client.ModalClient.FunctionBlobCreate:output_type -> modal.client.BlobCreateResponse
+	163,  // 1184: modal.client.ModalClient.FunctionBlobGet:output_type -> modal.client.BlobGetResponse
+	894,  // 1185: modal.client.ModalClient.FunctionCallCancel:output_type -> google.protobuf.Empty
+	325,  // 1186: modal.client.ModalClient.FunctionCallCount:output_type -> modal.client.FunctionCallCountResponse
+	327,  // 1187: modal.client.ModalClient.FunctionCallFetch:output_type -> modal.client.FunctionCallFetchResponse
+	329,  // 1188: modal.client.ModalClient.FunctionCallFromId:output_type -> modal.client.FunctionCallFromIdResponse
+	229,  // 1189: modal.client.ModalClient.FunctionCallGetDataIn:output_type -> modal.client.DataChunk
+	229,  // 1190: modal.client.ModalClient.FunctionCallGetDataOut:output_type -> modal.client.DataChunk
+	332,  // 1191: modal.client.ModalClient.FunctionCallGetInfo:output_type -> modal.client.FunctionCallGetInfoResponse
+	337,  // 1192: modal.client.ModalClient.FunctionCallList:output_type -> modal.client.FunctionCallListResponse
+	894,  // 1193: modal.client.ModalClient.FunctionCallPutDataOut:output_type -> google.protobuf.Empty
+	340,  // 1194: modal.client.ModalClient.FunctionCreate:output_type -> modal.client.FunctionCreateResponse
+	894,  // 1195: modal.client.ModalClient.FunctionFinishInputs:output_type -> google.protobuf.Empty
+	362,  // 1196: modal.client.ModalClient.FunctionGet:output_type -> modal.client.FunctionGetResponse
+	345,  // 1197: modal.client.ModalClient.FunctionGetById:output_type -> modal.client.FunctionGetByIdResponse
+	347,  // 1198: modal.client.ModalClient.FunctionGetCallGraph:output_type -> modal.client.FunctionGetCallGraphResponse
+	392,  // 1199: modal.client.ModalClient.FunctionGetCurrentStats:output_type -> modal.client.FunctionStats
+	350,  // 1200: modal.client.ModalClient.FunctionGetDynamicConcurrency:output_type -> modal.client.FunctionGetDynamicConcurrencyResponse
+	352,  // 1201: modal.client.ModalClient.FunctionGetFlashAuthToken:output_type -> modal.client.FunctionGetFlashAuthTokenResponse
+	355,  // 1202: modal.client.ModalClient.FunctionGetInputs:output_type -> modal.client.FunctionGetInputsResponse
+	357,  // 1203: modal.client.ModalClient.FunctionGetMetrics:output_type -> modal.client.FunctionGetMetricsResponse
+	360,  // 1204: modal.client.ModalClient.FunctionGetOutputs:output_type -> modal.client.FunctionGetOutputsResponse
+	364,  // 1205: modal.client.ModalClient.FunctionGetSchedulingParams:output_type -> modal.client.FunctionGetSchedulingParamsResponse
+	366,  // 1206: modal.client.ModalClient.FunctionGetSerialized:output_type -> modal.client.FunctionGetSerializedResponse
+	368,  // 1207: modal.client.ModalClient.FunctionGetTimeRangeStats:output_type -> modal.client.FunctionGetTimeRangeStatsResponse
+	372,  // 1208: modal.client.ModalClient.FunctionListVariants:output_type -> modal.client.FunctionListVariantsResponse
+	375,  // 1209: modal.client.ModalClient.FunctionMap:output_type -> modal.client.FunctionMapResponse
+	380,  // 1210: modal.client.ModalClient.FunctionPrecreate:output_type -> modal.client.FunctionPrecreateResponse
+	383,  // 1211: modal.client.ModalClient.FunctionPutInputs:output_type -> modal.client.FunctionPutInputsResponse
+	894,  // 1212: modal.client.ModalClient.FunctionPutOutputs:output_type -> google.protobuf.Empty
+	389,  // 1213: modal.client.ModalClient.FunctionRetryInputs:output_type -> modal.client.FunctionRetryInputsResponse
+	894,  // 1214: modal.client.ModalClient.FunctionStartPtyShell:output_type -> google.protobuf.Empty
+	394,  // 1215: modal.client.ModalClient.FunctionUpdateSchedulingParams:output_type -> modal.client.FunctionUpdateSchedulingParamsResponse
+	404,  // 1216: modal.client.ModalClient.ImageBuildChainGet:output_type -> modal.client.ImageBuildChainGetResponse
+	894,  // 1217: modal.client.ModalClient.ImageDelete:output_type -> google.protobuf.Empty
+	409,  // 1218: modal.client.ModalClient.ImageFromId:output_type -> modal.client.ImageFromIdResponse
+	411,  // 1219: modal.client.ModalClient.ImageGetByTag:output_type -> modal.client.ImageGetByTagResponse
+	413,  // 1220: modal.client.ModalClient.ImageGetOrCreate:output_type -> modal.client.ImageGetOrCreateResponse
+	415,  // 1221: modal.client.ModalClient.ImageJoinStreaming:output_type -> modal.client.ImageJoinStreamingResponse
+	418,  // 1222: modal.client.ModalClient.ImageListTags:output_type -> modal.client.ImageListTagsResponse
+	894,  // 1223: modal.client.ModalClient.ImageNameDelete:output_type -> google.protobuf.Empty
+	422,  // 1224: modal.client.ModalClient.ImagePublish:output_type -> modal.client.ImagePublishResponse
+	426,  // 1225: modal.client.ModalClient.ImageTagRevisions:output_type -> modal.client.ImageTagRevisionsResponse
+	434,  // 1226: modal.client.ModalClient.MapAwait:output_type -> modal.client.MapAwaitResponse
+	436,  // 1227: modal.client.ModalClient.MapCheckInputs:output_type -> modal.client.MapCheckInputsResponse
+	439,  // 1228: modal.client.ModalClient.MapStartOrContinue:output_type -> modal.client.MapStartOrContinueResponse
+	444,  // 1229: modal.client.ModalClient.MetricsGetInfo:output_type -> modal.client.MetricsGetInfoResponse
+	446,  // 1230: modal.client.ModalClient.MountBatchedCheckExistence:output_type -> modal.client.MountBatchedCheckExistenceResponse
+	449,  // 1231: modal.client.ModalClient.MountGetOrCreate:output_type -> modal.client.MountGetOrCreateResponse
+	452,  // 1232: modal.client.ModalClient.MountPutFile:output_type -> modal.client.MountPutFileResponse
+	458,  // 1233: modal.client.ModalClient.OIDCTokenExchange:output_type -> modal.client.OIDCTokenExchangeResponse
+	462,  // 1234: modal.client.ModalClient.ObjectSuggest:output_type -> modal.client.ObjectSuggestResponse
+	471,  // 1235: modal.client.ModalClient.ProxyAddIp:output_type -> modal.client.ProxyAddIpResponse
+	473,  // 1236: modal.client.ModalClient.ProxyCreate:output_type -> modal.client.ProxyCreateResponse
+	894,  // 1237: modal.client.ModalClient.ProxyDelete:output_type -> google.protobuf.Empty
+	476,  // 1238: modal.client.ModalClient.ProxyGet:output_type -> modal.client.ProxyGetResponse
+	479,  // 1239: modal.client.ModalClient.ProxyList:output_type -> modal.client.ProxyListResponse
+	894,  // 1240: modal.client.ModalClient.ProxyRemoveIp:output_type -> google.protobuf.Empty
+	894,  // 1241: modal.client.ModalClient.QueueClear:output_type -> google.protobuf.Empty
+	894,  // 1242: modal.client.ModalClient.QueueDelete:output_type -> google.protobuf.Empty
+	488,  // 1243: modal.client.ModalClient.QueueGet:output_type -> modal.client.QueueGetResponse
+	484,  // 1244: modal.client.ModalClient.QueueGetById:output_type -> modal.client.QueueGetByIdResponse
+	486,  // 1245: modal.client.ModalClient.QueueGetOrCreate:output_type -> modal.client.QueueGetOrCreateResponse
+	894,  // 1246: modal.client.ModalClient.QueueHeartbeat:output_type -> google.protobuf.Empty
+	492,  // 1247: modal.client.ModalClient.QueueLen:output_type -> modal.client.QueueLenResponse
+	494,  // 1248: modal.client.ModalClient.QueueList:output_type -> modal.client.QueueListResponse
+	497,  // 1249: modal.client.ModalClient.QueueNextItems:output_type -> modal.client.QueueNextItemsResponse
+	894,  // 1250: modal.client.ModalClient.QueuePut:output_type -> google.protobuf.Empty
+	510,  // 1251: modal.client.ModalClient.SandboxContainerCreateV2:output_type -> modal.client.SandboxContainerCreateV2Response
+	514,  // 1252: modal.client.ModalClient.SandboxCreate:output_type -> modal.client.SandboxCreateResponse
+	512,  // 1253: modal.client.ModalClient.SandboxCreateConnectToken:output_type -> modal.client.SandboxCreateConnectTokenResponse
+	512,  // 1254: modal.client.ModalClient.SandboxCreateConnectTokenV2:output_type -> modal.client.SandboxCreateConnectTokenResponse
+	516,  // 1255: modal.client.ModalClient.SandboxCreateV2:output_type -> modal.client.SandboxCreateV2Response
+	521,  // 1256: modal.client.ModalClient.SandboxGetByName:output_type -> modal.client.SandboxGetByNameResponse
+	523,  // 1257: modal.client.ModalClient.SandboxGetCommandRouterAccess:output_type -> modal.client.SandboxGetCommandRouterAccessResponse
+	525,  // 1258: modal.client.ModalClient.SandboxGetEvents:output_type -> modal.client.SandboxGetEventsResponse
+	527,  // 1259: modal.client.ModalClient.SandboxGetExitSnapshot:output_type -> modal.client.SandboxGetExitSnapshotResponse
+	527,  // 1260: modal.client.ModalClient.SandboxGetExitSnapshotV2:output_type -> modal.client.SandboxGetExitSnapshotResponse
+	529,  // 1261: modal.client.ModalClient.SandboxGetFromName:output_type -> modal.client.SandboxGetFromNameResponse
+	529,  // 1262: modal.client.ModalClient.SandboxGetFromNameV2:output_type -> modal.client.SandboxGetFromNameResponse
+	674,  // 1263: modal.client.ModalClient.SandboxGetLogs:output_type -> modal.client.TaskLogsBatch
+	532,  // 1264: modal.client.ModalClient.SandboxGetResourceUsage:output_type -> modal.client.SandboxGetResourceUsageResponse
+	534,  // 1265: modal.client.ModalClient.SandboxGetStats:output_type -> modal.client.SandboxGetStatsResponse
+	534,  // 1266: modal.client.ModalClient.SandboxGetStatsV2:output_type -> modal.client.SandboxGetStatsResponse
+	536,  // 1267: modal.client.ModalClient.SandboxGetStatus:output_type -> modal.client.SandboxGetStatusResponse
+	538,  // 1268: modal.client.ModalClient.SandboxGetTaskId:output_type -> modal.client.SandboxGetTaskIdResponse
+	538,  // 1269: modal.client.ModalClient.SandboxGetTaskIdV2:output_type -> modal.client.SandboxGetTaskIdResponse
+	540,  // 1270: modal.client.ModalClient.SandboxGetTimeRangeStats:output_type -> modal.client.SandboxGetTimeRangeStatsResponse
+	542,  // 1271: modal.client.ModalClient.SandboxGetTunnels:output_type -> modal.client.SandboxGetTunnelsResponse
+	542,  // 1272: modal.client.ModalClient.SandboxGetTunnelsV2:output_type -> modal.client.SandboxGetTunnelsResponse
+	549,  // 1273: modal.client.ModalClient.SandboxList:output_type -> modal.client.SandboxListResponse
+	547,  // 1274: modal.client.ModalClient.SandboxListPage:output_type -> modal.client.SandboxListPageResponse
+	549,  // 1275: modal.client.ModalClient.SandboxListV2:output_type -> modal.client.SandboxListResponse
+	551,  // 1276: modal.client.ModalClient.SandboxRestore:output_type -> modal.client.SandboxRestoreResponse
+	553,  // 1277: modal.client.ModalClient.SandboxRestoreV2:output_type -> modal.client.SandboxRestoreV2Response
+	555,  // 1278: modal.client.ModalClient.SandboxSetName:output_type -> modal.client.SandboxSetNameResponse
+	557,  // 1279: modal.client.ModalClient.SandboxSetOutboundPolicy:output_type -> modal.client.SandboxSetOutboundPolicyResponse
+	557,  // 1280: modal.client.ModalClient.SandboxSetOutboundPolicyV2:output_type -> modal.client.SandboxSetOutboundPolicyResponse
+	568,  // 1281: modal.client.ModalClient.SandboxSnapshot:output_type -> modal.client.SandboxSnapshotResponse
+	894,  // 1282: modal.client.ModalClient.SandboxSnapshotDelete:output_type -> google.protobuf.Empty
+	563,  // 1283: modal.client.ModalClient.SandboxSnapshotFs:output_type -> modal.client.SandboxSnapshotFsResponse
+	561,  // 1284: modal.client.ModalClient.SandboxSnapshotFsAsync:output_type -> modal.client.SandboxSnapshotFsAsyncResponse
+	563,  // 1285: modal.client.ModalClient.SandboxSnapshotFsAsyncGet:output_type -> modal.client.SandboxSnapshotFsResponse
+	565,  // 1286: modal.client.ModalClient.SandboxSnapshotGet:output_type -> modal.client.SandboxSnapshotGetResponse
+	570,  // 1287: modal.client.ModalClient.SandboxSnapshotWait:output_type -> modal.client.SandboxSnapshotWaitResponse
+	574,  // 1288: modal.client.ModalClient.SandboxStdinWrite:output_type -> modal.client.SandboxStdinWriteResponse
+	577,  // 1289: modal.client.ModalClient.SandboxTagsGet:output_type -> modal.client.SandboxTagsGetResponse
+	577,  // 1290: modal.client.ModalClient.SandboxTagsGetV2:output_type -> modal.client.SandboxTagsGetResponse
+	894,  // 1291: modal.client.ModalClient.SandboxTagsSet:output_type -> google.protobuf.Empty
+	894,  // 1292: modal.client.ModalClient.SandboxTagsSetV2:output_type -> google.protobuf.Empty
+	581,  // 1293: modal.client.ModalClient.SandboxTerminate:output_type -> modal.client.SandboxTerminateResponse
+	581,  // 1294: modal.client.ModalClient.SandboxTerminateV2:output_type -> modal.client.SandboxTerminateResponse
+	583,  // 1295: modal.client.ModalClient.SandboxWait:output_type -> modal.client.SandboxWaitResponse
+	585,  // 1296: modal.client.ModalClient.SandboxWaitUntilReady:output_type -> modal.client.SandboxWaitUntilReadyResponse
+	583,  // 1297: modal.client.ModalClient.SandboxWaitV2:output_type -> modal.client.SandboxWaitResponse
+	894,  // 1298: modal.client.ModalClient.SecretDelete:output_type -> google.protobuf.Empty
+	592,  // 1299: modal.client.ModalClient.SecretGetInfo:output_type -> modal.client.SecretGetInfoResponse
+	594,  // 1300: modal.client.ModalClient.SecretGetOrCreate:output_type -> modal.client.SecretGetOrCreateResponse
+	597,  // 1301: modal.client.ModalClient.SecretList:output_type -> modal.client.SecretListResponse
+	894,  // 1302: modal.client.ModalClient.SecretUpdate:output_type -> google.protobuf.Empty
+	602,  // 1303: modal.client.ModalClient.ServerCountRequests:output_type -> modal.client.ServerCountRequestsResponse
+	604,  // 1304: modal.client.ModalClient.ServerGetMetrics:output_type -> modal.client.ServerGetMetricsResponse
+	606,  // 1305: modal.client.ModalClient.ServerGetTimeRangeStats:output_type -> modal.client.ServerGetTimeRangeStatsResponse
+	608,  // 1306: modal.client.ModalClient.ServerRequestFetch:output_type -> modal.client.ServerRequestFetchResponse
+	612,  // 1307: modal.client.ModalClient.ServiceUserCreate:output_type -> modal.client.ServiceUserCreateResponse
+	894,  // 1308: modal.client.ModalClient.ServiceUserDelete:output_type -> google.protobuf.Empty
+	616,  // 1309: modal.client.ModalClient.ServiceUserInfo:output_type -> modal.client.ServiceUserInfoResponse
+	617,  // 1310: modal.client.ModalClient.ServiceUserList:output_type -> modal.client.ServiceUserListResponse
+	619,  // 1311: modal.client.ModalClient.ServiceUserRotate:output_type -> modal.client.ServiceUserRotateResponse
+	894,  // 1312: modal.client.ModalClient.SharedVolumeDelete:output_type -> google.protobuf.Empty
+	622,  // 1313: modal.client.ModalClient.SharedVolumeGetFile:output_type -> modal.client.SharedVolumeGetFileResponse
+	624,  // 1314: modal.client.ModalClient.SharedVolumeGetOrCreate:output_type -> modal.client.SharedVolumeGetOrCreateResponse
+	894,  // 1315: modal.client.ModalClient.SharedVolumeHeartbeat:output_type -> google.protobuf.Empty
+	630,  // 1316: modal.client.ModalClient.SharedVolumeList:output_type -> modal.client.SharedVolumeListResponse
+	627,  // 1317: modal.client.ModalClient.SharedVolumeListFiles:output_type -> modal.client.SharedVolumeListFilesResponse
+	627,  // 1318: modal.client.ModalClient.SharedVolumeListFilesStream:output_type -> modal.client.SharedVolumeListFilesResponse
+	633,  // 1319: modal.client.ModalClient.SharedVolumePutFile:output_type -> modal.client.SharedVolumePutFileResponse
+	894,  // 1320: modal.client.ModalClient.SharedVolumeRemoveFile:output_type -> google.protobuf.Empty
+	636,  // 1321: modal.client.ModalClient.SnapshotDelete:output_type -> modal.client.SnapshotDeleteResponse
+	638,  // 1322: modal.client.ModalClient.SnapshotGet:output_type -> modal.client.SnapshotGetResponse
+	642,  // 1323: modal.client.ModalClient.SnapshotWait:output_type -> modal.client.SnapshotWaitResponse
+	894,  // 1324: modal.client.ModalClient.SpindleTokenMetricsLog:output_type -> google.protobuf.Empty
+	650,  // 1325: modal.client.ModalClient.SxSandboxCreate:output_type -> modal.client.SxSandboxCreateResponse
+	648,  // 1326: modal.client.ModalClient.SxSandboxCreateConnectToken:output_type -> modal.client.SxSandboxCreateConnectTokenResponse
+	652,  // 1327: modal.client.ModalClient.SxSandboxGet:output_type -> modal.client.SxSandboxGetResponse
+	656,  // 1328: modal.client.ModalClient.SxSandboxPause:output_type -> modal.client.SxSandboxPauseResponse
+	658,  // 1329: modal.client.ModalClient.SxSandboxResume:output_type -> modal.client.SxSandboxResumeResponse
+	660,  // 1330: modal.client.ModalClient.SxSandboxTerminate:output_type -> modal.client.SxSandboxTerminateResponse
+	662,  // 1331: modal.client.ModalClient.SxSandboxTunnelsList:output_type -> modal.client.SxSandboxTunnelsListResponse
+	664,  // 1332: modal.client.ModalClient.TaskClusterHello:output_type -> modal.client.TaskClusterHelloResponse
+	665,  // 1333: modal.client.ModalClient.TaskCurrentInputs:output_type -> modal.client.TaskCurrentInputsResponse
+	667,  // 1334: modal.client.ModalClient.TaskGetCommandRouterAccess:output_type -> modal.client.TaskGetCommandRouterAccessResponse
+	669,  // 1335: modal.client.ModalClient.TaskGetInfo:output_type -> modal.client.TaskGetInfoResponse
+	672,  // 1336: modal.client.ModalClient.TaskList:output_type -> modal.client.TaskListResponse
+	894,  // 1337: modal.client.ModalClient.TaskResult:output_type -> google.protobuf.Empty
+	680,  // 1338: modal.client.ModalClient.TemplateList:output_type -> modal.client.TemplateListResponse
+	683,  // 1339: modal.client.ModalClient.TokenDelete:output_type -> modal.client.TokenDeleteResponse
+	894,  // 1340: modal.client.ModalClient.TokenDisable:output_type -> google.protobuf.Empty
+	894,  // 1341: modal.client.ModalClient.TokenEnable:output_type -> google.protobuf.Empty
+	687,  // 1342: modal.client.ModalClient.TokenFlowCreate:output_type -> modal.client.TokenFlowCreateResponse
+	689,  // 1343: modal.client.ModalClient.TokenFlowWait:output_type -> modal.client.TokenFlowWaitResponse
+	691,  // 1344: modal.client.ModalClient.TokenInfoGet:output_type -> modal.client.TokenInfoGetResponse
+	692,  // 1345: modal.client.ModalClient.TokensList:output_type -> modal.client.TokensListResponse
+	695,  // 1346: modal.client.ModalClient.TunnelStart:output_type -> modal.client.TunnelStartResponse
+	697,  // 1347: modal.client.ModalClient.TunnelStop:output_type -> modal.client.TunnelStopResponse
+	894,  // 1348: modal.client.ModalClient.UserGroupEnvironmentSet:output_type -> google.protobuf.Empty
+	703,  // 1349: modal.client.ModalClient.VolumeCommit:output_type -> modal.client.VolumeCommitResponse
+	894,  // 1350: modal.client.ModalClient.VolumeCopyFiles:output_type -> google.protobuf.Empty
+	894,  // 1351: modal.client.ModalClient.VolumeCopyFiles2:output_type -> google.protobuf.Empty
+	894,  // 1352: modal.client.ModalClient.VolumeDelete:output_type -> google.protobuf.Empty
+	709,  // 1353: modal.client.ModalClient.VolumeGetById:output_type -> modal.client.VolumeGetByIdResponse
+	713,  // 1354: modal.client.ModalClient.VolumeGetFile:output_type -> modal.client.VolumeGetFileResponse
+	711,  // 1355: modal.client.ModalClient.VolumeGetFile2:output_type -> modal.client.VolumeGetFile2Response
+	715,  // 1356: modal.client.ModalClient.VolumeGetOrCreate:output_type -> modal.client.VolumeGetOrCreateResponse
+	894,  // 1357: modal.client.ModalClient.VolumeHeartbeat:output_type -> google.protobuf.Empty
+	723,  // 1358: modal.client.ModalClient.VolumeList:output_type -> modal.client.VolumeListResponse
+	720,  // 1359: modal.client.ModalClient.VolumeListFiles:output_type -> modal.client.VolumeListFilesResponse
+	718,  // 1360: modal.client.ModalClient.VolumeListFiles2:output_type -> modal.client.VolumeListFiles2Response
+	894,  // 1361: modal.client.ModalClient.VolumePutFiles:output_type -> google.protobuf.Empty
+	727,  // 1362: modal.client.ModalClient.VolumePutFiles2:output_type -> modal.client.VolumePutFiles2Response
+	894,  // 1363: modal.client.ModalClient.VolumeReload:output_type -> google.protobuf.Empty
+	894,  // 1364: modal.client.ModalClient.VolumeRemoveFile:output_type -> google.protobuf.Empty
+	894,  // 1365: modal.client.ModalClient.VolumeRemoveFile2:output_type -> google.protobuf.Empty
+	894,  // 1366: modal.client.ModalClient.VolumeRename:output_type -> google.protobuf.Empty
+	681,  // 1367: modal.client.ModalClient.WebhookTokenCreate:output_type -> modal.client.TokenCreateResponse
+	894,  // 1368: modal.client.ModalClient.WebhookTokenDelete:output_type -> google.protobuf.Empty
+	894,  // 1369: modal.client.ModalClient.WebhookTokenEnvironmentAdd:output_type -> google.protobuf.Empty
+	740,  // 1370: modal.client.ModalClient.WebhookTokenEnvironmentList:output_type -> modal.client.WebhookTokenEnvironmentListResponse
+	894,  // 1371: modal.client.ModalClient.WebhookTokenEnvironmentRemove:output_type -> google.protobuf.Empty
+	743,  // 1372: modal.client.ModalClient.WebhookTokenList:output_type -> modal.client.WebhookTokenListResponse
+	743,  // 1373: modal.client.ModalClient.WebhookTokenListForEnvironment:output_type -> modal.client.WebhookTokenListResponse
+	736,  // 1374: modal.client.ModalClient.WebhookTokenUpdate:output_type -> modal.client.WebhookToken
+	746,  // 1375: modal.client.ModalClient.WorkspaceBillingRates:output_type -> modal.client.WorkspaceBillingRatesResponse
+	747,  // 1376: modal.client.ModalClient.WorkspaceBillingReport:output_type -> modal.client.WorkspaceBillingReportItem
+	750,  // 1377: modal.client.ModalClient.WorkspaceBillingSummary:output_type -> modal.client.WorkspaceBillingSummaryResponse
+	752,  // 1378: modal.client.ModalClient.WorkspaceDashboardUrlGet:output_type -> modal.client.WorkspaceDashboardUrlResponse
+	754,  // 1379: modal.client.ModalClient.WorkspaceMembersList:output_type -> modal.client.WorkspaceMembersListResponse
+	755,  // 1380: modal.client.ModalClient.WorkspaceNameLookup:output_type -> modal.client.WorkspaceNameLookupResponse
+	894,  // 1381: modal.client.ModalClient.WorkspaceSetDefaultEnvironment:output_type -> google.protobuf.Empty
+	759,  // 1382: modal.client.ModalClient.WorkspaceSetDefaultEnvironmentSettings:output_type -> modal.client.WorkspaceSetDefaultEnvironmentSettingsResponse
+	761,  // 1383: modal.client.ModalClient.WorkspaceSetImageBuilderVersion:output_type -> modal.client.WorkspaceSetImageBuilderVersionResponse
+	762,  // 1384: modal.client.ModalClient.WorkspaceSettings:output_type -> modal.client.WorkspaceSettingsResponse
+	1086, // [1086:1385] is the sub-list for method output_type
+	787,  // [787:1086] is the sub-list for method input_type
+	787,  // [787:787] is the sub-list for extension type_name
+	787,  // [787:787] is the sub-list for extension extendee
+	0,    // [0:787] is the sub-list for field type_name
 }
 
 func init() { file_modal_proto_api_proto_init() }
@@ -92389,129 +92989,133 @@ func file_modal_proto_api_proto_init() {
 	}
 	file_modal_proto_api_proto_msgTypes[436].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[442].OneofWrappers = []any{
+		(*sandboxEntry_Sandbox)(nil),
+		(*sandboxEntry_PersistentSandbox)(nil),
+	}
+	file_modal_proto_api_proto_msgTypes[443].OneofWrappers = []any{
 		(*sandboxEvent_Exec)(nil),
 		(*sandboxEvent_Tcp)(nil),
 		(*sandboxEvent_Http)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[443].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[444].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[444].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[447].OneofWrappers = []any{
 		(*sandboxGetCommandRouterAccessRequest_SandboxId)(nil),
 		(*sandboxGetCommandRouterAccessRequest_TaskId)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[446].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[449].OneofWrappers = []any{
 		(*sandboxGetEventsRequest_Tail_)(nil),
 		(*sandboxGetEventsRequest_Range_)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[449].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[452].OneofWrappers = []any{
 		(*sandboxGetExitSnapshotResponse_Success_)(nil),
 		(*sandboxGetExitSnapshotResponse_Pending_)(nil),
 		(*sandboxGetExitSnapshotResponse_Error_)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[454].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[456].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[457].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[459].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[460].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[466].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[467].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[492].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[499].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[506].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[462].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[463].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[469].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[470].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[497].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[504].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[511].OneofWrappers = []any{
 		(*schedule_Cron_)(nil),
 		(*schedule_Period_)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[507].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[519].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[512].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[524].OneofWrappers = []any{
 		(*secretSource_SecretId)(nil),
 		(*secretSource_Env)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[523].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[525].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[527].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[528].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[530].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[532].OneofWrappers = []any{
 		(*serverRequestFetchRequest_Tail_)(nil),
 		(*serverRequestFetchRequest_Range_)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[530].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[542].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[535].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[547].OneofWrappers = []any{
 		(*sharedVolumeGetFileResponse_Data)(nil),
 		(*sharedVolumeGetFileResponse_DataBlobId)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[552].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[557].OneofWrappers = []any{
 		(*sharedVolumePutFileRequest_Data)(nil),
 		(*sharedVolumePutFileRequest_DataBlobId)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[559].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[567].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[571].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[564].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[572].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[576].OneofWrappers = []any{
 		(*sxSandboxGetRequest_SxId)(nil),
 		(*sxSandboxGetRequest_Name)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[572].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[573].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[575].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[576].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[577].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[578].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[580].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[611].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[581].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[585].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[616].OneofWrappers = []any{
 		(*tokenInfoGetResponse_UserIdentity)(nil),
 		(*tokenInfoGetResponse_ServiceUserIdentity)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[613].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[614].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[615].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[622].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[633].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[618].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[619].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[620].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[627].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[638].OneofWrappers = []any{
 		(*volumeGetFileResponse_Data)(nil),
 		(*volumeGetFileResponse_DataBlobId)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[634].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[637].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[639].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[645].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[664].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[678].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[686].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[701].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[707].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[709].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[710].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[642].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[644].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[650].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[669].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[683].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[691].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[706].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[712].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[714].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[715].OneofWrappers = []any{
 		(*asgi_WebsocketReceive_Bytes)(nil),
 		(*asgi_WebsocketReceive_Text)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[711].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[716].OneofWrappers = []any{
 		(*asgi_WebsocketSend_Bytes)(nil),
 		(*asgi_WebsocketSend_Text)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[712].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[713].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[724].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[743].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[751].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[717].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[718].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[729].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[748].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[756].OneofWrappers = []any{
 		(*outboundPolicy_HeaderReplacement_SecretId)(nil),
 		(*outboundPolicy_HeaderReplacement_EphemeralSecretRef)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[752].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[757].OneofWrappers = []any{
 		(*outboundPolicy_Redirect_Block_)(nil),
 		(*outboundPolicy_Redirect_ViaProxy_)(nil),
 		(*outboundPolicy_Redirect_ViaSidecar_)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[753].OneofWrappers = []any{
+	file_modal_proto_api_proto_msgTypes[758].OneofWrappers = []any{
 		(*outboundPolicy_Route_Ip)(nil),
 		(*outboundPolicy_Route_Tls)(nil),
 		(*outboundPolicy_Route_Https)(nil),
 		(*outboundPolicy_Route_Any)(nil),
 	}
-	file_modal_proto_api_proto_msgTypes[777].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[785].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[796].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[782].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[790].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[801].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[803].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[804].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[806].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[808].OneofWrappers = []any{}
+	file_modal_proto_api_proto_msgTypes[809].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_modal_proto_api_proto_rawDesc), len(file_modal_proto_api_proto_rawDesc)),
 			NumEnums:      75,
-			NumMessages:   813,
+			NumMessages:   818,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

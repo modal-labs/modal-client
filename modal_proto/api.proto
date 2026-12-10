@@ -4526,6 +4526,14 @@ message SandboxCreateV2Response {
   string sandbox_token = 6;
 }
 
+// A Sandbox of either kind.
+message SandboxEntry {
+  oneof kind {
+    SandboxInfo sandbox = 1;
+    SxSandboxInfo persistent_sandbox = 2;
+  }
+}
+
 message SandboxEvent {
   oneof event_oneof {
     SandboxExecEvent exec = 1;
@@ -4543,6 +4551,19 @@ message SandboxExecEvent {
   google.protobuf.Timestamp received_at = 6;
   google.protobuf.Timestamp started_at = 7;
   google.protobuf.Timestamp finished_at = 8;
+}
+
+message SandboxGetByNameRequest {
+  string name = 1;
+  string app_name = 2;
+  string environment_name = 3;
+  // When no Sandbox currently holds the name, return the most recently created
+  // Sandbox that had it.
+  bool include_terminated = 4;
+}
+
+message SandboxGetByNameResponse {
+  SandboxEntry sandbox = 1;
 }
 
 // Used by the sandbox controller to get command router access for V2 sandboxes.
@@ -4778,6 +4799,23 @@ message SandboxInfo {
   SandboxStatus status = 17;
 }
 
+
+message SandboxListPageRequest {
+  string app_id = 1;
+  // Only Sandboxes that have at least these tags.
+  repeated SandboxTag tags = 2;
+  // Also list terminated Sandboxes.
+  bool include_terminated = 3;
+  // A previous response's next_page_token; empty for the first page.
+  string page_token = 4;
+}
+
+message SandboxListPageResponse {
+  // Newest first.
+  repeated SandboxEntry sandboxes = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
 
 message SandboxListRequest {
   string app_id = 1;
@@ -5605,6 +5643,9 @@ message SxSandboxInfo {
   bool current_session_expired = 9;
   // The tags the SX Sandbox was created with.
   repeated SandboxTag tags = 10;
+  google.protobuf.Timestamp created_at = 11;
+  // Empty if the SX Sandbox has no name.
+  string name = 12;
 }
 
 message SxSandboxNameLookup {
@@ -6609,6 +6650,8 @@ service ModalClient {
   rpc SandboxCreateConnectToken(SandboxCreateConnectTokenRequest) returns (SandboxCreateConnectTokenResponse);
   rpc SandboxCreateConnectTokenV2(SandboxCreateConnectTokenRequest) returns (SandboxCreateConnectTokenResponse);
   rpc SandboxCreateV2(SandboxCreateV2Request) returns (SandboxCreateV2Response);
+  // Looks up a Sandbox by name, including persistent Sandboxes. Use it instead of SandboxGetFromNameV2.
+  rpc SandboxGetByName(SandboxGetByNameRequest) returns (SandboxGetByNameResponse);
   rpc SandboxGetCommandRouterAccess(SandboxGetCommandRouterAccessRequest) returns (SandboxGetCommandRouterAccessResponse);
   rpc SandboxGetEvents(SandboxGetEventsRequest) returns (SandboxGetEventsResponse);
   rpc SandboxGetExitSnapshot(SandboxGetExitSnapshotRequest) returns (SandboxGetExitSnapshotResponse);
@@ -6627,6 +6670,8 @@ service ModalClient {
   rpc SandboxGetTunnels(SandboxGetTunnelsRequest) returns (SandboxGetTunnelsResponse);
   rpc SandboxGetTunnelsV2(SandboxGetTunnelsRequest) returns (SandboxGetTunnelsResponse);
   rpc SandboxList(SandboxListRequest) returns (SandboxListResponse);
+  // Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+  rpc SandboxListPage(SandboxListPageRequest) returns (SandboxListPageResponse);
   rpc SandboxListV2(SandboxListRequest) returns (SandboxListResponse);
   rpc SandboxRestore(SandboxRestoreRequest) returns (SandboxRestoreResponse);
   rpc SandboxRestoreV2(SandboxRestoreV2Request) returns (SandboxRestoreV2Response);
