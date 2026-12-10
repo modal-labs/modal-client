@@ -1747,6 +1747,28 @@ def test_experimental_sandbox_get_set_tags(client, servicer):
         assert sb.get_tags() == {}
 
 
+def test_sandbox_set_tags_after_termination(app, client, servicer):
+    sb = _create_v1_sandbox("bash", "-c", "sleep 10000", app=app)
+    sb.set_tags({"env": "prod"})
+    sb.terminate()
+
+    with pytest.raises(ConflictError):
+        sb.set_tags({"env": "staging"})
+    assert sb.get_tags() == {"env": "prod"}
+
+
+def test_experimental_sandbox_set_tags_after_termination(client, servicer):
+    app = App()
+    with app.run(client=client):
+        sb = _create_v2_sandbox("bash", "-c", "sleep 10000", app=app)
+        sb.set_tags({"env": "prod"})
+        sb.terminate()
+
+        with pytest.raises(ConflictError):
+            sb.set_tags({"env": "staging"})
+        assert sb.get_tags() == {"env": "prod"}
+
+
 @pytest.mark.parametrize(
     "kwargs, message",
     [

@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- `Sandbox.set_tags()` raises `ConflictError` on a terminated Sandbox; any existing tags can still be read with `get_tags()`.
 - When a Function restores from a memory snapshot, it unsets keys removed from an attached Secret if their environment variables still hold the original Secret values. It preserves values the application changed.
 - `modal endpoint library` displays video input support and accepts `--input-modality video`.
 - `OutboundRoute.https` header replacements now accept Secrets from `Secret.from_dict`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Secret.from_dict` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU or PTY, or when the `sandbox_v2` setting is turned off.
@@ -23,6 +24,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- `Sandbox.setTags()` fails on a terminated Sandbox; any existing tags can still be read with `getTags()`.
 - `OutboundRoute.https` header replacements now accept Secrets from `client.secrets.fromObject`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `client.secrets.fromObject` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `client.sandboxes.create()`, `Sandbox.exec()`, and `Sandbox.filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
 - Added `Sandbox.status()`, which returns a `SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `isRunning` and `terminatedWithError` predicates. It also works on a detached Sandbox.
@@ -32,6 +34,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Go
 
+- `Sandbox.SetTags()` fails on a terminated Sandbox; any existing tags can still be read with `GetTags()`. `SetTags()` also returns `InvalidError` for invalid tags.
 - `OutboundRouteHTTPS` header replacements now accept Secrets from `Client.Secrets.FromMap`, as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. `Client.Secrets.FromMap` Secrets aren't supported by persistent Sandboxes or Sandboxes with a GPU, or when the `sandbox_v2` setting is turned off.
 - `Sandboxes.Create()`, `Sandbox.Exec()`, and `Sandbox.Filesystem` accept absolute drive-letter paths such as `C:\work` and `D:/work`.
 - Added `Sandbox.Status()`, which returns a `SandboxStatus` snapshot of the Sandbox's lifecycle: its state (`SandboxState`), why it terminated (`SandboxTerminationReason`), its exit code, and the `IsRunning` and `TerminatedWithError` predicates. It also works on a detached Sandbox.

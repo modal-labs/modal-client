@@ -788,6 +788,15 @@ func sandboxTagsToProto(tags map[string]string) []*pb.SandboxTag {
 	return tagsList
 }
 
+// mapSetTagsError converts the gRPC errors returned when setting Sandbox tags
+// into typed errors.
+func mapSetTagsError(err error) error {
+	if st, ok := status.FromError(err); ok && st.Code() == codes.InvalidArgument {
+		return InvalidError{Exception: st.Message()}
+	}
+	return err
+}
+
 func sandboxTagsFromResponse(resp *pb.SandboxTagsGetResponse, err error) (map[string]string, error) {
 	if err != nil {
 		if status, ok := status.FromError(err); ok && status.Code() == codes.InvalidArgument {

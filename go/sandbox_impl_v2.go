@@ -459,7 +459,7 @@ func (s *sandboxImplV2) setTags(ctx context.Context, tags map[string]string) err
 		SandboxId: s.id,
 		Tags:      sandboxTagsToProto(tags),
 	}.Build())
-	return err
+	return mapSetTagsError(err)
 }
 
 func (s *sandboxImplV2) getTags(ctx context.Context) (map[string]string, error) {

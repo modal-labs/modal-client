@@ -1737,6 +1737,9 @@ export class Sandbox {
    * Set tags (key-value pairs) on the Sandbox. Tags can be used to filter results in {@link SandboxService#list client.sandboxes.list}.
    *
    * Setting tags replaces the Sandbox's entire tag set; passing an empty object clears all tags.
+   *
+   * Tags can only be set while the Sandbox is running. Once the Sandbox has terminated, its tags
+   * can still be read with {@link Sandbox#getTags getTags} but can no longer be changed.
    */
   async setTags(tags: Record<string, string>): Promise<void> {
     this.#ensureAttached();

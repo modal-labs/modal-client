@@ -1869,6 +1869,9 @@ func (sb *Sandbox) Status(ctx context.Context, params *SandboxStatusParams) (*Sa
 }
 
 // SetTags sets key-value tags on the Sandbox. Tags can be used to filter results in SandboxList.
+//
+// Tags can only be set while the Sandbox is running. Once the Sandbox has terminated, its tags
+// can still be read with GetTags but can no longer be changed.
 func (sb *Sandbox) SetTags(ctx context.Context, tags map[string]string, params *SandboxSetTagsParams) error {
 	if err := sb.ensureAttached(); err != nil {
 		return err

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
@@ -2367,6 +2368,50 @@ func TestSandboxExperimentalSetNameMapsGRPCErrors(t *testing.T) {
 			err = sb.ExperimentalSetName(ctx, "my-sandbox", nil)
 			g.Expect(err).To(gomega.BeAssignableToTypeOf(tc.expected))
 			g.Expect(err.Error()).To(gomega.ContainSubstring("server rejected the name"))
+
+			g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+		})
+	}
+}
+
+func TestSandboxSetTagsMapsGRPCErrors(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		sandboxID string
+		rpc       string
+		code      codes.Code
+	}{
+		{"V1/InvalidArgument", validV1SandboxID, "SandboxTagsSet", codes.InvalidArgument},
+		{"V1/FailedPrecondition", validV1SandboxID, "SandboxTagsSet", codes.FailedPrecondition},
+		{"V2/InvalidArgument", validV2SandboxID, "SandboxTagsSetV2", codes.InvalidArgument},
+		{"V2/FailedPrecondition", validV2SandboxID, "SandboxTagsSetV2", codes.FailedPrecondition},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+			ctx := t.Context()
+			mock := newGRPCMockClient(t)
+
+			grpcmock.HandleUnary(mock, tc.rpc,
+				func(req *pb.SandboxTagsSetRequest) (*emptypb.Empty, error) {
+					return nil, status.Errorf(tc.code, "server rejected the tags")
+				})
+
+			sb, err := mock.Sandboxes.FromID(ctx, tc.sandboxID, nil)
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+			err = sb.SetTags(ctx, map[string]string{"env": "prod"}, nil)
+			if tc.code == codes.InvalidArgument {
+				g.Expect(err).To(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
+			} else {
+				// Setting tags on a terminated Sandbox fails with FailedPrecondition.
+				g.Expect(status.Code(err)).To(gomega.Equal(tc.code))
+			}
+			g.Expect(err.Error()).To(gomega.ContainSubstring("server rejected the tags"))
 
 			g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 		})

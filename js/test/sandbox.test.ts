@@ -2603,6 +2603,35 @@ test("V2 Sandbox setTags/getTags route to V2 RPCs", async () => {
   mock.assertExhausted();
 });
 
+test.each([
+  [V1_SANDBOX_ID, "/SandboxTagsSet"],
+  [V2_SANDBOX_ID, "/SandboxTagsSetV2"],
+])("setTags on %s rejects when %s fails", async (sandboxId, rpc) => {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+  const sb = new Sandbox(newSandboxImpl(mc, sandboxId, {}));
+  const reject = (status: Status) =>
+    mock.handleUnary(rpc, () => {
+      throw new ClientError(
+        `/modal.client.ModalClient${rpc}`,
+        status,
+        "server rejected the tags",
+      );
+    });
+
+  reject(Status.INVALID_ARGUMENT);
+  await expect(sb.setTags({ env: "prod" })).rejects.toBeInstanceOf(
+    InvalidError,
+  );
+
+  // Setting tags on a terminated Sandbox fails with FAILED_PRECONDITION.
+  reject(Status.FAILED_PRECONDITION);
+  const err = await sb.setTags({ env: "prod" }).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(ClientError);
+  expect((err as ClientError).code).toBe(Status.FAILED_PRECONDITION);
+
+  mock.assertExhausted();
+});
+
 test("V2 Sandbox supports filesystem", () => {
   const { mockClient: mc } = createMockModalClients();
   const sb = new Sandbox(

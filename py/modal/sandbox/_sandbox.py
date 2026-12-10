@@ -659,10 +659,15 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
 
         Setting tags replaces the Sandbox's entire tag set; passing an empty dict clears all tags.
 
+        Tags can only be set while the Sandbox is running. Once a Sandbox has terminated,
+        its tags can still be read with `get_tags` but can no longer be changed.
+
         Args:
             tags: Tag names and values to set on this sandbox.
             client: Deprecated. Prefer setting the client when creating or re-attaching to the sandbox.
 
+        Raises:
+            ConflictError: If the Sandbox has already terminated.
         """
         self._ensure_attached()
         if client is not None:

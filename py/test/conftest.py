@@ -3908,6 +3908,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
 
     async def SandboxTagsSet(self, stream):
         request: api_pb2.SandboxTagsSetRequest = await stream.recv_message()
+        if self._sandbox_terminated:
+            raise GRPCError(Status.FAILED_PRECONDITION, f"Sandbox {request.sandbox_id} is no longer running")
         self.sandbox_tags[request.sandbox_id] = {tag.tag_name: tag.tag_value for tag in request.tags}
         await stream.send_message(Empty())
 
@@ -3920,6 +3922,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
 
     async def SandboxTagsSetV2(self, stream):
         request: api_pb2.SandboxTagsSetRequest = await stream.recv_message()
+        if self._sandbox_terminated:
+            raise GRPCError(Status.FAILED_PRECONDITION, f"Sandbox {request.sandbox_id} is no longer running")
         self.sandbox_tags[request.sandbox_id] = {tag.tag_name: tag.tag_value for tag in request.tags}
         await stream.send_message(Empty())
 
