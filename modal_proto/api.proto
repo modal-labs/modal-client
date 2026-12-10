@@ -5554,6 +5554,10 @@ message SxSandboxCreateConnectTokenResponse {
 message SxSandboxCreateRequest {
   string app_id = 1;
   Sandbox definition = 2;
+  // Fixed at create: every session of the SX Sandbox carries them, so usage
+  // is attributed to them for the SX Sandbox's whole lifetime. Same limits as
+  // SandboxCreateV2Request.tags.
+  repeated SandboxTag tags = 3;
 }
 
 message SxSandboxCreateResponse {
@@ -5599,6 +5603,8 @@ message SxSandboxInfo {
   // True once current_sandbox_id's session should not be sent new work: it has ended, or the Sandbox is pausing or
   // terminated. False doesn't mean that it accepts work: the session itself rejects work it can't take.
   bool current_session_expired = 9;
+  // The tags the SX Sandbox was created with.
+  repeated SandboxTag tags = 10;
 }
 
 message SxSandboxNameLookup {
