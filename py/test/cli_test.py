@@ -36,6 +36,7 @@ from modal._serialization import PICKLE_PROTOCOL, serialize_proto_params
 from modal._utils.grpc_testing import InterceptionContext
 from modal._utils.logger import logger
 from modal.cli import _audit_logs
+from modal.cli._download import _is_valid_windows_name
 from modal.cli._suggest import get_hint
 from modal.cli.entry_point import entrypoint_cli
 from modal.exception import DeprecationError, InvalidError, NotFoundError, _CliUserExecutionError
@@ -3897,6 +3898,143 @@ def test_volume_get(servicer, set_env_client):
         run_cli_command(["volume", "get", vol_name, "/", tmpdir2])
         with open(os.path.join(tmpdir2, file_path), "rb") as f:
             assert f.read() == file_contents
+
+
+def test_volume_get_directory(servicer, set_env_client, tmp_path):
+    vol_name = "my-test-vol"
+    run_cli_command(["volume", "create", vol_name])
+    files = {"a.txt": b"alpha", "b.txt": b"beta", "sub/c.txt": b"gamma"}
+    upload_dir = tmp_path / "upload"
+    for rel_path, contents in files.items():
+        (upload_dir / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        (upload_dir / rel_path).write_bytes(contents)
+    run_cli_command(["volume", "put", vol_name, str(upload_dir), "data"])
+
+    def read_tree(root):
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    # A destination that does not exist becomes a directory holding the remote directory's contents
+    new_dest = tmp_path / "missing-parent" / "download"
+    run_cli_command(["volume", "get", vol_name, "data", str(new_dest)])
+    assert read_tree(new_dest) == files
+
+    new_root_dest = tmp_path / "root-download"
+    run_cli_command(["volume", "get", vol_name, "/", str(new_root_dest)])
+    assert read_tree(new_root_dest) == {f"data/{rel_path}": contents for rel_path, contents in files.items()}
+
+    # An existing destination directory receives the remote directory itself
+    existing_dest = tmp_path / "existing"
+    existing_dest.mkdir()
+    run_cli_command(["volume", "get", vol_name, "/data/", str(existing_dest)])
+    assert read_tree(existing_dest) == {f"data/{rel_path}": contents for rel_path, contents in files.items()}
+
+    # A directory cannot replace an existing file, even with --force
+    file_dest = tmp_path / "file-dest"
+    file_dest.write_bytes(b"keep me")
+    run_cli_command(["volume", "get", vol_name, "data", str(file_dest), "--force"], expected_exit_code=2)
+    assert file_dest.read_bytes() == b"keep me"
+
+
+def _volume_with_files(tmp_path: Path, *remote_paths: str) -> str:
+    vol_name = "my-test-vol"
+    run_cli_command(["volume", "create", vol_name])
+    source = tmp_path / "source.txt"
+    source.write_bytes(b"contents")
+    for remote_path in remote_paths:
+        run_cli_command(["volume", "put", vol_name, str(source), remote_path])
+    return vol_name
+
+
+def test_volume_get_rejects_parent_directory_path(servicer, set_env_client, tmp_path):
+    vol_name = _volume_with_files(tmp_path, "../outside.txt", "data/a.txt")
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"preserve me")
+
+    # A listing entry that would resolve outside of the download directory
+    for destination in [tmp_path / "existing", tmp_path / "new" / "nested"]:
+        if destination.name == "existing":
+            destination.mkdir()
+        run_cli_command(
+            ["volume", "get", vol_name, "/", str(destination), "--force"],
+            expected_exit_code=2,
+            expected_stderr=re.escape("Cannot download '../outside.txt'"),
+        )
+        assert outside.read_bytes() == b"preserve me"
+        assert not list(destination.glob("**/outside.txt"))
+
+    # A remote path that names a parent directory
+    run_cli_command(["volume", "get", vol_name, "data/..", str(tmp_path / "existing")], expected_exit_code=2)
+    assert not list(tmp_path.glob("a.txt"))
+
+
+@pytest.mark.parametrize(
+    "remote_path",
+    [r"..\outside.txt", r"C:\x\drive.txt", r"\\server\share\x", "foo.txt:stream", "trailing.", "NUL"],
+)
+def test_volume_get_windows_invalid_names(servicer, set_env_client, tmp_path, remote_path):
+    vol_name = _volume_with_files(tmp_path, remote_path)
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"preserve me")
+
+    if platform.system() == "Windows":
+        run_cli_command(
+            ["volume", "get", vol_name, "/", str(destination), "--force"],
+            expected_exit_code=2,
+            expected_stderr=re.escape(f"Cannot download '{remote_path}'"),
+        )
+        assert not list(destination.iterdir())
+    else:
+        # These are ordinary file names on other platforms.
+        run_cli_command(["volume", "get", vol_name, "/", str(destination)])
+        assert (destination / remote_path).read_bytes() == b"contents"
+    assert outside.read_bytes() == b"preserve me"
+
+
+def test_volume_get_windows_invalid_name_outside_local_path(servicer, set_env_client, tmp_path):
+    # A name that is invalid on Windows only matters when it becomes part of the local path.
+    vol_name = _volume_with_files(tmp_path, "we:ird/ok.txt", "a:b.txt")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+
+    run_cli_command(["volume", "get", vol_name, "we:ird/ok.txt", str(destination)])
+    assert (destination / "ok.txt").read_bytes() == b"contents"
+
+    run_cli_command(["volume", "get", vol_name, "a:b.txt", str(destination / "out.txt")])
+    assert (destination / "out.txt").read_bytes() == b"contents"
+
+    run_cli_command(["volume", "get", vol_name, "we:ird", str(destination / "new-dir")])
+    assert (destination / "new-dir" / "ok.txt").read_bytes() == b"contents"
+
+
+@pytest.mark.parametrize(
+    ("name", "valid"),
+    [
+        *(
+            (name, True)
+            for name in ["file.txt", ".hidden", "two words.txt", "...x", "console.log", "com10", "aux_data"]
+        ),
+        # Path separators, drive and stream separators, wildcards and control characters.
+        *((name, False) for name in [r"a\b", "a/b", "a:b", "C:", 'a"b', "a<b", "a>b", "a|b", "a?b", "a*b", "a\tb"]),
+        # Trailing spaces and periods are stripped by Windows, so the name would refer to another file.
+        *((name, False) for name in ["a.", "a ", ".", "..", "...", ".. "]),
+        # Device names, with or without an extension.
+        *((name, False) for name in ["NUL", "nul.txt", "nul .txt", "Con", "COM1", "lpt9.log", "CONIN$", "aux.tar.gz"]),
+        ("", False),
+    ],
+)
+def test_is_valid_windows_name(name, valid):
+    assert _is_valid_windows_name(name) == valid
+
+
+def test_volume_get_empty_directory(servicer, set_env_client, tmp_path):
+    vol_name = "my-test-vol"
+    run_cli_command(["volume", "create", vol_name])
+    dest = tmp_path / "download"
+    run_cli_command(["volume", "get", vol_name, "/", str(dest)])
+    assert dest.is_dir()
+    assert list(dest.iterdir()) == []
 
 
 def test_volume_put_force(servicer, set_env_client):
