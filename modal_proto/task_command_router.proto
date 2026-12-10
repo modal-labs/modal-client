@@ -153,6 +153,28 @@ message TaskContainerWaitResponse {
   modal.client.GenericResult result = 1;
 }
 
+// Error detail for a failed task command.
+message TaskErrorDetail {
+  enum TaskState {
+    TASK_STATE_UNSPECIFIED = 0;
+    TASK_STATE_STARTING = 1;
+    TASK_STATE_RUNNING = 2;
+    TASK_STATE_DRAINING = 3;
+    TASK_STATE_TEARING_DOWN = 4;
+    TASK_STATE_FINISHED = 5;
+  }
+
+  enum RequestProgress {
+    // The request may have started.
+    REQUEST_PROGRESS_UNSPECIFIED = 0;
+    // The task never started the request, so it is safe to send again.
+    REQUEST_PROGRESS_NOT_STARTED = 1;
+  }
+
+  TaskState task_state = 1;
+  RequestProgress request_progress = 2;
+}
+
 message TaskExecPollRequest {
   // The ID of the task running the exec'd command.
   string task_id = 1;
