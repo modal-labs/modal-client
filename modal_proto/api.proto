@@ -2191,6 +2191,7 @@ message EnvironmentListItem {
   optional string created_by = 21;
   optional string created_by_avatar_url = 22;
   optional string created_by_user_id = 23;
+  optional bool is_isolated = 24;
 }
 
 message EnvironmentListResponse {
