@@ -9,6 +9,7 @@ import time
 import typing
 import urllib.parse
 import uuid
+import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -74,6 +75,32 @@ class Subchannel:
             # AbstractHandler doesn't have connection_lost, but Handler does
             return not self.protocol.handler.connection_lost  # type: ignore
         return True
+
+
+# Every name that `ssl.SSLObject.version()` reports for a protocol older than TLS 1.3.
+# Any other name is a newer protocol.
+_TLS_VERSIONS_BELOW_1_3 = frozenset({"SSLv2", "SSLv3", "TLSv1", "TLSv1.1", "TLSv1.2"})
+
+
+def _warn_if_tls_below_1_3(protocol: H2Protocol) -> None:
+    """Warn when a connection negotiated a TLS version older than 1.3."""
+    # grpclib has no public accessor for the transport, and deletes the attribute
+    # when the connection closes, which can happen right after the handshake.
+    transport = getattr(protocol.connection, "_transport", None)
+    if transport is None:
+        return
+    ssl_object = transport.get_extra_info("ssl_object")
+    if ssl_object is None:
+        return
+    version = ssl_object.version()
+    if version not in _TLS_VERSIONS_BELOW_1_3:
+        return
+    # The message doesn't name the server, so Python's default warning filter shows it once per process.
+    warnings.warn(
+        f"The connection to Modal is using {version}. Modal 1.8 will require TLS 1.3 or newer."
+        " Connections fall back to an older TLS version when Python is linked against an OpenSSL build"
+        " without TLS 1.3 support, or when a network proxy that inspects TLS traffic doesn't support TLS 1.3."
+    )
 
 
 class ModalChannel(grpclib.client.Channel):
@@ -152,6 +179,8 @@ class ModalChannel(grpclib.client.Channel):
             raise
         elapsed = time.monotonic() - started_at
         logger.debug(f"Connection to {target} established after {elapsed:.3f}s")
+        if tls:
+            _warn_if_tls_below_1_3(protocol)
         return protocol
 
     async def _open_connection(self) -> H2Protocol:

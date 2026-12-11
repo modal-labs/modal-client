@@ -1,9 +1,13 @@
 # Copyright Modal Labs 2022
 import asyncio
 import builtins
+import datetime
+import ipaddress
 import pytest
+import ssl
 import time
 import urllib.parse
+import warnings
 from unittest import mock
 
 import grpclib.client
@@ -11,6 +15,9 @@ import grpclib.config
 import grpclib.protocol
 import h2.config
 import h2.connection
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from google.protobuf.any_pb2 import Any
 from grpclib import GRPCError, Status
 
@@ -607,6 +614,7 @@ async def test_modal_channel_logs_connection_attempts(connection_type, monkeypat
     protocol = mock.Mock()
     protocol.handler.connection_lost = False
     protocol.connection.is_closing.return_value = False
+    protocol.connection._transport.get_extra_info.return_value = None
     started = asyncio.Event()
     finish = asyncio.Event()
     error = ConnectionResetError()
@@ -786,3 +794,90 @@ async def test_connection_manager_failed_connect_is_not_reused(servicer):
         assert channel is not None
     finally:
         manager.close()
+
+
+@pytest.fixture
+def localhost_tls_contexts(tmp_path):
+    """Server and client TLS contexts for a self-signed certificate valid for 127.0.0.1."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+    cert_path = tmp_path / "cert.pem"
+    key_path = tmp_path / "key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(cert_path, key_path)
+    client_context = ssl.create_default_context(cafile=str(cert_path))
+    return server_context, client_context
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ["server_max_version", "expected_warnings"],
+    [(ssl.TLSVersion.TLSv1_2, 1), (ssl.TLSVersion.TLSv1_3, 0)],
+)
+async def test_modal_channel_warns_when_tls_is_below_1_3(
+    server_max_version, expected_warnings, localhost_tls_contexts, monkeypatch
+):
+    monkeypatch.setattr("modal._utils.proxy_support.get_proxy_url", lambda *args, **kwargs: None)
+    server_context, client_context = localhost_tls_contexts
+    server_context.maximum_version = server_max_version
+
+    async def handle(reader, writer):
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=server_context)
+    port = server.sockets[0].getsockname()[1]
+    channel = ModalChannel("127.0.0.1", port, ssl=client_context)
+    with warnings.catch_warnings(record=True) as caught:
+        # Python's default filter, which shows a warning once per location.
+        warnings.simplefilter("default")
+        try:
+            await channel.__connect__()
+            # A reconnect doesn't repeat the warning.
+            channel.release_connection()
+            await channel.__connect__()
+        finally:
+            channel.close()
+            server.close()
+            await server.wait_closed()
+
+    messages = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+    assert len(messages) == expected_warnings
+    for message in messages:
+        assert "The connection to Modal is using TLSv1.2. Modal 1.8 will require TLS 1.3 or newer." in message
+
+
+@pytest.mark.asyncio
+async def test_modal_channel_does_not_warn_for_tls_newer_than_1_3(monkeypatch):
+    monkeypatch.setattr("modal._utils.proxy_support.get_proxy_url", lambda *args, **kwargs: None)
+    protocol = mock.Mock()
+    protocol.connection._transport.get_extra_info.return_value.version.return_value = "TLSv1.4"
+
+    async def create_connection(*args, **kwargs):
+        return protocol
+
+    monkeypatch.setattr(grpclib.client.Channel, "_create_connection", create_connection)
+    channel = ModalChannel("worker.example", 443, ssl=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            assert await channel.__connect__() is protocol
+        finally:
+            channel.close()
