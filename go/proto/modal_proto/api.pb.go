@@ -46884,6 +46884,7 @@ type OIDCTokenExchangeResponse struct {
 	state                       protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_AccessToken      string                 `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3"`
 	xxx_hidden_ExpiresInSeconds uint32                 `protobuf:"varint,2,opt,name=expires_in_seconds,json=expiresInSeconds,proto3"`
+	xxx_hidden_WorkspaceId      string                 `protobuf:"bytes,3,opt,name=workspace_id,json=workspaceId,proto3"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -46927,6 +46928,13 @@ func (x *OIDCTokenExchangeResponse) GetExpiresInSeconds() uint32 {
 	return 0
 }
 
+func (x *OIDCTokenExchangeResponse) GetWorkspaceId() string {
+	if x != nil {
+		return x.xxx_hidden_WorkspaceId
+	}
+	return ""
+}
+
 func (x *OIDCTokenExchangeResponse) SetAccessToken(v string) {
 	x.xxx_hidden_AccessToken = v
 }
@@ -46935,12 +46943,18 @@ func (x *OIDCTokenExchangeResponse) SetExpiresInSeconds(v uint32) {
 	x.xxx_hidden_ExpiresInSeconds = v
 }
 
+func (x *OIDCTokenExchangeResponse) SetWorkspaceId(v string) {
+	x.xxx_hidden_WorkspaceId = v
+}
+
 type OIDCTokenExchangeResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// Modal access token that acts as the trust's service user.
 	AccessToken      string
 	ExpiresInSeconds uint32
+	// Workspace of the trust's service user.
+	WorkspaceId string
 }
 
 func (b0 OIDCTokenExchangeResponse_builder) Build() *OIDCTokenExchangeResponse {
@@ -46949,6 +46963,7 @@ func (b0 OIDCTokenExchangeResponse_builder) Build() *OIDCTokenExchangeResponse {
 	_, _ = b, x
 	x.xxx_hidden_AccessToken = b.AccessToken
 	x.xxx_hidden_ExpiresInSeconds = b.ExpiresInSeconds
+	x.xxx_hidden_WorkspaceId = b.WorkspaceId
 	return m0
 }
 
@@ -88012,10 +88027,11 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\voutput_type\"e\n" +
 	"\x18OIDCTokenExchangeRequest\x12\"\n" +
 	"\roidc_trust_id\x18\x01 \x01(\tR\voidcTrustId\x12%\n" +
-	"\x0eidentity_token\x18\x02 \x01(\tR\ridentityToken\"l\n" +
+	"\x0eidentity_token\x18\x02 \x01(\tR\ridentityToken\"\x8f\x01\n" +
 	"\x19OIDCTokenExchangeResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12,\n" +
-	"\x12expires_in_seconds\x18\x02 \x01(\rR\x10expiresInSeconds\"\xfa\x03\n" +
+	"\x12expires_in_seconds\x18\x02 \x01(\rR\x10expiresInSeconds\x12!\n" +
+	"\fworkspace_id\x18\x03 \x01(\tR\vworkspaceId\"\xfa\x03\n" +
 	"\x06Object\x12\x1b\n" +
 	"\tobject_id\x18\x01 \x01(\tR\bobjectId\x12`\n" +
 	"\x18function_handle_metadata\x18\x03 \x01(\v2$.modal.client.FunctionHandleMetadataH\x00R\x16functionHandleMetadata\x12W\n" +

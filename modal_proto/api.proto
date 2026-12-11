@@ -3858,6 +3858,8 @@ message OIDCTokenExchangeResponse {
   // Modal access token that acts as the trust's service user.
   string access_token = 1;
   uint32 expires_in_seconds = 2;
+  // Workspace of the trust's service user.
+  string workspace_id = 3;
 }
 
 message Object {
