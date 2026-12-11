@@ -5609,10 +5609,9 @@ message SxSandboxCreateResponse {
 }
 
 message SxSandboxGetRequest {
-  oneof lookup {
-    string sx_id = 1;
-    SxSandboxNameLookup name = 2;
-  }
+  reserved 2;
+  reserved "name";
+  string sx_id = 1;
 }
 
 message SxSandboxGetResponse {
@@ -5648,12 +5647,6 @@ message SxSandboxInfo {
   google.protobuf.Timestamp created_at = 11;
   // Empty if the SX Sandbox has no name.
   string name = 12;
-}
-
-message SxSandboxNameLookup {
-  string app_name = 1;
-  string environment_name = 2;
-  string name = 3;
 }
 
 message SxSandboxPauseRequest {

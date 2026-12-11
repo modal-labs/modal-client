@@ -367,7 +367,7 @@ func runErr(ctx context.Context, p *sandboxImplPersistent, op func(session *sand
 // the session itself.
 func (p *sandboxImplPersistent) getCurrentSessionID(ctx context.Context) (string, error) {
 	resp, err := p.client.cpClient.SxSandboxGet(ctx, pb.SxSandboxGetRequest_builder{
-		SxId: &p.id,
+		SxId: p.id,
 	}.Build())
 	if err != nil {
 		return "", err
@@ -493,7 +493,7 @@ func (p *sandboxImplPersistent) outputStream(fd pb.FileDescriptor) io.ReadCloser
 // change, so reading them never resumes it.
 func (p *sandboxImplPersistent) getTags(ctx context.Context) (map[string]string, error) {
 	resp, err := p.client.cpClient.SxSandboxGet(ctx, pb.SxSandboxGetRequest_builder{
-		SxId: &p.id,
+		SxId: p.id,
 	}.Build())
 	if err != nil {
 		return nil, err
