@@ -4533,7 +4533,7 @@ message SandboxCreateV2Response {
 message SandboxEntry {
   oneof kind {
     SandboxInfo sandbox = 1;
-    SxSandboxInfo persistent_sandbox = 2;
+    SxSandboxInfo sx_sandbox = 2;
   }
 }
 

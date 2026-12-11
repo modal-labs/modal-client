@@ -53656,10 +53656,10 @@ func (x *SandboxEntry) GetSandbox() *SandboxInfo {
 	return nil
 }
 
-func (x *SandboxEntry) GetPersistentSandbox() *SxSandboxInfo {
+func (x *SandboxEntry) GetSxSandbox() *SxSandboxInfo {
 	if x != nil {
-		if x, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox); ok {
-			return x.PersistentSandbox
+		if x, ok := x.xxx_hidden_Kind.(*sandboxEntry_SxSandbox); ok {
+			return x.SxSandbox
 		}
 	}
 	return nil
@@ -53673,12 +53673,12 @@ func (x *SandboxEntry) SetSandbox(v *SandboxInfo) {
 	x.xxx_hidden_Kind = &sandboxEntry_Sandbox{v}
 }
 
-func (x *SandboxEntry) SetPersistentSandbox(v *SxSandboxInfo) {
+func (x *SandboxEntry) SetSxSandbox(v *SxSandboxInfo) {
 	if v == nil {
 		x.xxx_hidden_Kind = nil
 		return
 	}
-	x.xxx_hidden_Kind = &sandboxEntry_PersistentSandbox{v}
+	x.xxx_hidden_Kind = &sandboxEntry_SxSandbox{v}
 }
 
 func (x *SandboxEntry) HasKind() bool {
@@ -53696,11 +53696,11 @@ func (x *SandboxEntry) HasSandbox() bool {
 	return ok
 }
 
-func (x *SandboxEntry) HasPersistentSandbox() bool {
+func (x *SandboxEntry) HasSxSandbox() bool {
 	if x == nil {
 		return false
 	}
-	_, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox)
+	_, ok := x.xxx_hidden_Kind.(*sandboxEntry_SxSandbox)
 	return ok
 }
 
@@ -53714,15 +53714,15 @@ func (x *SandboxEntry) ClearSandbox() {
 	}
 }
 
-func (x *SandboxEntry) ClearPersistentSandbox() {
-	if _, ok := x.xxx_hidden_Kind.(*sandboxEntry_PersistentSandbox); ok {
+func (x *SandboxEntry) ClearSxSandbox() {
+	if _, ok := x.xxx_hidden_Kind.(*sandboxEntry_SxSandbox); ok {
 		x.xxx_hidden_Kind = nil
 	}
 }
 
 const SandboxEntry_Kind_not_set_case case_SandboxEntry_Kind = 0
 const SandboxEntry_Sandbox_case case_SandboxEntry_Kind = 1
-const SandboxEntry_PersistentSandbox_case case_SandboxEntry_Kind = 2
+const SandboxEntry_SxSandbox_case case_SandboxEntry_Kind = 2
 
 func (x *SandboxEntry) WhichKind() case_SandboxEntry_Kind {
 	if x == nil {
@@ -53731,8 +53731,8 @@ func (x *SandboxEntry) WhichKind() case_SandboxEntry_Kind {
 	switch x.xxx_hidden_Kind.(type) {
 	case *sandboxEntry_Sandbox:
 		return SandboxEntry_Sandbox_case
-	case *sandboxEntry_PersistentSandbox:
-		return SandboxEntry_PersistentSandbox_case
+	case *sandboxEntry_SxSandbox:
+		return SandboxEntry_SxSandbox_case
 	default:
 		return SandboxEntry_Kind_not_set_case
 	}
@@ -53742,8 +53742,8 @@ type SandboxEntry_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	// Fields of oneof xxx_hidden_Kind:
-	Sandbox           *SandboxInfo
-	PersistentSandbox *SxSandboxInfo
+	Sandbox   *SandboxInfo
+	SxSandbox *SxSandboxInfo
 	// -- end of xxx_hidden_Kind
 }
 
@@ -53754,8 +53754,8 @@ func (b0 SandboxEntry_builder) Build() *SandboxEntry {
 	if b.Sandbox != nil {
 		x.xxx_hidden_Kind = &sandboxEntry_Sandbox{b.Sandbox}
 	}
-	if b.PersistentSandbox != nil {
-		x.xxx_hidden_Kind = &sandboxEntry_PersistentSandbox{b.PersistentSandbox}
+	if b.SxSandbox != nil {
+		x.xxx_hidden_Kind = &sandboxEntry_SxSandbox{b.SxSandbox}
 	}
 	return m0
 }
@@ -53778,13 +53778,13 @@ type sandboxEntry_Sandbox struct {
 	Sandbox *SandboxInfo `protobuf:"bytes,1,opt,name=sandbox,proto3,oneof"`
 }
 
-type sandboxEntry_PersistentSandbox struct {
-	PersistentSandbox *SxSandboxInfo `protobuf:"bytes,2,opt,name=persistent_sandbox,json=persistentSandbox,proto3,oneof"`
+type sandboxEntry_SxSandbox struct {
+	SxSandbox *SxSandboxInfo `protobuf:"bytes,2,opt,name=sx_sandbox,json=sxSandbox,proto3,oneof"`
 }
 
 func (*sandboxEntry_Sandbox) isSandboxEntry_Kind() {}
 
-func (*sandboxEntry_PersistentSandbox) isSandboxEntry_Kind() {}
+func (*sandboxEntry_SxSandbox) isSandboxEntry_Kind() {}
 
 type SandboxEvent struct {
 	state                 protoimpl.MessageState    `protogen:"opaque.v1"`
@@ -88296,10 +88296,11 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12?\n" +
 	"\bmetadata\x18\x04 \x01(\v2#.modal.client.SandboxHandleMetadataR\bmetadata\x12U\n" +
 	"\x15command_router_access\x18\x05 \x01(\v2!.modal.client.CommandRouterAccessR\x13commandRouterAccess\x12#\n" +
-	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\x9b\x01\n" +
+	"\rsandbox_token\x18\x06 \x01(\tR\fsandboxToken\"\x8b\x01\n" +
 	"\fSandboxEntry\x125\n" +
-	"\asandbox\x18\x01 \x01(\v2\x19.modal.client.SandboxInfoH\x00R\asandbox\x12L\n" +
-	"\x12persistent_sandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoH\x00R\x11persistentSandboxB\x06\n" +
+	"\asandbox\x18\x01 \x01(\v2\x19.modal.client.SandboxInfoH\x00R\asandbox\x12<\n" +
+	"\n" +
+	"sx_sandbox\x18\x02 \x01(\v2\x1b.modal.client.SxSandboxInfoH\x00R\tsxSandboxB\x06\n" +
 	"\x04kind\"\xbc\x01\n" +
 	"\fSandboxEvent\x124\n" +
 	"\x04exec\x18\x01 \x01(\v2\x1e.modal.client.SandboxExecEventH\x00R\x04exec\x121\n" +
@@ -91760,7 +91761,7 @@ var file_modal_proto_api_proto_depIdxs = []int32{
 	543,  // 495: modal.client.SandboxCreateV2Response.metadata:type_name -> modal.client.SandboxHandleMetadata
 	190,  // 496: modal.client.SandboxCreateV2Response.command_router_access:type_name -> modal.client.CommandRouterAccess
 	545,  // 497: modal.client.SandboxEntry.sandbox:type_name -> modal.client.SandboxInfo
-	653,  // 498: modal.client.SandboxEntry.persistent_sandbox:type_name -> modal.client.SxSandboxInfo
+	653,  // 498: modal.client.SandboxEntry.sx_sandbox:type_name -> modal.client.SxSandboxInfo
 	519,  // 499: modal.client.SandboxEvent.exec:type_name -> modal.client.SandboxExecEvent
 	579,  // 500: modal.client.SandboxEvent.tcp:type_name -> modal.client.SandboxTcpEvent
 	544,  // 501: modal.client.SandboxEvent.http:type_name -> modal.client.SandboxHttpEvent
@@ -92836,7 +92837,7 @@ func file_modal_proto_api_proto_init() {
 	file_modal_proto_api_proto_msgTypes[436].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[442].OneofWrappers = []any{
 		(*sandboxEntry_Sandbox)(nil),
-		(*sandboxEntry_PersistentSandbox)(nil),
+		(*sandboxEntry_SxSandbox)(nil),
 	}
 	file_modal_proto_api_proto_msgTypes[443].OneofWrappers = []any{
 		(*sandboxEvent_Exec)(nil),
