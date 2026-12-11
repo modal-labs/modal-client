@@ -1141,6 +1141,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.sandbox_stats_requests: list[api_pb2.SandboxGetTimeRangeStatsRequest] = []
         self.sandbox_stats_pages = 1
         self.sandbox_get_stats: dict[str, api_pb2.SandboxGetStatsResponse] = {}
+        self.sandbox_events_requests: list[api_pb2.SandboxGetEventsRequest] = []
+        self.sandbox_events_pages: dict[str, api_pb2.SandboxGetEventsResponse] = {}
         self.sandbox_stats_throttle_remaining = 0
         self.sandbox_names: dict[str, str] = {}
         self.sandbox_outbound_policies: dict[str, api_pb2.OutboundPolicy] = {}
@@ -3880,6 +3882,11 @@ class MockClientServicer(api_grpc.ModalClientBase):
         await stream.send_message(
             api_pb2.SandboxTagsGetResponse(tags=[api_pb2.SandboxTag(tag_name=k, tag_value=v) for k, v in tags.items()])
         )
+
+    async def SandboxGetEvents(self, stream):
+        request: api_pb2.SandboxGetEventsRequest = await stream.recv_message()
+        self.sandbox_events_requests.append(request)
+        await stream.send_message(self.sandbox_events_pages.get(request.page_token, api_pb2.SandboxGetEventsResponse()))
 
     async def SandboxGetStats(self, stream):
         request: api_pb2.SandboxGetStatsRequest = await stream.recv_message()

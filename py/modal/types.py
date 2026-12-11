@@ -11,11 +11,20 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Iterable, Literal, Optional, TypedDict, TypeVar
 
 import typing_extensions
+from google.protobuf.message import Message
+from google.protobuf.timestamp_pb2 import Timestamp
 
 from modal_proto import api_pb2
 
 if TYPE_CHECKING:
     from .secret import Secret
+
+
+def _parse_ip_address(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(value)
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -64,10 +73,6 @@ class AuditEvent:
             metadata = json.loads(entry.metadata_json) if entry.metadata_json else {}
         except ValueError:
             metadata = entry.metadata_json
-        try:
-            ip_address = ipaddress.ip_address(entry.context.ip_address)
-        except ValueError:
-            ip_address = None
         return cls(
             id=entry.id,
             timestamp=entry.event_at_timestamp.ToDatetime(tzinfo=UTC),
@@ -80,7 +85,7 @@ class AuditEvent:
                 environment_id=entry.context.environment_id,
                 environment_name=entry.context.environment_name,
                 source=entry.context.source,
-                ip_address=ip_address,
+                ip_address=_parse_ip_address(entry.context.ip_address),
             ),
             metadata=metadata,
         )
@@ -849,6 +854,129 @@ class BillingReportItem:
             cost_by_resource={k: Decimal(v) for k, v in pb_item.cost_by_resource.items()},
             tags=dict(pb_item.tags),
         )
+
+
+def _optional_field(pb: Message, field: str) -> Any:
+    return getattr(pb, field) if pb.HasField(field) else None
+
+
+def _optional_timestamp(pb: Message, field: str) -> datetime | None:
+    timestamp: Timestamp | None = _optional_field(pb, field)
+    return timestamp.ToDatetime(tzinfo=UTC) if timestamp is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxExecEvent:
+    """A Sandbox command execution. `command` is only the first argument (argv[0])."""
+
+    command: str
+    exit_code: int | None
+    bytes_in: int | None
+    bytes_stdout: int | None
+    bytes_stderr: int | None
+    received_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    type: Literal["exec"] = field(default="exec", init=False, repr=False)
+
+    @property
+    def duration(self) -> timedelta | None:
+        if self.started_at is None or self.finished_at is None:
+            return None
+        return self.finished_at - self.started_at
+
+    @classmethod
+    def _from_proto(cls, pb: api_pb2.SandboxExecEvent) -> "SandboxExecEvent":
+        return cls(
+            command=pb.command,
+            exit_code=_optional_field(pb, "exit_code"),
+            bytes_in=_optional_field(pb, "bytes_in"),
+            bytes_stdout=_optional_field(pb, "bytes_stdout"),
+            bytes_stderr=_optional_field(pb, "bytes_stderr"),
+            received_at=pb.received_at.ToDatetime(tzinfo=UTC),
+            started_at=_optional_timestamp(pb, "started_at"),
+            finished_at=_optional_timestamp(pb, "finished_at"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxTCPEvent:
+    """A TCP connection received by a Sandbox."""
+
+    source_ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None
+    """The client's IP address, or `None` if it was not recorded or could not be parsed."""
+    port: int
+    bytes_in: int | None
+    bytes_out: int | None
+    error_reason: str | None
+    received_at: datetime
+    connected_at: datetime | None
+    closed_at: datetime | None
+    type: Literal["tcp"] = field(default="tcp", init=False, repr=False)
+
+    @property
+    def duration(self) -> timedelta | None:
+        return self.closed_at - self.received_at if self.closed_at is not None else None
+
+    @classmethod
+    def _from_proto(cls, pb: api_pb2.SandboxTcpEvent) -> "SandboxTCPEvent":
+        return cls(
+            source_ip=_parse_ip_address(pb.source_ip),
+            port=pb.port,
+            bytes_in=_optional_field(pb, "bytes_in"),
+            bytes_out=_optional_field(pb, "bytes_out"),
+            error_reason=_optional_field(pb, "error_reason"),
+            received_at=pb.received_at.ToDatetime(tzinfo=UTC),
+            connected_at=_optional_timestamp(pb, "connected_at"),
+            closed_at=_optional_timestamp(pb, "closed_at"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SandboxHTTPEvent:
+    """An HTTP request received by a Sandbox. `path` excludes the query string."""
+
+    method: str
+    path: str
+    status_code: int | None
+    source_ip: ipaddress.IPv4Address | ipaddress.IPv6Address | None
+    """The client's IP address, or `None` if it was not recorded or could not be parsed."""
+    port: int
+    bytes_in: int | None
+    bytes_out: int | None
+    received_at: datetime
+    connected_at: datetime | None
+    upgraded_at: datetime | None
+    finished_at: datetime | None
+    type: Literal["http"] = field(default="http", init=False, repr=False)
+
+    @property
+    def duration(self) -> timedelta | None:
+        return self.finished_at - self.received_at if self.finished_at is not None else None
+
+    @property
+    def websocket(self) -> bool:
+        """Whether the request was upgraded to a WebSocket connection."""
+        return self.upgraded_at is not None
+
+    @classmethod
+    def _from_proto(cls, pb: api_pb2.SandboxHttpEvent) -> "SandboxHTTPEvent":
+        return cls(
+            method=pb.method,
+            path=pb.path,
+            status_code=_optional_field(pb, "status_code"),
+            source_ip=_parse_ip_address(pb.source_ip),
+            port=pb.port,
+            bytes_in=_optional_field(pb, "bytes_in"),
+            bytes_out=_optional_field(pb, "bytes_out"),
+            received_at=pb.received_at.ToDatetime(tzinfo=UTC),
+            connected_at=_optional_timestamp(pb, "connected_at"),
+            upgraded_at=_optional_timestamp(pb, "upgraded_at"),
+            finished_at=_optional_timestamp(pb, "finished_at"),
+        )
+
+
+SandboxEvent = SandboxExecEvent | SandboxTCPEvent | SandboxHTTPEvent
 
 
 @dataclass(slots=True, frozen=True)

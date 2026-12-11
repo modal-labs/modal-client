@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- Added `Sandbox.events.fetch()` and `Sandbox.events.tail()` to inspect exec, TCP, and HTTP activity in a Sandbox.
 - The SDK now issues a warning when a connection to Modal negotiates a TLS version older than 1.3. This will be a breaking change in Modal 1.8, which will require TLS 1.3 or newer and refuse to connect with an older version. Connections fall back to an older version when Python is linked against an OpenSSL build without TLS 1.3 support, or when a network proxy that inspects TLS traffic doesn't support TLS 1.3.
 - `Sandbox.set_tags()` raises `ConflictError` on a terminated Sandbox; any existing tags can still be read with `get_tags()`.
 - When a Function restores from a memory snapshot, it unsets keys removed from an attached Secret if their environment variables still hold the original Secret values. It preserves values the application changed.

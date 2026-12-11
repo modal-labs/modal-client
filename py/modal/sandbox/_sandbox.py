@@ -49,6 +49,7 @@ from ._common import (
     check_outbound_policy_type,
     default_pty_info,
 )
+from ._events import _SandboxEvents
 from ._filesystem import _SandboxFilesystem
 from ._impl_persistent import SandboxImplPersistent
 from ._impl_v1 import SandboxImplV1, command_router_access_fetcher as v1_command_router_access_fetcher
@@ -1326,6 +1327,19 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             snapshot, client, override_type=override_type, name_override=name_override
         )
         return _Sandbox._from_impl(impl)
+
+    @property
+    def events(self) -> _SandboxEvents:
+        """Namespace for fetching exec, TCP, and HTTP activity in a Sandbox."""
+        self._ensure_attached()
+        if isinstance(self._impl, SandboxImplPersistent):
+            raise NotImplementedError("Events aren't supported for persistent Sandboxes yet.")
+
+        async def get_client() -> _Client:
+            self._ensure_attached()
+            return await self._impl._get_client()
+
+        return _SandboxEvents(self.object_id, get_client)
 
     @property
     def filesystem(self) -> _SandboxFilesystem:
