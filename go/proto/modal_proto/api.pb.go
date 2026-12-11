@@ -22679,6 +22679,7 @@ func (x *EndpointCreateRequest) GetSharedEndpointNoticeAcknowledged() bool {
 	return false
 }
 
+// Deprecated: Marked as deprecated in modal_proto/api.proto.
 func (x *EndpointCreateRequest) GetRecipeId() string {
 	if x != nil {
 		if x.xxx_hidden_RecipeId != nil {
@@ -22750,6 +22751,7 @@ func (x *EndpointCreateRequest) SetSharedEndpointNoticeAcknowledged(v bool) {
 	x.xxx_hidden_SharedEndpointNoticeAcknowledged = v
 }
 
+// Deprecated: Marked as deprecated in modal_proto/api.proto.
 func (x *EndpointCreateRequest) SetRecipeId(v string) {
 	x.xxx_hidden_RecipeId = &v
 	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 11, 14)
@@ -22778,6 +22780,7 @@ func (x *EndpointCreateRequest) HasModel() bool {
 	return x.xxx_hidden_Model != nil
 }
 
+// Deprecated: Marked as deprecated in modal_proto/api.proto.
 func (x *EndpointCreateRequest) HasRecipeId() bool {
 	if x == nil {
 		return false
@@ -22807,6 +22810,7 @@ func (x *EndpointCreateRequest) ClearModel() {
 	x.xxx_hidden_Model = nil
 }
 
+// Deprecated: Marked as deprecated in modal_proto/api.proto.
 func (x *EndpointCreateRequest) ClearRecipeId() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 11)
 	x.xxx_hidden_RecipeId = nil
@@ -22835,12 +22839,14 @@ type EndpointCreateRequest_builder struct {
 	Unauthenticated                  bool
 	ServingMode                      EndpointServingMode
 	SharedEndpointNoticeAcknowledged bool
-	// Requires Modal admin access. Dedicated endpoints only; must match model.
+	// Retired. Set values are rejected to avoid silently deploying another recipe.
+	//
+	// Deprecated: Marked as deprecated in modal_proto/api.proto.
 	RecipeId *string
 	// Dedicated endpoints only. Fields that are set override the model's default autoscaling
 	// configuration. Target concurrency and scaledown rate limits are not supported.
 	AutoscalerSettings *AutoscalerSettings
-	// Requires Modal admin access. Dedicated endpoints only; mutually exclusive with recipe_id.
+	// Requires Modal admin access. Dedicated endpoints only.
 	FrontierRecipeJson *string
 }
 
@@ -86379,7 +86385,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\bexplicit\x18\x03 \x01(\v27.modal.client.EndpointComputeRegionSpec.ExplicitRegionsH\x00R\bexplicit\x1a+\n" +
 	"\x0fExplicitRegions\x12\x18\n" +
 	"\aregions\x18\x01 \x03(\tR\aregionsB\v\n" +
-	"\tplacement\"\xea\x06\n" +
+	"\tplacement\"\xee\x06\n" +
 	"\x15EndpointCreateRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12#\n" +
@@ -86392,8 +86398,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x0funauthenticated\x18\t \x01(\bR\x0funauthenticated\x12D\n" +
 	"\fserving_mode\x18\n" +
 	" \x01(\x0e2!.modal.client.EndpointServingModeR\vservingMode\x12M\n" +
-	"#shared_endpoint_notice_acknowledged\x18\v \x01(\bR sharedEndpointNoticeAcknowledged\x12 \n" +
-	"\trecipe_id\x18\f \x01(\tH\x00R\brecipeId\x88\x01\x01\x12V\n" +
+	"#shared_endpoint_notice_acknowledged\x18\v \x01(\bR sharedEndpointNoticeAcknowledged\x12$\n" +
+	"\trecipe_id\x18\f \x01(\tB\x02\x18\x01H\x00R\brecipeId\x88\x01\x01\x12V\n" +
 	"\x13autoscaler_settings\x18\r \x01(\v2 .modal.client.AutoscalerSettingsH\x01R\x12autoscalerSettings\x88\x01\x01\x125\n" +
 	"\x14frontier_recipe_json\x18\x0e \x01(\tH\x02R\x12frontierRecipeJson\x88\x01\x01B\f\n" +
 	"\n" +

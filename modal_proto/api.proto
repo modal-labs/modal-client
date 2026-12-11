@@ -1885,12 +1885,12 @@ message EndpointCreateRequest {
   bool unauthenticated = 9;
   EndpointServingMode serving_mode = 10;
   bool shared_endpoint_notice_acknowledged = 11;
-  // Requires Modal admin access. Dedicated endpoints only; must match model.
-  optional string recipe_id = 12;
+  // Retired. Set values are rejected to avoid silently deploying another recipe.
+  optional string recipe_id = 12 [deprecated = true];
   // Dedicated endpoints only. Fields that are set override the model's default autoscaling
   // configuration. Target concurrency and scaledown rate limits are not supported.
   optional AutoscalerSettings autoscaler_settings = 13;
-  // Requires Modal admin access. Dedicated endpoints only; mutually exclusive with recipe_id.
+  // Requires Modal admin access. Dedicated endpoints only.
   optional string frontier_recipe_json = 14;
 }
 
