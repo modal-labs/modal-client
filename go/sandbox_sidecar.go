@@ -557,6 +557,8 @@ func (c *SidecarContainer) MountImage(ctx context.Context, path string, image *I
 		return err
 	}
 	request, err := buildTaskMountDirectoryRequestProto(
+		ctx,
+		c.sandbox.client.logger,
 		taskID,
 		path,
 		imageID,
@@ -609,6 +611,8 @@ func (c *SidecarContainer) SnapshotDirectory(ctx context.Context, path string, p
 		return nil, err
 	}
 	request, err := buildTaskSnapshotDirectoryRequestProto(
+		ctx,
+		c.sandbox.client.logger,
 		taskID,
 		path,
 		uuid.NewString(),

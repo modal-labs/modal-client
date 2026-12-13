@@ -514,7 +514,7 @@ func snapshotDirectoryViaTcr(ctx context.Context, impl sandboxImpl, path string,
 	}
 
 	// SnapshotId guarantees idempotency under retries.
-	request, err := buildTaskSnapshotDirectoryRequestProto(taskID, path, uuid.NewString(), "", wireTTL, params)
+	request, err := buildTaskSnapshotDirectoryRequestProto(ctx, impl.modalClient().logger, taskID, path, uuid.NewString(), "", wireTTL, params)
 	if err != nil {
 		return nil, err
 	}
@@ -543,7 +543,7 @@ func mountImageViaTcr(ctx context.Context, impl sandboxImpl, path string, image 
 		return err
 	}
 
-	request, err := buildTaskMountDirectoryRequestProto(taskID, path, imageID, "", params)
+	request, err := buildTaskMountDirectoryRequestProto(ctx, impl.modalClient().logger, taskID, path, imageID, "", params)
 	if err != nil {
 		return err
 	}

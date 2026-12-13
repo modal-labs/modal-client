@@ -176,21 +176,31 @@ _CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH = 16
 _CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH = 512
 
 
-def _validate_experimental_encryption_key(key: bytes | None) -> bytes | None:
+def _resolve_encryption_key(
+    encryption_key: bytes | None,
+    experimental_encryption_key: bytes | None,
+) -> bytes | None:
+    if experimental_encryption_key is not None:
+        if encryption_key is not None:
+            raise InvalidError("Cannot specify both `encryption_key` and `_experimental_encryption_key`.")
+        deprecation_warning(
+            (2026, 12, 8), "The `_experimental_encryption_key` parameter is deprecated. Use `encryption_key` instead."
+        )
+        return experimental_encryption_key
+    return encryption_key
+
+
+def _validate_encryption_key(key: bytes | None) -> bytes | None:
     if key is None:
         return None
     if not isinstance(key, bytes):
-        raise TypeError("_experimental_encryption_key must be bytes")
+        raise TypeError("encryption_key must be bytes")
     if len(key) == 0:
-        raise InvalidError("_experimental_encryption_key must not be empty")
+        raise InvalidError("encryption_key must not be empty")
     if len(key) < _CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH:
-        raise InvalidError(
-            f"_experimental_encryption_key must be at least {_CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH} bytes"
-        )
+        raise InvalidError(f"encryption_key must be at least {_CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH} bytes")
     if len(key) > _CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH:
-        raise InvalidError(
-            f"_experimental_encryption_key must be at most {_CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH} bytes"
-        )
+        raise InvalidError(f"encryption_key must be at most {_CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH} bytes")
     return key
 
 
@@ -1129,7 +1139,7 @@ async def mount_image_via_tcr(
         task_id=task_id,
         path=path_bytes,
         image_id=image_id,
-        customer_supplied_encryption_key=_validate_experimental_encryption_key(encryption_key),
+        customer_supplied_encryption_key=_validate_encryption_key(encryption_key),
         container_id=container_id,
     )
     await command_router_client.mount_image(req)
@@ -1160,7 +1170,7 @@ async def snapshot_directory_via_tcr(
         path=path_bytes,
         snapshot_id=str(uuid.uuid4()),
         ttl_seconds=wire_ttl_seconds,
-        customer_supplied_encryption_key=_validate_experimental_encryption_key(encryption_key),
+        customer_supplied_encryption_key=_validate_encryption_key(encryption_key),
         container_id=container_id,
     )
     res = await command_router_client.snapshot_directory(req, timeout=float(timeout))

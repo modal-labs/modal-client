@@ -581,6 +581,7 @@ export class SidecarContainer {
         imageId,
         params,
         this.containerId,
+        this.#access.client.logger,
       ),
     );
   }
@@ -636,6 +637,7 @@ export class SidecarContainer {
         resolveTtlSeconds(params?.ttlMs),
         params,
         this.containerId,
+        this.#access.client.logger,
       ),
       { timeoutMs },
     );

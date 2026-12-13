@@ -134,7 +134,7 @@ test("SandboxSnapshotDirectoryCustomerSuppliedEncryptionKeyTransitions", async (
     textEncoder.encode("source"),
   );
   const csekSnapshot = await sb1.snapshotDirectory("/tmp/csek-state", {
-    experimentalEncryptionKey: csek1,
+    encryptionKey: csek1,
   });
   expect(csekSnapshot.imageId).toMatch(/^im-/);
 
@@ -142,7 +142,7 @@ test("SandboxSnapshotDirectoryCustomerSuppliedEncryptionKeyTransitions", async (
   onTestFinished(async () => await sb2.terminate());
   await (await sb2.exec(["mkdir", "-p", "/mnt/csek-state"])).wait();
   await sb2.mountImage("/mnt/csek-state", csekSnapshot, {
-    experimentalEncryptionKey: csek1,
+    encryptionKey: csek1,
   });
   expect(
     textDecoder.decode(await readRemoteFile(sb2, "/mnt/csek-state/source.txt")),
@@ -175,7 +175,7 @@ test("SandboxSnapshotDirectoryCustomerSuppliedEncryptionKeyTransitions", async (
     textEncoder.encode("modal base overlay"),
   );
   const csekSnapshot2 = await sb3.snapshotDirectory("/mnt/modal-managed", {
-    experimentalEncryptionKey: csek2,
+    encryptionKey: csek2,
   });
   expect(csekSnapshot2.imageId).toMatch(/^im-/);
 
@@ -183,7 +183,7 @@ test("SandboxSnapshotDirectoryCustomerSuppliedEncryptionKeyTransitions", async (
   onTestFinished(async () => await sb4.terminate());
   await (await sb4.exec(["mkdir", "-p", "/mnt/csek-state-2"])).wait();
   await sb4.mountImage("/mnt/csek-state-2", csekSnapshot2, {
-    experimentalEncryptionKey: csek2,
+    encryptionKey: csek2,
   });
   expect(
     textDecoder.decode(

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 const (
@@ -895,21 +896,21 @@ func TestValidateExecArgsWithArgsExceedingArgMax(t *testing.T) {
 	g.Expect(err.Error()).To(gomega.ContainSubstring("Total length of CMD arguments must be less than"))
 }
 
-func TestValidateExperimentalEncryptionKey(t *testing.T) {
+func TestValidateEncryptionKey(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 
 	key := bytes.Repeat([]byte{7}, 16)
-	validatedKey, err := validateExperimentalEncryptionKey(key)
+	validatedKey, err := validateEncryptionKey(key)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(validatedKey).To(gomega.Equal(key))
 
-	validatedKey, err = validateExperimentalEncryptionKey(nil)
+	validatedKey, err = validateEncryptionKey(nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(validatedKey).To(gomega.BeNil())
 
 	for _, keyLength := range []int{0, 15, 513} {
-		_, err = validateExperimentalEncryptionKey(bytes.Repeat([]byte{1}, keyLength))
+		_, err = validateEncryptionKey(bytes.Repeat([]byte{1}, keyLength))
 		g.Expect(err).To(gomega.HaveOccurred())
 		g.Expect(err.Error()).To(gomega.ContainSubstring("between 16 and 512 bytes"))
 		var invalidErr InvalidError
@@ -936,13 +937,13 @@ func TestResolveMountImageID(t *testing.T) {
 	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue())
 }
 
-func TestTaskMountDirectoryRequestProtoWithExperimentalEncryptionKey(t *testing.T) {
+func TestTaskMountDirectoryRequestProtoWithEncryptionKey(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	key := bytes.Repeat([]byte{1}, 16)
 
-	req, err := buildTaskMountDirectoryRequestProto("ta-123", "/mnt/data", "im-123", "sb-test-ctr-SIDECAR123", &SandboxMountImageParams{
-		ExperimentalEncryptionKey: key,
+	req, err := buildTaskMountDirectoryRequestProto(t.Context(), nil, "ta-123", "/mnt/data", "im-123", "sb-test-ctr-SIDECAR123", &SandboxMountImageParams{
+		EncryptionKey: key,
 	})
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(req.GetTaskId()).To(gomega.Equal("ta-123"))
@@ -952,19 +953,19 @@ func TestTaskMountDirectoryRequestProtoWithExperimentalEncryptionKey(t *testing.
 	g.Expect(req.HasCustomerSuppliedEncryptionKey()).To(gomega.BeTrue())
 	g.Expect(req.GetContainerId()).To(gomega.Equal("sb-test-ctr-SIDECAR123"))
 
-	req, err = buildTaskMountDirectoryRequestProto("ta-123", "/mnt/data", "im-123", "", nil)
+	req, err = buildTaskMountDirectoryRequestProto(t.Context(), nil, "ta-123", "/mnt/data", "im-123", "", nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(req.HasCustomerSuppliedEncryptionKey()).To(gomega.BeFalse())
 	g.Expect(req.GetContainerId()).To(gomega.BeEmpty())
 }
 
-func TestTaskSnapshotDirectoryRequestProtoWithExperimentalEncryptionKey(t *testing.T) {
+func TestTaskSnapshotDirectoryRequestProtoWithEncryptionKey(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	key := bytes.Repeat([]byte{2}, 32)
 
-	req, err := buildTaskSnapshotDirectoryRequestProto("ta-123", "/mnt/data", "snapshot-123", "sb-test-ctr-SIDECAR123", 3600, &SandboxSnapshotDirectoryParams{
-		ExperimentalEncryptionKey: key,
+	req, err := buildTaskSnapshotDirectoryRequestProto(t.Context(), nil, "ta-123", "/mnt/data", "snapshot-123", "sb-test-ctr-SIDECAR123", 3600, &SandboxSnapshotDirectoryParams{
+		EncryptionKey: key,
 	})
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(req.GetTaskId()).To(gomega.Equal("ta-123"))
@@ -975,10 +976,43 @@ func TestTaskSnapshotDirectoryRequestProtoWithExperimentalEncryptionKey(t *testi
 	g.Expect(req.HasCustomerSuppliedEncryptionKey()).To(gomega.BeTrue())
 	g.Expect(req.GetContainerId()).To(gomega.Equal("sb-test-ctr-SIDECAR123"))
 
-	req, err = buildTaskSnapshotDirectoryRequestProto("ta-123", "/mnt/data", "snapshot-123", "", 3600, nil)
+	req, err = buildTaskSnapshotDirectoryRequestProto(t.Context(), nil, "ta-123", "/mnt/data", "snapshot-123", "", 3600, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(req.HasCustomerSuppliedEncryptionKey()).To(gomega.BeFalse())
 	g.Expect(req.GetContainerId()).To(gomega.BeEmpty())
+}
+
+type mockMountDirectoryStub struct {
+	pb.TaskCommandRouterClient
+	request *pb.TaskMountDirectoryRequest
+}
+
+func (m *mockMountDirectoryStub) TaskMountDirectory(_ context.Context, req *pb.TaskMountDirectoryRequest, _ ...grpc.CallOption) (*emptypb.Empty, error) {
+	m.request = req
+	return &emptypb.Empty{}, nil
+}
+
+func TestDeprecatedEncryptionKeyAlias(t *testing.T) {
+	t.Cleanup(func() { warnedDeprecations.Delete("ExperimentalEncryptionKey") })
+	g := gomega.NewWithT(t)
+	key := bytes.Repeat([]byte{3}, 16)
+	var logs bytes.Buffer
+	stub := &mockMountDirectoryStub{}
+	sb := newReadinessSandbox(t, sandboxVersionV2, stub)
+	sb.client.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	params := &SandboxMountImageParams{
+		ExperimentalEncryptionKey: key, //nolint:staticcheck // Exercise the deprecated alias.
+	}
+	image := &Image{ImageID: "im-123"}
+
+	g.Expect(sb.MountImage(t.Context(), "/mnt/data", image, params)).To(gomega.Succeed())
+	g.Expect(stub.request.GetCustomerSuppliedEncryptionKey()).To(gomega.Equal(key))
+	g.Expect(logs.String()).To(gomega.ContainSubstring("ExperimentalEncryptionKey is deprecated; use EncryptionKey instead"))
+
+	params.EncryptionKey = key
+	g.Expect(sb.MountImage(t.Context(), "/mnt/data", image, params)).To(
+		gomega.MatchError(gomega.ContainSubstring("cannot specify both EncryptionKey and ExperimentalEncryptionKey")),
+	)
 }
 
 func TestSandboxCreateRequestProto_WithCPUAndCPULimit(t *testing.T) {

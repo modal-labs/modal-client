@@ -209,7 +209,7 @@ func TestSandboxDirectorySnapshotCustomerSuppliedEncryptionKeyTransitions(t *tes
 
 	g.Expect(writeRemoteFile(ctx, sb1, "/tmp/csek-state/source.txt", []byte("source"))).To(gomega.Succeed())
 	csekSnapshot, err := sb1.SnapshotDirectory(ctx, "/tmp/csek-state", &modal.SandboxSnapshotDirectoryParams{
-		ExperimentalEncryptionKey: csek1,
+		EncryptionKey: csek1,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(csekSnapshot.ImageID).To(gomega.MatchRegexp(`^im-`))
@@ -220,7 +220,7 @@ func TestSandboxDirectorySnapshotCustomerSuppliedEncryptionKeyTransitions(t *tes
 
 	g.Expect(writeRemoteFile(ctx, sb2, "/mnt/csek-state/.keep", []byte{})).To(gomega.Succeed())
 	err = sb2.MountImage(ctx, "/mnt/csek-state", csekSnapshot, &modal.SandboxMountImageParams{
-		ExperimentalEncryptionKey: csek1,
+		EncryptionKey: csek1,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	source, err := readRemoteFile(ctx, sb2, "/mnt/csek-state/source.txt")
@@ -246,7 +246,7 @@ func TestSandboxDirectorySnapshotCustomerSuppliedEncryptionKeyTransitions(t *tes
 	g.Expect(string(csekBase)).To(gomega.Equal("csek base overlay"))
 	g.Expect(writeRemoteFile(ctx, sb3, "/mnt/modal-managed/from-modal-base.txt", []byte("modal base overlay"))).To(gomega.Succeed())
 	csekSnapshot2, err := sb3.SnapshotDirectory(ctx, "/mnt/modal-managed", &modal.SandboxSnapshotDirectoryParams{
-		ExperimentalEncryptionKey: csek2,
+		EncryptionKey: csek2,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(csekSnapshot2.ImageID).To(gomega.MatchRegexp(`^im-`))
@@ -257,7 +257,7 @@ func TestSandboxDirectorySnapshotCustomerSuppliedEncryptionKeyTransitions(t *tes
 
 	g.Expect(writeRemoteFile(ctx, sb4, "/mnt/csek-state-2/.keep", []byte{})).To(gomega.Succeed())
 	err = sb4.MountImage(ctx, "/mnt/csek-state-2", csekSnapshot2, &modal.SandboxMountImageParams{
-		ExperimentalEncryptionKey: csek2,
+		EncryptionKey: csek2,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	source, err = readRemoteFile(ctx, sb4, "/mnt/csek-state-2/source.txt")

@@ -92,7 +92,7 @@ func takeSnapshot(ctx context.Context, mc *modal.Client, app *modal.App, encrypt
 	}
 
 	snapshot, err := sb.SnapshotDirectory(ctx, "/project", &modal.SandboxSnapshotDirectoryParams{
-		ExperimentalEncryptionKey: encryptionKey,
+		EncryptionKey: encryptionKey,
 	})
 	if err != nil {
 		log.Fatalf("Failed to snapshot directory: %v", err)
@@ -124,7 +124,7 @@ func restoreImage(ctx context.Context, mc *modal.Client, app *modal.App, snapsho
 		log.Fatalf("Failed to create mount directory: %v", err)
 	}
 	if err := sb.MountImage(ctx, "/project", snapshot, &modal.SandboxMountImageParams{
-		ExperimentalEncryptionKey: encryptionKey,
+		EncryptionKey: encryptionKey,
 	}); err != nil {
 		log.Fatalf("Failed to mount snapshot: %v", err)
 	}

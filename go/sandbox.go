@@ -828,8 +828,11 @@ type SandboxTunnelsParams struct{}
 
 // SandboxMountImageParams are options for Sandbox.MountImage.
 type SandboxMountImageParams struct {
-	// ExperimentalEncryptionKey is a customer-supplied encryption key used to decrypt the image.
+	// EncryptionKey is a customer-supplied encryption key used to decrypt the image.
 	// Use the same key that encrypted the snapshot.
+	EncryptionKey []byte
+
+	// Deprecated: Use EncryptionKey instead.
 	ExperimentalEncryptionKey []byte
 }
 
@@ -1508,19 +1511,22 @@ type SandboxSnapshotDirectoryParams struct {
 	//
 	// See [NoExpiryTTL].
 	TTL time.Duration
-	// ExperimentalEncryptionKey is a customer-supplied encryption key used to
+	// EncryptionKey is a customer-supplied encryption key used to
 	// encrypt the resulting snapshot. The same key is required when mounting the image.
 	// Modal does not persist the key.
+	EncryptionKey []byte
+
+	// Deprecated: Use EncryptionKey instead.
 	ExperimentalEncryptionKey []byte
 }
 
-func validateExperimentalEncryptionKey(key []byte) ([]byte, error) {
+func validateEncryptionKey(key []byte) ([]byte, error) {
 	if key == nil {
 		return nil, nil
 	}
 	if len(key) < customerSuppliedEncryptionKeyMinLength || len(key) > customerSuppliedEncryptionKeyMaxLength {
 		return nil, InvalidError{Exception: fmt.Sprintf(
-			"experimental encryption key must be between %d and %d bytes, got %d bytes",
+			"encryption key must be between %d and %d bytes, got %d bytes",
 			customerSuppliedEncryptionKeyMinLength,
 			customerSuppliedEncryptionKeyMaxLength,
 			len(key),
@@ -1529,11 +1535,22 @@ func validateExperimentalEncryptionKey(key []byte) ([]byte, error) {
 	return key, nil
 }
 
-func buildTaskMountDirectoryRequestProto(taskID, path, imageID, containerID string, params *SandboxMountImageParams) (*pb.TaskMountDirectoryRequest, error) {
+func resolveEncryptionKey(ctx context.Context, logger *slog.Logger, key, legacyKey []byte) ([]byte, error) {
+	if legacyKey != nil {
+		if key != nil {
+			return nil, InvalidError{Exception: "cannot specify both EncryptionKey and ExperimentalEncryptionKey"}
+		}
+		warnDeprecated(ctx, logger, "ExperimentalEncryptionKey", "ExperimentalEncryptionKey is deprecated; use EncryptionKey instead")
+		key = legacyKey
+	}
+	return validateEncryptionKey(key)
+}
+
+func buildTaskMountDirectoryRequestProto(ctx context.Context, logger *slog.Logger, taskID, path, imageID, containerID string, params *SandboxMountImageParams) (*pb.TaskMountDirectoryRequest, error) {
 	if params == nil {
 		params = &SandboxMountImageParams{}
 	}
-	encryptionKey, err := validateExperimentalEncryptionKey(params.ExperimentalEncryptionKey)
+	encryptionKey, err := resolveEncryptionKey(ctx, logger, params.EncryptionKey, params.ExperimentalEncryptionKey)
 	if err != nil {
 		return nil, err
 	}
@@ -1556,11 +1573,11 @@ func resolveMountImageID(image *Image) (string, error) {
 	return image.ImageID, nil
 }
 
-func buildTaskSnapshotDirectoryRequestProto(taskID, path, snapshotID, containerID string, ttlSeconds int64, params *SandboxSnapshotDirectoryParams) (*pb.TaskSnapshotDirectoryRequest, error) {
+func buildTaskSnapshotDirectoryRequestProto(ctx context.Context, logger *slog.Logger, taskID, path, snapshotID, containerID string, ttlSeconds int64, params *SandboxSnapshotDirectoryParams) (*pb.TaskSnapshotDirectoryRequest, error) {
 	if params == nil {
 		params = &SandboxSnapshotDirectoryParams{}
 	}
-	encryptionKey, err := validateExperimentalEncryptionKey(params.ExperimentalEncryptionKey)
+	encryptionKey, err := resolveEncryptionKey(ctx, logger, params.EncryptionKey, params.ExperimentalEncryptionKey)
 	if err != nil {
 		return nil, err
 	}

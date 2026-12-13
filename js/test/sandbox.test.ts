@@ -13,7 +13,7 @@ import {
   Sandbox,
   SandboxVersion,
   validateExecArgs,
-  validateExperimentalEncryptionKey,
+  validateEncryptionKey,
 } from "../src/sandbox";
 import { newSandboxImpl } from "../src/sandbox_common";
 import { expect, test, onTestFinished, vi } from "vitest";
@@ -3058,26 +3058,51 @@ test("validateExecArgs with args exceeding ARG_MAX", () => {
   );
 });
 
-test("validateExperimentalEncryptionKey", () => {
+test("validateEncryptionKey", () => {
   const key = new Uint8Array(16).fill(7);
-  expect(validateExperimentalEncryptionKey(undefined)).toBeUndefined();
-  expect(validateExperimentalEncryptionKey(key)).toBe(key);
+  expect(validateEncryptionKey(undefined)).toBeUndefined();
+  expect(validateEncryptionKey(key)).toBe(key);
 
-  expect(() => validateExperimentalEncryptionKey("not bytes" as any)).toThrow(
-    TypeError,
-  );
-  expect(() => validateExperimentalEncryptionKey(new Uint8Array(0))).toThrow(
+  expect(() => validateEncryptionKey("not bytes" as any)).toThrow(TypeError);
+  expect(() => validateEncryptionKey(new Uint8Array(0))).toThrow(
     "between 16 and 512 bytes",
   );
-  expect(() => validateExperimentalEncryptionKey(new Uint8Array(15))).toThrow(
+  expect(() => validateEncryptionKey(new Uint8Array(15))).toThrow(
     "between 16 and 512 bytes",
   );
-  expect(() => validateExperimentalEncryptionKey(new Uint8Array(513))).toThrow(
+  expect(() => validateEncryptionKey(new Uint8Array(513))).toThrow(
     "between 16 and 512 bytes",
   );
 });
 
-test("TaskMountDirectoryRequest carries experimental encryption key", () => {
+test("Sandbox.mountImage supports the deprecated encryption key alias", async () => {
+  const { mockClient: mc } = createMockModalClients();
+  const warn = vi.spyOn(mc.logger, "warn").mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  const sb = new Sandbox(
+    newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" }),
+  );
+  const mountDirectory = vi.fn().mockResolvedValue(undefined);
+  mockCommandRouter({ mountDirectory });
+
+  const key = new Uint8Array(16).fill(3);
+  const legacyParams = { experimentalEncryptionKey: key };
+  const image = new Image(mc, "im-built", "");
+  await sb.mountImage("/mnt/data", image, legacyParams);
+  expect(mountDirectory).toHaveBeenCalledWith(
+    expect.objectContaining({ customerSuppliedEncryptionKey: key }),
+  );
+  expect(warn).toHaveBeenCalledWith(
+    "experimentalEncryptionKey is deprecated; use encryptionKey instead.",
+  );
+  await expect(
+    sb.mountImage("/mnt/data", image, { ...legacyParams, encryptionKey: key }),
+  ).rejects.toThrow(
+    "Cannot specify both encryptionKey and experimentalEncryptionKey",
+  );
+});
+
+test("TaskMountDirectoryRequest carries the encryption key", () => {
   const key = new Uint8Array(16).fill(1);
 
   const req = buildTaskMountDirectoryRequestProto(
@@ -3085,7 +3110,7 @@ test("TaskMountDirectoryRequest carries experimental encryption key", () => {
     "/mnt/data",
     "im-123",
     {
-      experimentalEncryptionKey: key,
+      encryptionKey: key,
     },
     "sb-test-ctr-SIDECAR123",
   );
@@ -3104,7 +3129,7 @@ test("TaskMountDirectoryRequest carries experimental encryption key", () => {
   expect(reqWithoutKey.containerId).toBe("");
 });
 
-test("TaskSnapshotDirectoryRequest carries experimental encryption key", () => {
+test("TaskSnapshotDirectoryRequest carries the encryption key", () => {
   const key = new Uint8Array(32).fill(2);
 
   const req = buildTaskSnapshotDirectoryRequestProto(
@@ -3112,7 +3137,7 @@ test("TaskSnapshotDirectoryRequest carries experimental encryption key", () => {
     "/mnt/data",
     "snapshot-123",
     3600,
-    { experimentalEncryptionKey: key },
+    { encryptionKey: key },
     "sb-test-ctr-SIDECAR123",
   );
   expect(req.taskId).toBe("ta-123");

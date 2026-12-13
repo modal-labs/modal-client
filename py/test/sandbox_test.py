@@ -3845,22 +3845,27 @@ def test_mount_image_customer_supplied_encryption_key(servicer, client, app):
     image = Image.from_id("im-csek123", client=client)
 
     with servicer.task_command_router.intercept() as tcr_ctx:
-        sb.mount_image("/csek", image, _experimental_encryption_key=csek)
+        sb.mount_image("/csek", image, encryption_key=csek)
         captured_requests = tcr_ctx.get_requests("TaskMountDirectory")
         assert len(captured_requests) == 1
         assert captured_requests[0].customer_supplied_encryption_key == csek
 
         with pytest.raises(TypeError, match="positional"):
             sb.mount_image("/bad-csek", image, csek)  # type: ignore[misc]
-        with pytest.raises(TypeError, match="_experimental_encryption_key must be bytes"):
-            sb.mount_image("/bad-csek", image, _experimental_encryption_key="not-bytes")  # type: ignore[arg-type]
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must not be empty"):
-            sb.mount_image("/bad-csek", image, _experimental_encryption_key=b"")
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must be at least 16 bytes"):
-            sb.mount_image("/bad-csek", image, _experimental_encryption_key=b"1" * 15)
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must be at most 512 bytes"):
-            sb.mount_image("/bad-csek", image, _experimental_encryption_key=b"1" * 513)
+        with pytest.raises(TypeError, match="encryption_key must be bytes"):
+            sb.mount_image("/bad-csek", image, encryption_key="not-bytes")  # type: ignore[arg-type]
+        with pytest.raises(InvalidError, match="encryption_key must not be empty"):
+            sb.mount_image("/bad-csek", image, encryption_key=b"")
+        with pytest.raises(InvalidError, match="encryption_key must be at least 16 bytes"):
+            sb.mount_image("/bad-csek", image, encryption_key=b"1" * 15)
+        with pytest.raises(InvalidError, match="encryption_key must be at most 512 bytes"):
+            sb.mount_image("/bad-csek", image, encryption_key=b"1" * 513)
+        with pytest.raises(InvalidError, match="Cannot specify both"):
+            sb.mount_image("/bad-csek", image, encryption_key=csek, _experimental_encryption_key=csek)
         assert len(tcr_ctx.get_requests("TaskMountDirectory")) == 1
+        with pytest.warns(DeprecationError, match="`_experimental_encryption_key` parameter is deprecated"):
+            sb.mount_image("/csek-alias", image, encryption_key=None, _experimental_encryption_key=csek)
+        assert tcr_ctx.get_requests("TaskMountDirectory")[-1].customer_supplied_encryption_key == csek
 
     sb.terminate()
 
@@ -3923,7 +3928,7 @@ def test_snapshot_directory_customer_supplied_encryption_key(servicer, client, a
     csek = b"customer-supplied encryption key"
 
     with servicer.task_command_router.intercept() as tcr_ctx:
-        image = sb.snapshot_directory("/tmp", _experimental_encryption_key=csek)
+        image = sb.snapshot_directory("/tmp", encryption_key=csek)
         captured_requests = tcr_ctx.get_requests("TaskSnapshotDirectory")
         assert len(captured_requests) == 1
         assert captured_requests[0].customer_supplied_encryption_key == csek
@@ -3932,7 +3937,7 @@ def test_snapshot_directory_customer_supplied_encryption_key(servicer, client, a
             getattr(sb, "snapshot_directory")("/tmp", csek)
         assert len(tcr_ctx.get_requests("TaskSnapshotDirectory")) == 1
 
-        sb.mount_image("/csek-snapshot", image, _experimental_encryption_key=csek)
+        sb.mount_image("/csek-snapshot", image, encryption_key=csek)
         mount_requests = tcr_ctx.get_requests("TaskMountDirectory")
         assert len(mount_requests) == 1
         assert mount_requests[0].customer_supplied_encryption_key == csek
@@ -3942,14 +3947,14 @@ def test_snapshot_directory_customer_supplied_encryption_key(servicer, client, a
         assert len(mount_requests) == 2
         assert not mount_requests[1].HasField("customer_supplied_encryption_key")
 
-        with pytest.raises(TypeError, match="_experimental_encryption_key must be bytes"):
-            sb.snapshot_directory("/tmp", _experimental_encryption_key="not-bytes")  # type: ignore[arg-type]
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must not be empty"):
-            sb.snapshot_directory("/tmp", _experimental_encryption_key=b"")
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must be at least 16 bytes"):
-            sb.snapshot_directory("/tmp", _experimental_encryption_key=b"1" * 15)
-        with pytest.raises(InvalidError, match="_experimental_encryption_key must be at most 512 bytes"):
-            sb.snapshot_directory("/tmp", _experimental_encryption_key=b"1" * 513)
+        with pytest.raises(TypeError, match="encryption_key must be bytes"):
+            sb.snapshot_directory("/tmp", encryption_key="not-bytes")  # type: ignore[arg-type]
+        with pytest.raises(InvalidError, match="encryption_key must not be empty"):
+            sb.snapshot_directory("/tmp", encryption_key=b"")
+        with pytest.raises(InvalidError, match="encryption_key must be at least 16 bytes"):
+            sb.snapshot_directory("/tmp", encryption_key=b"1" * 15)
+        with pytest.raises(InvalidError, match="encryption_key must be at most 512 bytes"):
+            sb.snapshot_directory("/tmp", encryption_key=b"1" * 513)
         assert len(tcr_ctx.get_requests("TaskSnapshotDirectory")) == 1
 
     sb.terminate()

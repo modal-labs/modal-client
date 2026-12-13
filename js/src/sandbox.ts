@@ -119,21 +119,21 @@ export function resolveTtlSeconds(ttlMs: number | null | undefined): number {
  * @internal
  * @hidden
  */
-export function validateExperimentalEncryptionKey(
+export function validateEncryptionKey(
   key: Uint8Array | undefined,
 ): Uint8Array | undefined {
   if (key === undefined) {
     return undefined;
   }
   if (!(key instanceof Uint8Array)) {
-    throw new TypeError("experimentalEncryptionKey must be a Uint8Array");
+    throw new TypeError("encryptionKey must be a Uint8Array");
   }
   if (
     key.length < CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH ||
     key.length > CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH
   ) {
     throw new InvalidError(
-      `experimentalEncryptionKey must be between ${CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH} and ` +
+      `encryptionKey must be between ${CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MIN_LENGTH} and ` +
         `${CUSTOMER_SUPPLIED_ENCRYPTION_KEY_MAX_LENGTH} bytes, got ${key.length} bytes`,
     );
   }
@@ -1219,19 +1219,23 @@ export type SandboxSnapshotDirectoryParams = {
    */
   ttlMs?: number | null;
   /**
-   * Experimental customer-supplied encryption key used to encrypt the
+   * Customer-supplied encryption key used to encrypt the
    * resulting snapshot. The same key is required when mounting the image.
    * Modal does not persist the key.
    */
+  encryptionKey?: Uint8Array;
+  /** @deprecated Use `encryptionKey` instead. */
   experimentalEncryptionKey?: Uint8Array;
 };
 
 /** Optional parameters for {@link Sandbox#mountImage Sandbox.mountImage()}. */
 export type SandboxMountImageParams = {
   /**
-   * Experimental customer-supplied encryption key used to decrypt the image.
+   * Customer-supplied encryption key used to decrypt the image.
    * Use the same key that encrypted the snapshot.
    */
+  encryptionKey?: Uint8Array;
+  /** @deprecated Use `encryptionKey` instead. */
   experimentalEncryptionKey?: Uint8Array;
 };
 
@@ -1570,6 +1574,30 @@ export function buildTaskExecStartRequestProto(
   });
 }
 
+function resolveEncryptionKey(
+  params: SandboxMountImageParams | undefined,
+  logger: Logger | undefined,
+): Uint8Array | undefined {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- implements the deprecated alias
+  const legacyKey = params?.experimentalEncryptionKey;
+  const key = params?.encryptionKey;
+  if (legacyKey !== undefined) {
+    if (key !== undefined) {
+      throw new InvalidError(
+        "Cannot specify both encryptionKey and experimentalEncryptionKey.",
+      );
+    }
+    if (logger) {
+      warnDeprecated(
+        logger,
+        "experimentalEncryptionKey",
+        "experimentalEncryptionKey is deprecated; use encryptionKey instead.",
+      );
+    }
+  }
+  return validateEncryptionKey(key === undefined ? legacyKey : key);
+}
+
 /** @ignore */
 export function buildTaskMountDirectoryRequestProto(
   taskId: string,
@@ -1577,14 +1605,13 @@ export function buildTaskMountDirectoryRequestProto(
   imageId: string,
   params?: SandboxMountImageParams,
   containerId = "",
+  logger?: Logger,
 ): TaskMountDirectoryRequest {
   return TaskMountDirectoryRequest.create({
     taskId,
     path: new TextEncoder().encode(path),
     imageId,
-    customerSuppliedEncryptionKey: validateExperimentalEncryptionKey(
-      params?.experimentalEncryptionKey,
-    ),
+    customerSuppliedEncryptionKey: resolveEncryptionKey(params, logger),
     containerId,
   });
 }
@@ -1607,15 +1634,14 @@ export function buildTaskSnapshotDirectoryRequestProto(
   ttlSeconds: number,
   params?: SandboxSnapshotDirectoryParams,
   containerId = "",
+  logger?: Logger,
 ): TaskSnapshotDirectoryRequest {
   return TaskSnapshotDirectoryRequest.create({
     taskId,
     path: new TextEncoder().encode(path),
     snapshotId,
     ttlSeconds,
-    customerSuppliedEncryptionKey: validateExperimentalEncryptionKey(
-      params?.experimentalEncryptionKey,
-    ),
+    customerSuppliedEncryptionKey: resolveEncryptionKey(params, logger),
     containerId,
   });
 }

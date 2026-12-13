@@ -84,7 +84,7 @@ async function takeSnapshot(encryptionKey: Uint8Array): Promise<Image> {
     ).wait();
 
     const snapshot = await sb.snapshotDirectory("/project", {
-      experimentalEncryptionKey: encryptionKey,
+      encryptionKey,
     });
 
     console.log("Snapshot Image ID:", snapshot.imageId);
@@ -116,7 +116,7 @@ async function restoreImage(
     console.log("Started Sandbox:", sb.sandboxId);
     await (await sb.exec(["mkdir", "-p", "/project"])).wait();
     await sb.mountImage("/project", snapshot, {
-      experimentalEncryptionKey: encryptionKey,
+      encryptionKey,
     });
 
     const process = await sb.exec(["cat", "/project/state.txt"]);

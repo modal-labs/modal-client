@@ -964,6 +964,8 @@ export async function snapshotDirectoryViaTcr(
     uuidv4(),
     wireTtlSeconds,
     params,
+    "",
+    impl.client.logger,
   );
   const response = await commandRouterClient.snapshotDirectory(request, {
     timeoutMs,
@@ -991,6 +993,8 @@ export async function mountImageViaTcr(
     path,
     imageId,
     params,
+    "",
+    impl.client.logger,
   );
   await commandRouterClient.mountDirectory(request);
 }

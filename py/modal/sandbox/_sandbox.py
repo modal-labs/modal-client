@@ -44,6 +44,7 @@ from ._common import (
     _image_id_for_mount,
     _is_persistent_sandbox_id,
     _is_v1_sandbox_id as _is_v1_sandbox_id,
+    _resolve_encryption_key,
     _result_returncode,
     check_experimental_outbound_policy_type,
     check_outbound_policy_type,
@@ -855,6 +856,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         path: PurePosixPath | str,
         image: _Image,
         *,
+        encryption_key: bytes | None = None,
         _experimental_encryption_key: bytes | None = None,
     ):
         """Mount an Image at a specified path in a running Sandbox.
@@ -872,6 +874,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         Args:
             path: Absolute mount point directory inside the sandbox (not `/`).
             image: Image to mount at `path` (must be built, referenced by ID, or snapshot-based as described above).
+            encryption_key: Customer-supplied key used to decrypt the Image, if it was encrypted with one.
 
 
         Examples:
@@ -886,7 +889,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         """
         self._ensure_attached()
         image_id = _image_id_for_mount(image, "Sandbox.mount_image")
-        await self._impl.mount_image(path, image_id, encryption_key=_experimental_encryption_key)
+        key = _resolve_encryption_key(encryption_key, _experimental_encryption_key)
+        await self._impl.mount_image(path, image_id, encryption_key=key)
 
     async def unmount_image(self, path: PurePosixPath | str):
         """Unmount a previously mounted Image from a running Sandbox.
@@ -908,6 +912,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         *,
         timeout: int = 55,
         ttl: int | None = 30 * 24 * 3600,
+        encryption_key: bytes | None = None,
         _experimental_encryption_key: bytes | None = None,
     ) -> _Image:
         """Snapshot a directory in a running Sandbox, creating a new Image with its content.
@@ -920,6 +925,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
 
         Args:
             path: Absolute path of the directory inside the sandbox to snapshot.
+            encryption_key: Customer-supplied key used to encrypt the snapshot. Omit to use Modal-managed encryption.
 
         Returns:
             An `Image` containing the directory contents.
@@ -935,9 +941,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             ```
         """
         self._ensure_attached()
-        return await self._impl.snapshot_directory(
-            path, timeout=timeout, ttl=ttl, encryption_key=_experimental_encryption_key
-        )
+        key = _resolve_encryption_key(encryption_key, _experimental_encryption_key)
+        return await self._impl.snapshot_directory(path, timeout=timeout, ttl=ttl, encryption_key=key)
 
     # Live handle methods
 
