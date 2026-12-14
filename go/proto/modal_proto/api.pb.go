@@ -26042,6 +26042,7 @@ type EnvironmentListItem struct {
 	xxx_hidden_CreatedByAvatarUrl            *string                `protobuf:"bytes,22,opt,name=created_by_avatar_url,json=createdByAvatarUrl,proto3,oneof"`
 	xxx_hidden_CreatedByUserId               *string                `protobuf:"bytes,23,opt,name=created_by_user_id,json=createdByUserId,proto3,oneof"`
 	xxx_hidden_IsIsolated                    bool                   `protobuf:"varint,24,opt,name=is_isolated,json=isIsolated,proto3,oneof"`
+	xxx_hidden_DefaultMemberRoleStr          *string                `protobuf:"bytes,25,opt,name=default_member_role_str,json=defaultMemberRoleStr,proto3,oneof"`
 	XXX_raceDetectHookData                   protoimpl.RaceDetectHookData
 	XXX_presence                             [1]uint32
 	unknownFields                            protoimpl.UnknownFields
@@ -26257,6 +26258,16 @@ func (x *EnvironmentListItem) GetIsIsolated() bool {
 	return false
 }
 
+func (x *EnvironmentListItem) GetDefaultMemberRoleStr() string {
+	if x != nil {
+		if x.xxx_hidden_DefaultMemberRoleStr != nil {
+			return *x.xxx_hidden_DefaultMemberRoleStr
+		}
+		return ""
+	}
+	return ""
+}
+
 func (x *EnvironmentListItem) SetName(v string) {
 	x.xxx_hidden_Name = v
 }
@@ -26283,12 +26294,12 @@ func (x *EnvironmentListItem) SetEnvironmentId(v string) {
 
 func (x *EnvironmentListItem) SetMaxConcurrentTasks(v int32) {
 	x.xxx_hidden_MaxConcurrentTasks = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 25)
 }
 
 func (x *EnvironmentListItem) SetMaxConcurrentGpus(v int32) {
 	x.xxx_hidden_MaxConcurrentGpus = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 7, 25)
 }
 
 func (x *EnvironmentListItem) SetCurrentConcurrentTasks(v int32) {
@@ -26301,7 +26312,7 @@ func (x *EnvironmentListItem) SetCurrentConcurrentGpus(v int32) {
 
 func (x *EnvironmentListItem) SetCycleBudgetDollars(v float64) {
 	x.xxx_hidden_CycleBudgetDollars = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 10, 25)
 }
 
 func (x *EnvironmentListItem) SetEffectiveCycleSpendLimit(v float64) {
@@ -26322,47 +26333,52 @@ func (x *EnvironmentListItem) SetEnvironmentType(v EnvironmentType) {
 
 func (x *EnvironmentListItem) SetDefaultMemberRole(v EnvironmentRole) {
 	x.xxx_hidden_DefaultMemberRole = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 15, 25)
 }
 
 func (x *EnvironmentListItem) SetBlockUnauthenticatedResources(v bool) {
 	x.xxx_hidden_BlockUnauthenticatedResources = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 16, 25)
 }
 
 func (x *EnvironmentListItem) SetEffectiveRole(v EnvironmentRole) {
 	x.xxx_hidden_EffectiveRole = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 17, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 17, 25)
 }
 
 func (x *EnvironmentListItem) SetImageBuilderVersion(v string) {
 	x.xxx_hidden_ImageBuilderVersion = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 18, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 18, 25)
 }
 
 func (x *EnvironmentListItem) SetCanManage(v bool) {
 	x.xxx_hidden_CanManage = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 19, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 19, 25)
 }
 
 func (x *EnvironmentListItem) SetCreatedBy(v string) {
 	x.xxx_hidden_CreatedBy = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 20, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 20, 25)
 }
 
 func (x *EnvironmentListItem) SetCreatedByAvatarUrl(v string) {
 	x.xxx_hidden_CreatedByAvatarUrl = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 21, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 21, 25)
 }
 
 func (x *EnvironmentListItem) SetCreatedByUserId(v string) {
 	x.xxx_hidden_CreatedByUserId = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 22, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 22, 25)
 }
 
 func (x *EnvironmentListItem) SetIsIsolated(v bool) {
 	x.xxx_hidden_IsIsolated = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 23, 24)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 23, 25)
+}
+
+func (x *EnvironmentListItem) SetDefaultMemberRoleStr(v string) {
+	x.xxx_hidden_DefaultMemberRoleStr = &v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 24, 25)
 }
 
 func (x *EnvironmentListItem) HasMaxConcurrentTasks() bool {
@@ -26449,6 +26465,13 @@ func (x *EnvironmentListItem) HasIsIsolated() bool {
 	return protoimpl.X.Present(&(x.XXX_presence[0]), 23)
 }
 
+func (x *EnvironmentListItem) HasDefaultMemberRoleStr() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 24)
+}
+
 func (x *EnvironmentListItem) ClearMaxConcurrentTasks() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 6)
 	x.xxx_hidden_MaxConcurrentTasks = 0
@@ -26509,6 +26532,11 @@ func (x *EnvironmentListItem) ClearIsIsolated() {
 	x.xxx_hidden_IsIsolated = false
 }
 
+func (x *EnvironmentListItem) ClearDefaultMemberRoleStr() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 24)
+	x.xxx_hidden_DefaultMemberRoleStr = nil
+}
+
 type EnvironmentListItem_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -26536,6 +26564,7 @@ type EnvironmentListItem_builder struct {
 	CreatedByAvatarUrl            *string
 	CreatedByUserId               *string
 	IsIsolated                    *bool
+	DefaultMemberRoleStr          *string
 }
 
 func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
@@ -26549,17 +26578,17 @@ func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
 	x.xxx_hidden_IsManaged = b.IsManaged
 	x.xxx_hidden_EnvironmentId = b.EnvironmentId
 	if b.MaxConcurrentTasks != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 25)
 		x.xxx_hidden_MaxConcurrentTasks = *b.MaxConcurrentTasks
 	}
 	if b.MaxConcurrentGpus != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 7, 25)
 		x.xxx_hidden_MaxConcurrentGpus = *b.MaxConcurrentGpus
 	}
 	x.xxx_hidden_CurrentConcurrentTasks = b.CurrentConcurrentTasks
 	x.xxx_hidden_CurrentConcurrentGpus = b.CurrentConcurrentGpus
 	if b.CycleBudgetDollars != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 10, 25)
 		x.xxx_hidden_CycleBudgetDollars = *b.CycleBudgetDollars
 	}
 	x.xxx_hidden_EffectiveCycleSpendLimit = b.EffectiveCycleSpendLimit
@@ -26567,40 +26596,44 @@ func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
 	x.xxx_hidden_SpendLimitReached = b.SpendLimitReached
 	x.xxx_hidden_EnvironmentType = b.EnvironmentType
 	if b.DefaultMemberRole != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 15, 25)
 		x.xxx_hidden_DefaultMemberRole = *b.DefaultMemberRole
 	}
 	if b.BlockUnauthenticatedResources != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 16, 25)
 		x.xxx_hidden_BlockUnauthenticatedResources = *b.BlockUnauthenticatedResources
 	}
 	if b.EffectiveRole != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 17, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 17, 25)
 		x.xxx_hidden_EffectiveRole = *b.EffectiveRole
 	}
 	if b.ImageBuilderVersion != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 18, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 18, 25)
 		x.xxx_hidden_ImageBuilderVersion = b.ImageBuilderVersion
 	}
 	if b.CanManage != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 19, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 19, 25)
 		x.xxx_hidden_CanManage = *b.CanManage
 	}
 	if b.CreatedBy != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 20, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 20, 25)
 		x.xxx_hidden_CreatedBy = b.CreatedBy
 	}
 	if b.CreatedByAvatarUrl != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 21, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 21, 25)
 		x.xxx_hidden_CreatedByAvatarUrl = b.CreatedByAvatarUrl
 	}
 	if b.CreatedByUserId != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 22, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 22, 25)
 		x.xxx_hidden_CreatedByUserId = b.CreatedByUserId
 	}
 	if b.IsIsolated != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 23, 24)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 23, 25)
 		x.xxx_hidden_IsIsolated = *b.IsIsolated
+	}
+	if b.DefaultMemberRoleStr != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 24, 25)
+		x.xxx_hidden_DefaultMemberRoleStr = b.DefaultMemberRoleStr
 	}
 	return m0
 }
@@ -86624,7 +86657,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x13has_role_assignment\x18\f \x01(\bH\x01R\x11hasRoleAssignment\x88\x01\x01B\x1f\n" +
 	"\x1d_inherits_default_member_roleB\x16\n" +
 	"\x14_has_role_assignmentB\x16\n" +
-	"\x14_default_member_role\"\xdc\v\n" +
+	"\x14_default_member_role\"\xb4\f\n" +
 	"\x13EnvironmentListItem\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\x0ewebhook_suffix\x18\x02 \x01(\tR\rwebhookSuffix\x12\x1d\n" +
@@ -86656,7 +86689,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x12created_by_user_id\x18\x17 \x01(\tH\n" +
 	"R\x0fcreatedByUserId\x88\x01\x01\x12$\n" +
 	"\vis_isolated\x18\x18 \x01(\bH\vR\n" +
-	"isIsolated\x88\x01\x01B\x17\n" +
+	"isIsolated\x88\x01\x01\x12:\n" +
+	"\x17default_member_role_str\x18\x19 \x01(\tH\fR\x14defaultMemberRoleStr\x88\x01\x01B\x17\n" +
 	"\x15_max_concurrent_tasksB\x16\n" +
 	"\x14_max_concurrent_gpusB\x17\n" +
 	"\x15_cycle_budget_dollarsB\x16\n" +
@@ -86668,7 +86702,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\v_created_byB\x18\n" +
 	"\x16_created_by_avatar_urlB\x15\n" +
 	"\x13_created_by_user_idB\x0e\n" +
-	"\f_is_isolated\"\xa9\x01\n" +
+	"\f_is_isolatedB\x1a\n" +
+	"\x18_default_member_role_str\"\xa9\x01\n" +
 	"\x17EnvironmentListResponse\x127\n" +
 	"\x05items\x18\x02 \x03(\v2!.modal.client.EnvironmentListItemR\x05items\x12U\n" +
 	"'restricted_environment_isolation_exempt\x18\x03 \x01(\bR$restrictedEnvironmentIsolationExempt\"\xb2\x01\n" +
