@@ -785,6 +785,32 @@ test.each(["stdin", "stdout", "stderr"] as const)(
   },
 );
 
+test("logs span every session of a persistent Sandbox", async () => {
+  const { sb, mock } = await createPersistent();
+  mock.handleUnary("/SandboxWaitV2", () => ({
+    metadata: { appId: "ap-1234" },
+  }));
+  mock.handleUnary("/AppFetchLogs", (req: any) => {
+    expect(req.sandboxId).toBe(PERSISTENT_ID);
+    expect(req.taskId).toBe("");
+    return {
+      batches: [
+        {
+          taskId: "ta-first-session",
+          items: [{ data: "first session\n", timestamp: Date.now() / 1000 }],
+        },
+      ],
+    };
+  });
+
+  const messages = [];
+  for await (const entry of sb.logs.tail({ entries: 1 })) {
+    messages.push(entry.message);
+  }
+  expect(messages).toEqual(["first session\n"]);
+  mock.assertExhausted();
+});
+
 test("operations that only apply to a session are rejected", async () => {
   const { sb, mock } = await createPersistent();
 

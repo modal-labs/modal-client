@@ -489,11 +489,7 @@ class SandboxImplPersistent:
         )
 
     async def log_filters(self) -> LogsFilters:
-        # Logs are read from the last known session, so reading them never resumes a paused Sandbox.
-        session = await self._session_for_reads()
-        if session is None:
-            raise InvalidError(f"Persistent Sandbox {self.sandbox_id} has no session to read logs from.")
-        return await session.log_filters()
+        return LogsFilters(sandbox_id=self.sandbox_id)
 
     async def get_exit_snapshot(self, timeout: float | None) -> _Image:
         # Pausing a persistent Sandbox is not an exit: only termination produces its exit snapshot.

@@ -1047,14 +1047,17 @@ def test_persistent_sandbox_from_id_logs_do_not_resume(app, client, servicer):
 
         ctx.set_responder("AppFetchLogs", fetch_logs)
         assert list(sb2.logs.tail()) == []
-    # Logs are read from the paused session.
-    assert {req.task_id for req in ctx.get_requests("AppFetchLogs")} == {"ta-v2-123"}
+    requests = ctx.get_requests("AppFetchLogs")
+    assert requests
+    assert {(req.sandbox_id, req.task_id) for req in requests} == {(sb.object_id, "")}
     assert ctx.get_requests("SxSandboxResume") == []
 
 
 @pytest.mark.parametrize("detached", [False, True])
-def test_persistent_sandbox_logs_use_last_session(app, client, servicer, detached):
+def test_persistent_sandbox_logs_span_sessions(app, client, servicer, detached):
     sb = _create(app, client)
+    sb._experimental_pause()
+    sb._experimental_resume()
     sb._experimental_pause()
     if detached:
         sb.detach()
@@ -1067,7 +1070,9 @@ def test_persistent_sandbox_logs_use_last_session(app, client, servicer, detache
 
         ctx.set_responder("AppFetchLogs", fetch_logs)
         assert list(sb.logs.tail()) == []
-    assert all(request.task_id for request in ctx.get_requests("AppFetchLogs"))
+    requests = ctx.get_requests("AppFetchLogs")
+    assert requests
+    assert {(req.sandbox_id, req.task_id) for req in requests} == {(sb.object_id, "")}
     assert ctx.get_requests("SxSandboxResume") == []
 
 

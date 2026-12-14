@@ -521,6 +521,35 @@ func TestPersistentSandboxLogsDoNotResumeMock(t *testing.T) {
 	g.Expect(err).To(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
 }
 
+func TestPersistentSandboxLogsSpanSessionsMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
+
+	grpcmock.HandleUnary(mock, "SandboxWaitV2", func(*pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
+		return pb.SandboxWaitResponse_builder{Metadata: pb.SandboxHandleMetadata_builder{AppId: "ap-1"}.Build()}.Build(), nil
+	})
+	grpcmock.HandleUnary(mock, "AppFetchLogs", func(req *pb.AppFetchLogsRequest) (*pb.AppFetchLogsResponse, error) {
+		g.Expect(req.GetSandboxId()).To(gomega.Equal(persistentSandboxID))
+		g.Expect(req.GetTaskId()).To(gomega.BeEmpty())
+		return pb.AppFetchLogsResponse_builder{Batches: []*pb.TaskLogsBatch{
+			pb.TaskLogsBatch_builder{TaskId: "ta-first-session", Items: []*pb.TaskLogs{
+				pb.TaskLogs_builder{Data: "first session\n", Timestamp: float64(time.Now().Unix())}.Build(),
+			}}.Build(),
+		}}.Build(), nil
+	})
+	entries, err := sb.Logs.Tail(t.Context(), &modal.LogTailParams{Entries: 1})
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	var messages []string
+	for entry, err := range entries {
+		g.Expect(err).NotTo(gomega.HaveOccurred())
+		messages = append(messages, entry.Message)
+	}
+	g.Expect(messages).To(gomega.Equal([]string{"first session\n"}))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+}
+
 func TestPersistentSandboxTunnelsMock(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

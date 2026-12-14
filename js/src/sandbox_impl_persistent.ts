@@ -668,14 +668,14 @@ export class SandboxImplPersistent implements SandboxImpl {
     return tunnelsFromProtos(resp.tunnels);
   }
 
-  // The app ID and filters for logs are read from the last known session, so
-  // reading logs never resumes a paused Sandbox.
+  // The app ID for logs is read from the last known session, so reading logs
+  // never resumes a paused Sandbox.
   async getAppId(): Promise<string> {
     return await (await this.#sessionForLogs()).getAppId();
   }
 
   async logFilters(): Promise<SandboxLogFilters> {
-    return await (await this.#sessionForLogs()).logFilters();
+    return { sandboxId: this.sandboxId };
   }
 
   async getExitSnapshot(
