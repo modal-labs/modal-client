@@ -5446,14 +5446,47 @@ def test_update_environment_name_valid(servicer, set_env_client, name, set_name)
 def test_environment_list(servicer, set_env_client):
     run_cli_command(["environment", "create", "main"])
     run_cli_command(["environment", "create", "dev"])
+    human_output = run_cli_command(["environment", "list"])
+    deformatted = re.sub(r"\s+", " ", human_output.stdout)
+
+    assert "Name ID Created At" in deformatted
+    assert "main" in deformatted
+    assert "en-1" in deformatted
+    assert "dev" in deformatted
+    assert "en-2" in deformatted
+
     res = run_cli_command(["environment", "list", "--json"])
+
     assert "main" in res.stdout
     assert "dev" in res.stdout
     json_data = json.loads(res.stdout)
     assert json_data[0]["name"] == "main"
+    assert json_data[0]["id"] == "en-1"
     assert json_data[0]["active"] == True
     assert json_data[1]["name"] == "dev"
+    assert json_data[1]["id"] == "en-2"
     assert json_data[1]["active"] == False
+
+
+@pytest.mark.parametrize("role_str", ["no-access", None])
+def test_environment_list_json_default_member_role(servicer, set_env_client, role_str):
+    response = api_pb2.EnvironmentListResponse(
+        items=[
+            api_pb2.EnvironmentListItem(
+                name="restricted",
+                environment_id="en-1",
+                is_managed=True,
+                default_member_role=api_pb2.ENVIRONMENT_ROLE_NO_ACCESS,
+                default_member_role_str=role_str,
+            )
+        ]
+    )
+    with servicer.intercept() as ctx:
+        ctx.add_response("EnvironmentList", response)
+        result = run_cli_command(["environment", "list", "--json"])
+
+    (environment,) = json.loads(result.stdout)
+    assert environment["default_member_role"] == role_str
 
 
 def test_call_update_environment_suffix(servicer, set_env_client):

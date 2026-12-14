@@ -67,6 +67,7 @@ def list_(json: bool = False):
             Column("id"),
             Column("created_at"),
             Column("type"),  # either None, "restricted", or "modal-administered"
+            Column("default_member_role"),  # set iff type is not None
             Column("web_suffix"),
             Column("image_builder_version"),
             Column("max_concurrent_containers"),
@@ -104,6 +105,7 @@ def list_(json: bool = False):
                     else "restricted"
                     if item.is_managed
                     else None,
+                    item.default_member_role_str if item.HasField("default_member_role_str") else None,
                     item.webhook_suffix,
                     item.image_builder_version if item.HasField("image_builder_version") else None,
                     str(item.max_concurrent_tasks) if item.max_concurrent_tasks > 0 else None,
