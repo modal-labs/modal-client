@@ -4807,8 +4807,7 @@ message SandboxListPageRequest {
   string app_id = 1;
   // Only Sandboxes that have at least these tags.
   repeated SandboxTag tags = 2;
-  // Also list terminated Sandboxes.
-  bool include_terminated = 3;
+  reserved 3; // include_terminated
   // A previous response's next_page_token; empty for the first page.
   string page_token = 4;
 }
@@ -6666,7 +6665,7 @@ service ModalClient {
   rpc SandboxGetTunnels(SandboxGetTunnelsRequest) returns (SandboxGetTunnelsResponse);
   rpc SandboxGetTunnelsV2(SandboxGetTunnelsRequest) returns (SandboxGetTunnelsResponse);
   rpc SandboxList(SandboxListRequest) returns (SandboxListResponse);
-  // Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+  // Lists an App's running Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
   rpc SandboxListPage(SandboxListPageRequest) returns (SandboxListPageResponse);
   rpc SandboxListV2(SandboxListRequest) returns (SandboxListResponse);
   rpc SandboxRestore(SandboxRestoreRequest) returns (SandboxRestoreResponse);

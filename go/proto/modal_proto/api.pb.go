@@ -57564,13 +57564,12 @@ func (b0 SandboxInfo_builder) Build() *SandboxInfo {
 }
 
 type SandboxListPageRequest struct {
-	state                        protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_AppId             string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3"`
-	xxx_hidden_Tags              *[]*SandboxTag         `protobuf:"bytes,2,rep,name=tags,proto3"`
-	xxx_hidden_IncludeTerminated bool                   `protobuf:"varint,3,opt,name=include_terminated,json=includeTerminated,proto3"`
-	xxx_hidden_PageToken         string                 `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	state                protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_AppId     string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3"`
+	xxx_hidden_Tags      *[]*SandboxTag         `protobuf:"bytes,2,rep,name=tags,proto3"`
+	xxx_hidden_PageToken string                 `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *SandboxListPageRequest) Reset() {
@@ -57614,13 +57613,6 @@ func (x *SandboxListPageRequest) GetTags() []*SandboxTag {
 	return nil
 }
 
-func (x *SandboxListPageRequest) GetIncludeTerminated() bool {
-	if x != nil {
-		return x.xxx_hidden_IncludeTerminated
-	}
-	return false
-}
-
 func (x *SandboxListPageRequest) GetPageToken() string {
 	if x != nil {
 		return x.xxx_hidden_PageToken
@@ -57636,10 +57628,6 @@ func (x *SandboxListPageRequest) SetTags(v []*SandboxTag) {
 	x.xxx_hidden_Tags = &v
 }
 
-func (x *SandboxListPageRequest) SetIncludeTerminated(v bool) {
-	x.xxx_hidden_IncludeTerminated = v
-}
-
 func (x *SandboxListPageRequest) SetPageToken(v string) {
 	x.xxx_hidden_PageToken = v
 }
@@ -57650,8 +57638,6 @@ type SandboxListPageRequest_builder struct {
 	AppId string
 	// Only Sandboxes that have at least these tags.
 	Tags []*SandboxTag
-	// Also list terminated Sandboxes.
-	IncludeTerminated bool
 	// A previous response's next_page_token; empty for the first page.
 	PageToken string
 }
@@ -57662,7 +57648,6 @@ func (b0 SandboxListPageRequest_builder) Build() *SandboxListPageRequest {
 	_, _ = b, x
 	x.xxx_hidden_AppId = b.AppId
 	x.xxx_hidden_Tags = &b.Tags
-	x.xxx_hidden_IncludeTerminated = b.IncludeTerminated
 	x.xxx_hidden_PageToken = b.PageToken
 	return m0
 }
@@ -88525,13 +88510,12 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x06status\x18\x11 \x01(\v2\x1b.modal.client.SandboxStatusR\x06statusB\x14\n" +
 	"\x12_idle_timeout_secsB\v\n" +
 	"\t_ready_atB\x12\n" +
-	"\x10_readiness_probeJ\x04\b\x02\x10\x03\"\xab\x01\n" +
+	"\x10_readiness_probeJ\x04\b\x02\x10\x03\"\x82\x01\n" +
 	"\x16SandboxListPageRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12,\n" +
-	"\x04tags\x18\x02 \x03(\v2\x18.modal.client.SandboxTagR\x04tags\x12-\n" +
-	"\x12include_terminated\x18\x03 \x01(\bR\x11includeTerminated\x12\x1d\n" +
+	"\x04tags\x18\x02 \x03(\v2\x18.modal.client.SandboxTagR\x04tags\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x04 \x01(\tR\tpageToken\"{\n" +
+	"page_token\x18\x04 \x01(\tR\tpageTokenJ\x04\b\x03\x10\x04\"{\n" +
 	"\x17SandboxListPageResponse\x128\n" +
 	"\tsandboxes\x18\x01 \x03(\v2\x1a.modal.client.SandboxEntryR\tsandboxes\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xda\x01\n" +

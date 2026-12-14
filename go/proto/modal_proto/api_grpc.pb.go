@@ -547,7 +547,7 @@ type ModalClientClient interface {
 	SandboxGetTunnels(ctx context.Context, in *SandboxGetTunnelsRequest, opts ...grpc.CallOption) (*SandboxGetTunnelsResponse, error)
 	SandboxGetTunnelsV2(ctx context.Context, in *SandboxGetTunnelsRequest, opts ...grpc.CallOption) (*SandboxGetTunnelsResponse, error)
 	SandboxList(ctx context.Context, in *SandboxListRequest, opts ...grpc.CallOption) (*SandboxListResponse, error)
-	// Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+	// Lists an App's running Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
 	SandboxListPage(ctx context.Context, in *SandboxListPageRequest, opts ...grpc.CallOption) (*SandboxListPageResponse, error)
 	SandboxListV2(ctx context.Context, in *SandboxListRequest, opts ...grpc.CallOption) (*SandboxListResponse, error)
 	SandboxRestore(ctx context.Context, in *SandboxRestoreRequest, opts ...grpc.CallOption) (*SandboxRestoreResponse, error)
@@ -3993,7 +3993,7 @@ type ModalClientServer interface {
 	SandboxGetTunnels(context.Context, *SandboxGetTunnelsRequest) (*SandboxGetTunnelsResponse, error)
 	SandboxGetTunnelsV2(context.Context, *SandboxGetTunnelsRequest) (*SandboxGetTunnelsResponse, error)
 	SandboxList(context.Context, *SandboxListRequest) (*SandboxListResponse, error)
-	// Lists an App's Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
+	// Lists an App's running Sandboxes, including persistent Sandboxes. Use it instead of SandboxListV2.
 	SandboxListPage(context.Context, *SandboxListPageRequest) (*SandboxListPageResponse, error)
 	SandboxListV2(context.Context, *SandboxListRequest) (*SandboxListResponse, error)
 	SandboxRestore(context.Context, *SandboxRestoreRequest) (*SandboxRestoreResponse, error)
