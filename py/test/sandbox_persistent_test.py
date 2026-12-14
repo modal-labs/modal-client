@@ -28,6 +28,7 @@ from modal.sandbox._impl_persistent import (
     PERSISTENT_SANDBOX_DRAIN_TIMEOUT,
     PERSISTENT_SANDBOX_SESSION_IDLE_TIMEOUT,
     PERSISTENT_SANDBOX_SESSION_TIMEOUT,
+    SandboxImplPersistent,
 )
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
@@ -400,10 +401,18 @@ def test_persistent_sandbox_create_requests_v2_oidc_subject(app, client, service
     assert req.definition.oidc_subject_version == api_pb2.OIDC_SUBJECT_VERSION_V2
 
 
-def test_persistent_sandbox_rejects_name(app, client, servicer):
-    with pytest.raises(InvalidError, match="Named persistent Sandboxes are not supported"):
-        _create(app, client, name="my-persistent-sandbox")
-    assert not servicer.persistent_sandbox_create_requests
+def test_persistent_sandbox_create_with_name_and_find_it_by_name(app, client, servicer):
+    sb = _create(app, client, name="my-persistent-sandbox")
+    [req] = servicer.persistent_sandbox_create_requests
+    assert req.definition.name == "my-persistent-sandbox"
+
+    with servicer.intercept() as ctx:
+        found = Sandbox.from_name("my-app", "my-persistent-sandbox", client=client)
+    assert found.object_id == sb.object_id
+    assert type(synchronizer._translate_in(found)._impl) is SandboxImplPersistent
+    (request,) = ctx.get_requests("SandboxGetByName")
+    assert request.name == "my-persistent-sandbox"
+    assert ctx.get_requests("SandboxGetFromName") == []
 
 
 @pytest.mark.parametrize(

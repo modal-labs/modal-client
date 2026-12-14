@@ -263,6 +263,13 @@ async def auth_metadata(client: _Client) -> list[tuple[str, str]]:
     return [("x-modal-auth-token", auth_token)]
 
 
+async def get_sandbox_by_name(
+    client: _Client, req: api_pb2.SandboxGetByNameRequest
+) -> api_pb2.SandboxGetByNameResponse:
+    """Look up a Sandbox of any kind by name."""
+    return await client._stub.SandboxGetByName(req, metadata=await auth_metadata(client))
+
+
 async def list_sandbox_page(client: _Client, req: api_pb2.SandboxListPageRequest) -> api_pb2.SandboxListPageResponse:
     """Fetch one page of an App's Sandboxes of every kind."""
     return await client._stub.SandboxListPage(req, metadata=await auth_metadata(client))
@@ -788,11 +795,6 @@ class SandboxImpl(Protocol):
     def clone(self) -> "SandboxImpl":
         """Create an implementation of the same type for another handle to the same Sandbox."""
         ...
-
-    @classmethod
-    async def lookup_by_name(
-        cls, client: _Client, req: api_pb2.SandboxGetFromNameRequest
-    ) -> api_pb2.SandboxGetFromNameResponse: ...
 
     @classmethod
     async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImpl":

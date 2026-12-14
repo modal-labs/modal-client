@@ -65,6 +65,7 @@ import { checkForRenamedParams } from "./validation";
 import { SandboxLogsManager } from "./logs";
 import {
   type SandboxImpl,
+  getSandboxByName,
   implClassForSnapshot,
   listAppSandboxes,
   newSandboxImpl,
@@ -997,17 +998,8 @@ export class SandboxService {
   ): Promise<Sandbox> {
     if (params?.includeTerminated || this.#client.profile.sandboxV2) {
       try {
-        const resp = await SandboxImplV2.lookupByName(
-          this.#client,
-          appName,
-          name,
-          params,
-        );
         return new Sandbox(
-          newSandboxImpl(this.#client, resp.sandboxId, {
-            appId: resp.metadata?.appId,
-            result: resp.metadata?.result,
-          }),
+          await getSandboxByName(this.#client, appName, name, params),
         );
       } catch (err) {
         if (!(err instanceof NotFoundError) || params?.includeTerminated)

@@ -1632,16 +1632,12 @@ test("fromName routes includeTerminated to V2 without V1 fallback", async () => 
     expect(req.includeTerminated).toBeFalsy();
     return { sandboxId: V1_SANDBOX_ID };
   });
-  mock.handleUnary("/SandboxGetFromNameV2", (req: any) => {
+  mock.handleUnary("/SandboxGetByName", (req: any) => {
     expect(req.includeTerminated).toBe(true);
-    return { sandboxId: V2_SANDBOX_ID };
+    return { sandbox: { sandbox: { id: V2_SANDBOX_ID } } };
   });
-  mock.handleUnary("/SandboxGetFromNameV2", () => {
-    throw new ClientError(
-      "/SandboxGetFromNameV2",
-      Status.NOT_FOUND,
-      "not found",
-    );
+  mock.handleUnary("/SandboxGetByName", () => {
+    throw new ClientError("/SandboxGetByName", Status.NOT_FOUND, "not found");
   });
 
   await mc.sandboxes.fromName("libmodal-test", "my-sandbox");
@@ -1656,12 +1652,12 @@ test("fromName routes includeTerminated to V2 without V1 fallback", async () => 
   mock.assertExhausted();
 });
 
-test("fromName forwards includeTerminated to SandboxGetFromNameV2", async () => {
+test("fromName forwards includeTerminated to SandboxGetByName", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
 
-  mock.handleUnary("/SandboxGetFromNameV2", (req: any) => {
+  mock.handleUnary("/SandboxGetByName", (req: any) => {
     expect(req.includeTerminated).toBe(true);
-    return { sandboxId: V2_SANDBOX_ID };
+    return { sandbox: { sandbox: { id: V2_SANDBOX_ID } } };
   });
 
   await mc.sandboxes.fromName("libmodal-test", "my-sandbox", {
@@ -1702,8 +1698,8 @@ test("V2 FromName routes a mirrored V1 sandbox to the V1 backend", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mc.profile.sandboxV2 = true;
 
-  mock.handleUnary("/SandboxGetFromNameV2", () => {
-    return { sandboxId: V1_SANDBOX_ID };
+  mock.handleUnary("/SandboxGetByName", () => {
+    return { sandbox: { sandbox: { id: V1_SANDBOX_ID } } };
   });
   mock.handleUnary("/SandboxTerminate", (req: any) => {
     expect(req.sandboxId).toBe(V1_SANDBOX_ID);
@@ -2318,10 +2314,10 @@ test("V2 FromName routes to V2 RPCs", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mc.profile.sandboxV2 = true;
 
-  mock.handleUnary("/SandboxGetFromNameV2", (req: any) => {
-    expect(req.sandboxName).toBe("my-sandbox");
+  mock.handleUnary("/SandboxGetByName", (req: any) => {
+    expect(req.name).toBe("my-sandbox");
     expect(req.appName).toBe("libmodal-test");
-    return { sandboxId: V2_SANDBOX_ID };
+    return { sandbox: { sandbox: { id: V2_SANDBOX_ID } } };
   });
   // A subsequent lifecycle call routes through the V2 RPC, confirming the
   // returned Sandbox is marked V2.
@@ -4674,12 +4670,19 @@ test.each(
       new SandboxSnapshot(mc, "sn-01BX5ZZKBKACTAV9WEVGEMMVRY", { isV2: v2 }),
     );
   } else {
-    mock.handleUnary("/SandboxGetFromName" + suffix, () =>
-      SandboxGetFromNameResponse.create({
-        sandboxId: id,
-        metadata: fallback ? undefined : metadata,
-      }),
-    );
+    const nameMetadata = fallback ? undefined : metadata;
+    if (v2) {
+      mock.handleUnary("/SandboxGetByName", () => ({
+        sandbox: { sandbox: { id, metadata: nameMetadata } },
+      }));
+    } else {
+      mock.handleUnary("/SandboxGetFromName", () =>
+        SandboxGetFromNameResponse.create({
+          sandboxId: id,
+          metadata: nameMetadata,
+        }),
+      );
+    }
     sb = await mc.sandboxes.fromName("libmodal-test", "sandbox");
   }
   if (!sb) throw new Error("No Sandbox returned");

@@ -232,12 +232,6 @@ class SandboxImplV1:
         return impl
 
     @classmethod
-    async def lookup_by_name(
-        cls, client: _Client, req: api_pb2.SandboxGetFromNameRequest
-    ) -> api_pb2.SandboxGetFromNameResponse:
-        return await client._stub.SandboxGetFromName(req)
-
-    @classmethod
     async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImpl":
         resp = await client._stub.SandboxWait(api_pb2.SandboxWaitRequest(sandbox_id=sandbox_id, timeout=0))
         impl = cls(client, sandbox_id)

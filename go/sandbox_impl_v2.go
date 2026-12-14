@@ -126,23 +126,6 @@ func createSandboxV2(ctx context.Context, client *Client, app *App, image *Image
 	return newSandboxImpl(client, createResp.GetSandboxId(), opts), nil
 }
 
-// lookupSandboxByNameV2 looks up a Sandbox by name through the V2 RPC.
-func lookupSandboxByNameV2(ctx context.Context, client *Client, appName, name string, params *SandboxFromNameParams) (*pb.SandboxGetFromNameResponse, error) {
-	resp, err := client.cpClient.SandboxGetFromNameV2(ctx, pb.SandboxGetFromNameRequest_builder{
-		SandboxName:       name,
-		AppName:           appName,
-		EnvironmentName:   firstNonEmpty(params.Environment, client.profile.Environment),
-		IncludeTerminated: params.IncludeTerminated,
-	}.Build())
-	if err != nil {
-		if status, ok := status.FromError(err); ok && status.Code() == codes.NotFound {
-			return nil, NotFoundError{Exception: fmt.Sprintf("Sandbox with name '%s' not found in App '%s'", name, appName)}
-		}
-		return nil, err
-	}
-	return resp, nil
-}
-
 // listSandboxesV2 lists running Sandboxes through the V2 list RPC.
 func listSandboxesV2(ctx context.Context, client *Client, params *SandboxListParams) iter.Seq2[sandboxImpl, error] {
 	var environmentName string

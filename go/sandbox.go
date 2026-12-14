@@ -1011,18 +1011,17 @@ func (s *sandboxServiceImpl) FromName(ctx context.Context, appName, name string,
 		params = &SandboxFromNameParams{}
 	}
 
-	var resp *pb.SandboxGetFromNameResponse
-	var err error
 	if params.IncludeTerminated || s.client.profile.SandboxV2 {
-		resp, err = lookupSandboxByNameV2(ctx, s.client, appName, name, params)
+		impl, err := getSandboxByName(ctx, s.client, appName, name, params)
+		if err == nil {
+			return newSandboxFromImpl(impl), nil
+		}
 		var notFound NotFoundError
-		if err != nil && (params.IncludeTerminated || !errors.As(err, &notFound)) {
+		if params.IncludeTerminated || !errors.As(err, &notFound) {
 			return nil, err
 		}
 	}
-	if resp == nil {
-		resp, err = lookupSandboxByNameV1(ctx, s.client, appName, name, params)
-	}
+	resp, err := lookupSandboxByNameV1(ctx, s.client, appName, name, params)
 	if err != nil {
 		return nil, err
 	}

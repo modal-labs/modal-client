@@ -57,6 +57,7 @@ import {
   type SandboxCreateConnectCredentials,
   type SandboxExecParams,
   type SandboxExperimentalGetExitSnapshotParams,
+  type SandboxFromNameParams,
   type SandboxListParams,
   type SandboxMountImageParams,
   type SandboxReloadVolumesParams,
@@ -151,6 +152,44 @@ export function newSandboxImpl(
 }
 
 /**
+ * Look up a Sandbox of any kind by name.
+ *
+ * @internal
+ * @hidden
+ */
+export async function getSandboxByName(
+  client: ModalClient,
+  appName: string,
+  name: string,
+  params: SandboxFromNameParams | undefined,
+): Promise<SandboxImpl> {
+  const notFound = new NotFoundError(
+    `Sandbox with name '${name}' not found in App '${appName}'`,
+  );
+  let entry: SandboxEntry | undefined;
+  try {
+    const resp = await client.cpClient.sandboxGetByName({
+      name,
+      appName,
+      environmentName: client.environmentName(params?.environment),
+      includeTerminated: params?.includeTerminated ?? false,
+    });
+    entry = resp.sandbox;
+  } catch (err) {
+    if (err instanceof ClientError && err.code === Status.NOT_FOUND)
+      throw notFound;
+    throw err;
+  }
+  const impl = entry && sandboxImplForEntry(client, entry);
+  if (!impl) {
+    throw new ExecutionError(
+      `Sandbox with name '${name}' in App '${appName}' is of a kind this version of the Modal client doesn't support. Upgrade the Modal client to use it.`,
+    );
+  }
+  return impl;
+}
+
+/**
  * List an App's running Sandboxes of every kind, newest first.
  *
  * @internal
@@ -183,7 +222,7 @@ export async function* listAppSandboxes(
       throw err;
     }
     for (const entry of resp.sandboxes) {
-      const impl = sandboxImplForListEntry(client, entry);
+      const impl = sandboxImplForEntry(client, entry);
       if (impl) {
         yield impl;
       }
@@ -196,10 +235,10 @@ export async function* listAppSandboxes(
 }
 
 /**
- * Build the implementation for one listed Sandbox, or return undefined for a
+ * Build the implementation for one Sandbox entry, or return undefined for a
  * kind of Sandbox this client doesn't know.
  */
-function sandboxImplForListEntry(
+function sandboxImplForEntry(
   client: ModalClient,
   entry: SandboxEntry,
 ): SandboxImpl | undefined {

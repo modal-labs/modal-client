@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import {
+  AlreadyExistsError,
   App,
   ClientClosedError,
   ExperimentalOutboundPolicy,
@@ -178,6 +179,29 @@ test("create sends an SxSandboxCreate with the session timeouts", async () => {
   mock.assertExhausted();
 });
 
+test("create sends the name of a named persistent Sandbox", async () => {
+  const { createReq } = await createPersistent({ name: "my-persistent" });
+  expect(createReq.definition.name).toBe("my-persistent");
+});
+
+test("create raises AlreadyExistsError when the name is taken", async () => {
+  const { mc, mock, app, image } = setup();
+  mock.handleUnary("/SxSandboxCreate", () => {
+    throw new ClientError(
+      "/modal.client.ModalClient/SxSandboxCreate",
+      Status.ALREADY_EXISTS,
+      'sandbox name "my-persistent" is already in use',
+    );
+  });
+  await expect(
+    mc.sandboxes.create(app, image, {
+      experimentalPersistent: true,
+      name: "my-persistent",
+    }),
+  ).rejects.toThrow(AlreadyExistsError);
+  mock.assertExhausted();
+});
+
 test("tags are set at create and read without resuming", async () => {
   const { sb, mock, createReq } = await createPersistent({
     tags: { team: "core", env: "prod" },
@@ -293,7 +317,6 @@ test("create requests the v2 OIDC subject", async () => {
 test.each<[string, SandboxCreateParams]>([
   ["timeoutMs", { timeoutMs: 300_000 }],
   ["idleTimeoutMs", { idleTimeoutMs: 60_000 }],
-  ["name", { name: "my-persistent-sandbox" }],
   ["gpu", { gpu: "any" }],
   ["gpu list", { gpu: ["A10G", "T4"] }],
   ["pty", { pty: true }],

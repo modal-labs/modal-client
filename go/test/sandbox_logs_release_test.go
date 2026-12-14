@@ -124,9 +124,16 @@ func TestSandboxLogsReuseImplMetadataMock(t *testing.T) {
 					if fallback {
 						nameMetadata = nil
 					}
-					grpcmock.HandleUnary(mock, "SandboxGetFromName"+suffix, func(*pb.SandboxGetFromNameRequest) (*pb.SandboxGetFromNameResponse, error) {
-						return pb.SandboxGetFromNameResponse_builder{SandboxId: sandboxID, Metadata: nameMetadata}.Build(), nil
-					})
+					if v2 {
+						grpcmock.HandleUnary(mock, "SandboxGetByName", func(*pb.SandboxGetByNameRequest) (*pb.SandboxGetByNameResponse, error) {
+							info := pb.SandboxInfo_builder{Id: sandboxID, Metadata: nameMetadata}.Build()
+							return pb.SandboxGetByNameResponse_builder{Sandbox: pb.SandboxEntry_builder{Sandbox: info}.Build()}.Build(), nil
+						})
+					} else {
+						grpcmock.HandleUnary(mock, "SandboxGetFromName", func(*pb.SandboxGetFromNameRequest) (*pb.SandboxGetFromNameResponse, error) {
+							return pb.SandboxGetFromNameResponse_builder{SandboxId: sandboxID, Metadata: nameMetadata}.Build(), nil
+						})
+					}
 					sb, err = mock.Sandboxes.FromName(ctx, "libmodal-test", "sandbox", nil)
 				}
 				g.Expect(err).NotTo(gomega.HaveOccurred())

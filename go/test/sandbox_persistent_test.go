@@ -109,6 +109,42 @@ func TestPersistentSandboxFromIDMock(t *testing.T) {
 // into gotCreate when non-nil.
 func mockPersistentSandboxCreate(t *testing.T, g *gomega.WithT, mock *grpcmock.MockClient, params *modal.SandboxCreateParams, gotCreate **pb.SxSandboxCreateRequest) *modal.Sandbox {
 	t.Helper()
+	mockPersistentSandboxCreateDeps(mock)
+	grpcmock.HandleUnary(mock, "SxSandboxCreate",
+		func(req *pb.SxSandboxCreateRequest) (*pb.SxSandboxCreateResponse, error) {
+			if gotCreate != nil {
+				*gotCreate = req
+			}
+			return pb.SxSandboxCreateResponse_builder{
+				SxId:      persistentSandboxID,
+				SandboxId: persistentSessionID,
+			}.Build(), nil
+		})
+
+	sb, err := createPersistentSandbox(t, mock, params)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	return sb
+}
+
+// createPersistentSandbox creates a persistent Sandbox with params through mock.
+func createPersistentSandbox(t *testing.T, mock *grpcmock.MockClient, params *modal.SandboxCreateParams) (*modal.Sandbox, error) {
+	t.Helper()
+	ctx := t.Context()
+	app, err := mock.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	if err != nil {
+		return nil, err
+	}
+	image := mock.Images.FromRegistry("alpine:3.21", nil)
+	if params == nil {
+		params = &modal.SandboxCreateParams{}
+	}
+	params.ExperimentalPersistent = true
+	return mock.Sandboxes.Create(ctx, app, image, params)
+}
+
+// mockPersistentSandboxCreateDeps serves the RPCs a persistent Sandbox create
+// makes before SxSandboxCreate.
+func mockPersistentSandboxCreateDeps(mock *grpcmock.MockClient) {
 	grpcmock.HandleUnary(mock, "AppGetOrCreate",
 		func(req *pb.AppGetOrCreateRequest) (*pb.AppGetOrCreateResponse, error) {
 			return pb.AppGetOrCreateResponse_builder{AppId: "ap-1"}.Build(), nil
@@ -127,28 +163,6 @@ func mockPersistentSandboxCreate(t *testing.T, g *gomega.WithT, mock *grpcmock.M
 				Result:  pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
 			}.Build(), nil
 		})
-	grpcmock.HandleUnary(mock, "SxSandboxCreate",
-		func(req *pb.SxSandboxCreateRequest) (*pb.SxSandboxCreateResponse, error) {
-			if gotCreate != nil {
-				*gotCreate = req
-			}
-			return pb.SxSandboxCreateResponse_builder{
-				SxId:      persistentSandboxID,
-				SandboxId: persistentSessionID,
-			}.Build(), nil
-		})
-
-	ctx := t.Context()
-	app, err := mock.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	image := mock.Images.FromRegistry("alpine:3.21", nil)
-	if params == nil {
-		params = &modal.SandboxCreateParams{}
-	}
-	params.ExperimentalPersistent = true
-	sb, err := mock.Sandboxes.Create(ctx, app, image, params)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	return sb
 }
 
 const persistentSidecarID = "sb-ctr-1"
@@ -194,6 +208,35 @@ func TestPersistentSandboxCreateMock(t *testing.T) {
 	g.Expect(def.GetIdleTimeoutSecs()).To(gomega.Equal(uint32(5 * 60)))
 	g.Expect(def.GetName()).To(gomega.BeEmpty())
 	g.Expect(def.GetResumeOnConnect()).To(gomega.BeFalse())
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestPersistentSandboxCreateNamedMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	var createReq *pb.SxSandboxCreateRequest
+	mockPersistentSandboxCreate(t, g, mock, &modal.SandboxCreateParams{Name: "my-persistent"}, &createReq)
+	g.Expect(createReq.GetDefinition().GetName()).To(gomega.Equal("my-persistent"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func TestPersistentSandboxCreateNameTakenMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+
+	mockPersistentSandboxCreateDeps(mock)
+	grpcmock.HandleUnary(mock, "SxSandboxCreate",
+		func(req *pb.SxSandboxCreateRequest) (*pb.SxSandboxCreateResponse, error) {
+			return nil, status.Error(codes.AlreadyExists, `sandbox name "my-persistent" is already in use`)
+		})
+
+	_, err := createPersistentSandbox(t, mock, &modal.SandboxCreateParams{Name: "my-persistent"})
+	var alreadyExists modal.AlreadyExistsError
+	g.Expect(errors.As(err, &alreadyExists)).To(gomega.BeTrue(), "got %v", err)
+	g.Expect(alreadyExists.Exception).To(gomega.ContainSubstring("already in use"))
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
@@ -325,7 +368,6 @@ func TestPersistentSandboxCreateRejectsUnsupportedOptionsMock(t *testing.T) {
 	for _, params := range []*modal.SandboxCreateParams{
 		{Timeout: time.Minute},
 		{IdleTimeout: time.Minute},
-		{Name: "named"},
 		{GPU: "A10G"},
 		{GPUs: []string{"A10G"}},
 		{PTY: true},

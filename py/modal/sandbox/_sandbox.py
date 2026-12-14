@@ -49,6 +49,7 @@ from ._common import (
     check_experimental_outbound_policy_type,
     check_outbound_policy_type,
     default_pty_info,
+    get_sandbox_by_name,
     list_sandbox_page,
 )
 from ._events import _SandboxEvents
@@ -85,8 +86,8 @@ def impl_class_for_sandbox_id(sandbox_id: str) -> type[SandboxImpl]:
     return SandboxImplV2
 
 
-def _impl_for_list_entry(client: _Client, entry: api_pb2.SandboxEntry) -> SandboxImpl | None:
-    """Build the implementation for one listed Sandbox, or None for a kind of Sandbox this client doesn't know."""
+def _impl_for_entry(client: _Client, entry: api_pb2.SandboxEntry) -> SandboxImpl | None:
+    """Build the implementation for one Sandbox entry, or None for a kind of Sandbox this client doesn't know."""
     kind = entry.WhichOneof("kind")
     if kind == "sandbox":
         info = entry.sandbox
@@ -550,33 +551,42 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
 
         if include_terminated or config.get("sandbox_v2") is True:
             try:
-                return await _Sandbox._from_name(
-                    SandboxImplV2, app_name, name, environment_name, client, include_terminated=include_terminated
-                )
+                return await _Sandbox._get_by_name(app_name, name, environment_name, client, include_terminated)
             except NotFoundError:
                 if include_terminated:
                     raise
 
-        return await _Sandbox._from_name(SandboxImplV1, app_name, name, environment_name, client)
+        return await _Sandbox._from_name_v1(app_name, name, environment_name, client)
 
     @staticmethod
-    async def _from_name(
-        impl_cls: type[SandboxImpl],
-        app_name: str,
-        name: str,
-        environment_name: str | None,
-        client: _Client,
-        *,
-        include_terminated: bool = False,
+    async def _get_by_name(
+        app_name: str, name: str, environment_name: str | None, client: _Client, include_terminated: bool
     ) -> "_Sandbox":
-        env_name = _get_environment_name(environment_name)
+        """Look up a Sandbox of any kind, persistent Sandboxes included, by name."""
+        req = api_pb2.SandboxGetByNameRequest(
+            name=name,
+            app_name=app_name,
+            environment_name=_get_environment_name(environment_name),
+            include_terminated=include_terminated,
+        )
+        resp = await get_sandbox_by_name(client, req)
+        impl = _impl_for_entry(client, resp.sandbox)
+        if impl is None:
+            raise ExecutionError(
+                f"Sandbox with name {name!r} in App {app_name!r} is of a kind this version of the Modal client "
+                "doesn't support. Upgrade the Modal client to use it."
+            )
+        return _Sandbox._from_impl(impl)
+
+    @staticmethod
+    async def _from_name_v1(app_name: str, name: str, environment_name: str | None, client: _Client) -> "_Sandbox":
+        """Look up a Sandbox by name through the RPC that predates persistent Sandboxes."""
         req = api_pb2.SandboxGetFromNameRequest(
             sandbox_name=name,
             app_name=app_name,
-            environment_name=env_name,
-            include_terminated=include_terminated,
+            environment_name=_get_environment_name(environment_name),
         )
-        resp = await impl_cls.lookup_by_name(client, req)
+        resp = await client._stub.SandboxGetFromName(req)
         impl = impl_class_for_sandbox_id(resp.sandbox_id)(
             client,
             resp.sandbox_id,
@@ -1466,7 +1476,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             req = api_pb2.SandboxListPageRequest(app_id=app_id, tags=tags_list, page_token=page_token)
             resp = await list_sandbox_page(client, req)
             for entry in resp.sandboxes:
-                impl = _impl_for_list_entry(client, entry)
+                impl = _impl_for_entry(client, entry)
                 if impl is not None:
                     yield _Sandbox._from_impl(impl)
             if not resp.next_page_token:

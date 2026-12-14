@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { App, Image, InvalidError, ModalClient } from "modal";
+import { App, ExecutionError, Image, InvalidError, ModalClient } from "modal";
 import { ClientError, Status } from "nice-grpc";
 
 const V1_SANDBOX_ID = "sb-nGEijt9WbBMlGrsPH9FOaC";
@@ -11,7 +11,8 @@ afterEach(() => {
 
 function makeRoutingStub(
   opts: {
-    fromNameV2Error?: ClientError;
+    getByNameError?: ClientError;
+    getByNameEntry?: any;
     listPageError?: ClientError;
     listPages?: any[];
   } = {},
@@ -25,6 +26,7 @@ function makeRoutingStub(
     v2Lists: 0,
     v1TaskLookups: 0,
     listV2Req: undefined as any,
+    getByNameReq: undefined as any,
     listPageReqs: [] as any[],
     async sandboxCreate(_req: any) {
       stub.v1Creates++;
@@ -42,10 +44,13 @@ function makeRoutingStub(
       stub.v1Lookups++;
       return { sandboxId: V1_SANDBOX_ID };
     },
-    async sandboxGetFromNameV2(_req: any) {
+    async sandboxGetByName(req: any) {
       stub.v2Lookups++;
-      if (opts.fromNameV2Error) throw opts.fromNameV2Error;
-      return { sandboxId: V2_SANDBOX_ID };
+      stub.getByNameReq = req;
+      if (opts.getByNameError) throw opts.getByNameError;
+      return {
+        sandbox: opts.getByNameEntry ?? { sandbox: { id: V2_SANDBOX_ID } },
+      };
     },
     async sandboxList(_req: any) {
       stub.v1Lists++;
@@ -160,10 +165,36 @@ describe("MODAL_SANDBOX_V2 routing for fromName", () => {
     expect(stub.v1Lookups).toBe(0);
   });
 
+  test("returns a persistent Sandbox", async () => {
+    const stub = makeRoutingStub({
+      getByNameEntry: { sxSandbox: { sxId: "sx-123" } },
+    });
+    const client = makeClient(stub, true);
+
+    const sb = await client.sandboxes.fromName("my-app", "my-sandbox", {
+      environment: "my-env",
+    });
+    expect(sb.sandboxId).toBe("sx-123");
+    expect(stub.getByNameReq.name).toBe("my-sandbox");
+    expect(stub.getByNameReq.appName).toBe("my-app");
+    expect(stub.getByNameReq.environmentName).toBe("my-env");
+    expect(stub.v1Lookups).toBe(0);
+  });
+
+  test("raises for a kind of Sandbox it doesn't know", async () => {
+    const stub = makeRoutingStub({ getByNameEntry: {} });
+    const client = makeClient(stub, true);
+
+    await expect(
+      client.sandboxes.fromName("my-app", "my-sandbox"),
+    ).rejects.toThrow(ExecutionError);
+    expect(stub.v1Lookups).toBe(0);
+  });
+
   test("falls back to V1 when V2 has no match", async () => {
     const stub = makeRoutingStub({
-      fromNameV2Error: new ClientError(
-        "/modal.client.ModalClient/SandboxGetFromNameV2",
+      getByNameError: new ClientError(
+        "/modal.client.ModalClient/SandboxGetByName",
         Status.NOT_FOUND,
         "no such sandbox",
       ),
@@ -178,8 +209,8 @@ describe("MODAL_SANDBOX_V2 routing for fromName", () => {
 
   test("propagates V2 errors other than not-found", async () => {
     const stub = makeRoutingStub({
-      fromNameV2Error: new ClientError(
-        "/modal.client.ModalClient/SandboxGetFromNameV2",
+      getByNameError: new ClientError(
+        "/modal.client.ModalClient/SandboxGetByName",
         Status.INTERNAL,
         "boom",
       ),

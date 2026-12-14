@@ -4,7 +4,6 @@ import {
   FileDescriptor,
   type GenericResult,
   OidcSubjectVersion,
-  type SandboxGetFromNameResponse,
   Resources,
   Sandbox as SandboxDefinition,
   SandboxContainerCreateV2Request,
@@ -16,12 +15,7 @@ import {
 import { TaskSnapshotMemoryRequest } from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import { type ModalClient, type RetryOptions } from "./client";
-import {
-  AlreadyExistsError,
-  ConflictError,
-  InvalidError,
-  NotFoundError,
-} from "./errors";
+import { AlreadyExistsError, ConflictError, InvalidError } from "./errors";
 import type { Image } from "./image";
 import type { Logger } from "./logger";
 import { checkObjectName } from "./name_utils";
@@ -30,7 +24,6 @@ import {
   type SandboxCreateConnectCredentials,
   type SandboxCreateParams,
   type SandboxExecParams,
-  type SandboxFromNameParams,
   type SandboxExperimentalGetExitSnapshotParams,
   type SandboxListParams,
   type SandboxMountImageParams,
@@ -255,34 +248,6 @@ export class SandboxImplV2 implements SandboxImpl {
       tunnels,
       initCommandRouterAccess: createResp.commandRouterAccess,
     });
-  }
-
-  /** Look up a V2 Sandbox by name. */
-  static async lookupByName(
-    client: ModalClient,
-    appName: string,
-    name: string,
-    params: SandboxFromNameParams | undefined,
-  ): Promise<SandboxGetFromNameResponse> {
-    try {
-      // SandboxGetFromNameV2 only returns V2 Sandboxes and authenticates via
-      // the auth-token metadata (attached automatically by the client), like
-      // the other V2 Sandbox RPCs.
-      const resp = await client.cpClient.sandboxGetFromNameV2({
-        sandboxName: name,
-        appName,
-        environmentName: client.environmentName(params?.environment),
-        includeTerminated: params?.includeTerminated ?? false,
-      });
-
-      return resp;
-    } catch (err) {
-      if (err instanceof ClientError && err.code === Status.NOT_FOUND)
-        throw new NotFoundError(
-          `Sandbox with name '${name}' not found in App '${appName}'`,
-        );
-      throw err;
-    }
   }
 
   /** Restore a V2 memory snapshot into a new V2 Sandbox. */

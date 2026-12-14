@@ -1131,6 +1131,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.persistent_sandbox_create_requests: list[api_pb2.SxSandboxCreateRequest] = []
         self.persistent_sandbox_pause_requests: list[api_pb2.SxSandboxPauseRequest] = []
         self.persistent_sandbox_terminated: set[str] = set()
+        # Names of the persistent Sandboxes created with one, by ID.
+        self.persistent_sandbox_names: dict[str, str] = {}
         self.persistent_sandbox_resumes = 0
         self.persistent_sandbox_session_id = "sb-v2-123"
         self.sandbox_token_metadata: dict[str, str | None] = {}
@@ -3746,18 +3748,20 @@ class MockClientServicer(api_grpc.ModalClientBase):
             )
         )
 
-    async def SandboxGetFromNameV2(self, stream):
-        request: api_pb2.SandboxGetFromNameRequest = await stream.recv_message()
+    async def SandboxGetByName(self, stream):
+        request: api_pb2.SandboxGetByNameRequest = await stream.recv_message()
+        entry: api_pb2.SandboxEntry | None = None
+        for sx_id, name in self.persistent_sandbox_names.items():
+            if name == request.name:
+                info = api_pb2.SxSandboxInfo(sx_id=sx_id, app_id=self.sandbox_app_id or "")
+                entry = api_pb2.SandboxEntry(sx_sandbox=info)
         for sandbox_id, name in self.sandbox_names.items():
-            if name == request.sandbox_name:
-                await stream.send_message(
-                    api_pb2.SandboxGetFromNameResponse(
-                        sandbox_id=sandbox_id,
-                        metadata=api_pb2.SandboxHandleMetadata(app_id=self.sandbox_app_id),
-                    )
-                )
-                return
-        raise GRPCError(Status.NOT_FOUND, f"sandbox with name {request.sandbox_name!r} not found")
+            if name == request.name:
+                metadata = api_pb2.SandboxHandleMetadata(app_id=self.sandbox_app_id or "")
+                entry = api_pb2.SandboxEntry(sandbox=api_pb2.SandboxInfo(id=sandbox_id, metadata=metadata))
+        if entry is None:
+            raise GRPCError(Status.NOT_FOUND, f"sandbox with name {request.name!r} not found")
+        await stream.send_message(api_pb2.SandboxGetByNameResponse(sandbox=entry))
 
     async def SandboxCreateConnectToken(self, stream):
         request: api_pb2.SandboxCreateConnectTokenRequest = await stream.recv_message()
@@ -4012,6 +4016,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         request: api_pb2.SxSandboxCreateRequest = await stream.recv_message()
         sx_id = f"sx-{len(self.persistent_sandbox_create_requests) + 1:025d}"
         self.persistent_sandbox_create_requests.append(request)
+        if request.definition.name:
+            self.persistent_sandbox_names[sx_id] = request.definition.name
         self._sandbox_terminated = False
         self.sandbox_app_id = request.app_id
         self.sandbox_defs.append(request.definition)

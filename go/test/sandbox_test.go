@@ -2295,11 +2295,13 @@ func TestSandboxV2FromNameRoutesV2(t *testing.T) {
 	mock := newGRPCMockClient(t)
 	sandboxID := validV2SandboxID
 
-	grpcmock.HandleUnary(mock, "SandboxGetFromNameV2",
-		func(req *pb.SandboxGetFromNameRequest) (*pb.SandboxGetFromNameResponse, error) {
-			g.Expect(req.GetSandboxName()).To(gomega.Equal("my-sandbox"))
+	grpcmock.HandleUnary(mock, "SandboxGetByName",
+		func(req *pb.SandboxGetByNameRequest) (*pb.SandboxGetByNameResponse, error) {
+			g.Expect(req.GetName()).To(gomega.Equal("my-sandbox"))
 			g.Expect(req.GetAppName()).To(gomega.Equal("libmodal-test"))
-			return pb.SandboxGetFromNameResponse_builder{SandboxId: sandboxID}.Build(), nil
+			return pb.SandboxGetByNameResponse_builder{
+				Sandbox: pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: sandboxID}.Build()}.Build(),
+			}.Build(), nil
 		})
 	// A subsequent lifecycle call routes through the V2 RPC, confirming the
 	// returned Sandbox is marked V2.

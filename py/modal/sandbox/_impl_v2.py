@@ -277,12 +277,6 @@ class SandboxImplV2:
         return metadata
 
     @classmethod
-    async def lookup_by_name(
-        cls, client: _Client, req: api_pb2.SandboxGetFromNameRequest
-    ) -> api_pb2.SandboxGetFromNameResponse:
-        return await client._stub.SandboxGetFromNameV2(req, metadata=await auth_metadata(client))
-
-    @classmethod
     async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImpl":
         req = api_pb2.SandboxWaitRequest(sandbox_id=sandbox_id, timeout=0)
         resp = await client._stub.SandboxWaitV2(req, metadata=await auth_metadata(client))

@@ -2193,10 +2193,11 @@ type sandboxV2RoutingStub struct {
 	pageLists            int
 	listPageReq          *pb.SandboxListPageRequest
 	v1TaskLookups        int
-	fromNameV2Err        error // returned by SandboxGetFromNameV2 when set
+	getByNameErr         error            // returned by SandboxGetByName when set
+	getByNameEntry       *pb.SandboxEntry // returned by SandboxGetByName when set; a V2 Sandbox otherwise
 	listV2Req            *pb.SandboxListRequest
 	fromNameV1Req        *pb.SandboxGetFromNameRequest
-	fromNameV2Req        *pb.SandboxGetFromNameRequest
+	getByNameReq         *pb.SandboxGetByNameRequest
 }
 
 func (m *sandboxV2RoutingStub) SandboxCreate(
@@ -2230,15 +2231,19 @@ func (m *sandboxV2RoutingStub) SandboxGetFromName(
 	return pb.SandboxGetFromNameResponse_builder{SandboxId: testV1SandboxID}.Build(), nil
 }
 
-func (m *sandboxV2RoutingStub) SandboxGetFromNameV2(
-	_ context.Context, req *pb.SandboxGetFromNameRequest, _ ...grpc.CallOption,
-) (*pb.SandboxGetFromNameResponse, error) {
+func (m *sandboxV2RoutingStub) SandboxGetByName(
+	_ context.Context, req *pb.SandboxGetByNameRequest, _ ...grpc.CallOption,
+) (*pb.SandboxGetByNameResponse, error) {
 	m.v2Lookups++
-	m.fromNameV2Req = req
-	if m.fromNameV2Err != nil {
-		return nil, m.fromNameV2Err
+	m.getByNameReq = req
+	if m.getByNameErr != nil {
+		return nil, m.getByNameErr
 	}
-	return pb.SandboxGetFromNameResponse_builder{SandboxId: testV2SandboxID}.Build(), nil
+	entry := m.getByNameEntry
+	if entry == nil {
+		entry = pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: testV2SandboxID}.Build()}.Build()
+	}
+	return pb.SandboxGetByNameResponse_builder{Sandbox: entry}.Build(), nil
 }
 
 func (m *sandboxV2RoutingStub) SandboxList(
@@ -2626,11 +2631,40 @@ func TestSandboxV2FlagRoutesFromName(t *testing.T) {
 		g.Expect(stub.v1Lookups).To(gomega.Equal(0))
 	})
 
+	t.Run("returns a persistent Sandbox", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+
+		stub := &sandboxV2RoutingStub{getByNameEntry: pb.SandboxEntry_builder{
+			SxSandbox: pb.SxSandboxInfo_builder{SxId: "sx-123"}.Build(),
+		}.Build()}
+		sb, err := newSandboxV2RoutingService(stub, true).FromName(t.Context(), "my-app", "my-sandbox", &SandboxFromNameParams{
+			Environment: "my-env",
+		})
+		g.Expect(err).ShouldNot(gomega.HaveOccurred())
+		g.Expect(sb.SandboxID).To(gomega.Equal("sx-123"))
+		g.Expect(sb.impl).To(gomega.BeAssignableToTypeOf(&sandboxImplPersistent{}))
+		g.Expect(stub.getByNameReq.GetName()).To(gomega.Equal("my-sandbox"))
+		g.Expect(stub.getByNameReq.GetAppName()).To(gomega.Equal("my-app"))
+		g.Expect(stub.getByNameReq.GetEnvironmentName()).To(gomega.Equal("my-env"))
+		g.Expect(stub.v1Lookups).To(gomega.Equal(0))
+	})
+
+	t.Run("returns an error for a kind of Sandbox it doesn't know", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+
+		stub := &sandboxV2RoutingStub{getByNameEntry: pb.SandboxEntry_builder{}.Build()}
+		_, err := newSandboxV2RoutingService(stub, true).FromName(t.Context(), "my-app", "my-sandbox", nil)
+		g.Expect(err).To(gomega.BeAssignableToTypeOf(ExecutionError{}))
+		g.Expect(stub.v1Lookups).To(gomega.Equal(0))
+	})
+
 	t.Run("falls back to V1 when V2 has no match", func(t *testing.T) {
 		t.Parallel()
 		g := gomega.NewWithT(t)
 
-		stub := &sandboxV2RoutingStub{fromNameV2Err: status.Error(codes.NotFound, "no such sandbox")}
+		stub := &sandboxV2RoutingStub{getByNameErr: status.Error(codes.NotFound, "no such sandbox")}
 		sb, err := newSandboxV2RoutingService(stub, true).FromName(t.Context(), "my-app", "my-sandbox", nil)
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
 		g.Expect(sb.SandboxID).To(gomega.Equal(testV1SandboxID))
@@ -2642,7 +2676,7 @@ func TestSandboxV2FlagRoutesFromName(t *testing.T) {
 		t.Parallel()
 		g := gomega.NewWithT(t)
 
-		stub := &sandboxV2RoutingStub{fromNameV2Err: status.Error(codes.Internal, "boom")}
+		stub := &sandboxV2RoutingStub{getByNameErr: status.Error(codes.Internal, "boom")}
 		_, err := newSandboxV2RoutingService(stub, true).FromName(t.Context(), "my-app", "my-sandbox", nil)
 		g.Expect(err).Should(gomega.HaveOccurred())
 		g.Expect(stub.v1Lookups).To(gomega.Equal(0))
@@ -2685,14 +2719,14 @@ func TestSandboxFromNameIncludeTerminated(t *testing.T) {
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
 		g.Expect(stub.v2Lookups).To(gomega.Equal(1))
 		g.Expect(stub.v1Lookups).To(gomega.Equal(0))
-		g.Expect(stub.fromNameV2Req.GetIncludeTerminated()).To(gomega.BeTrue())
+		g.Expect(stub.getByNameReq.GetIncludeTerminated()).To(gomega.BeTrue())
 	})
 
 	t.Run("does not fall back to the V1 lookup on NotFound", func(t *testing.T) {
 		t.Parallel()
 		g := gomega.NewWithT(t)
 
-		stub := &sandboxV2RoutingStub{fromNameV2Err: status.Error(codes.NotFound, "no such sandbox")}
+		stub := &sandboxV2RoutingStub{getByNameErr: status.Error(codes.NotFound, "no such sandbox")}
 		_, err := newSandboxV2RoutingService(stub, true).FromName(t.Context(), "my-app", "my-sandbox", &SandboxFromNameParams{
 			IncludeTerminated: true,
 		})

@@ -241,9 +241,6 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	if params.Timeout != 0 || params.IdleTimeout != 0 {
 		return nil, InvalidError{Exception: "Persistent Sandboxes manage their own session timeouts and don't support Timeout or IdleTimeout."}
 	}
-	if params.Name != "" {
-		return nil, InvalidError{Exception: "Named persistent Sandboxes are not supported yet."}
-	}
 	if params.requestsGPU() || params.PTY {
 		return nil, InvalidError{Exception: "GPUs and PTYs are not supported by persistent Sandboxes yet."}
 	}
@@ -307,6 +304,9 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 		Tags:       v2Req.GetTags(),
 	}.Build())
 	if err != nil {
+		if status, ok := status.FromError(err); ok && status.Code() == codes.AlreadyExists {
+			return nil, AlreadyExistsError{Exception: status.Message()}
+		}
 		return nil, err
 	}
 	client.logger.DebugContext(ctx, "Created persistent Sandbox",

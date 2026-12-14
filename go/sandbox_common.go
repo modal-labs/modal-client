@@ -790,6 +790,31 @@ func sandboxTagsToProto(tags map[string]string) []*pb.SandboxTag {
 	return tagsList
 }
 
+// getSandboxByName looks up a Sandbox of any kind, persistent Sandboxes
+// included, by name.
+func getSandboxByName(ctx context.Context, client *Client, appName, name string, params *SandboxFromNameParams) (sandboxImpl, error) {
+	notFound := NotFoundError{Exception: fmt.Sprintf("Sandbox with name '%s' not found in App '%s'", name, appName)}
+	resp, err := client.cpClient.SandboxGetByName(ctx, pb.SandboxGetByNameRequest_builder{
+		Name:              name,
+		AppName:           appName,
+		EnvironmentName:   firstNonEmpty(params.Environment, client.profile.Environment),
+		IncludeTerminated: params.IncludeTerminated,
+	}.Build())
+	if err != nil {
+		if status, ok := status.FromError(err); ok && status.Code() == codes.NotFound {
+			return nil, notFound
+		}
+		return nil, err
+	}
+	impl := sandboxImplForEntry(client, resp.GetSandbox())
+	if impl == nil {
+		return nil, ExecutionError{Exception: fmt.Sprintf(
+			"Sandbox with name '%s' in App '%s' is of a kind this version of the Modal client doesn't support. "+
+				"Upgrade the Modal client to use it.", name, appName)}
+	}
+	return impl, nil
+}
+
 // listAppSandboxes lists an App's running Sandboxes of every kind, newest
 // first.
 func listAppSandboxes(ctx context.Context, client *Client, params *SandboxListParams) iter.Seq2[sandboxImpl, error] {
@@ -811,7 +836,7 @@ func listAppSandboxes(ctx context.Context, client *Client, params *SandboxListPa
 				return
 			}
 			for _, entry := range resp.GetSandboxes() {
-				impl := sandboxImplForListEntry(client, entry)
+				impl := sandboxImplForEntry(client, entry)
 				if impl == nil {
 					continue
 				}
@@ -827,9 +852,9 @@ func listAppSandboxes(ctx context.Context, client *Client, params *SandboxListPa
 	}
 }
 
-// sandboxImplForListEntry builds the implementation for one listed Sandbox, or
+// sandboxImplForEntry builds the implementation for one Sandbox entry, or
 // returns nil for a kind of Sandbox this client doesn't know.
-func sandboxImplForListEntry(client *Client, entry *pb.SandboxEntry) sandboxImpl {
+func sandboxImplForEntry(client *Client, entry *pb.SandboxEntry) sandboxImpl {
 	switch entry.WhichKind() {
 	case pb.SandboxEntry_Sandbox_case:
 		info := entry.GetSandbox()

@@ -239,8 +239,6 @@ class SandboxImplPersistent:
                 PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT,
             ),
         )
-        if create_args.name is not None:
-            raise InvalidError("Named persistent Sandboxes are not supported yet.")
         if create_args.gpu is not None or create_args.pty_info is not None:
             raise InvalidError("GPUs and PTYs are not supported by persistent Sandboxes yet.")
         if create_args.enable_snapshot:
@@ -275,13 +273,6 @@ class SandboxImplPersistent:
         impl = cls(client, sandbox_id)
         await impl._ensure_hydrated()
         return impl
-
-    # Persistent Sandboxes can't be looked up by name yet. They're listed with an App's other Sandboxes, through
-    # `list_sandbox_page`.
-
-    @classmethod
-    async def lookup_by_name(cls, *args: Any, **kwargs: Any) -> api_pb2.SandboxGetFromNameResponse:
-        raise NotImplementedError
 
     @classmethod
     async def restore_from_memory_snapshot(cls, *args: Any, **kwargs: Any) -> "SandboxImpl":

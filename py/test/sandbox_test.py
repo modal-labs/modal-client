@@ -691,13 +691,16 @@ def test_sandbox_from_name_hydrates_app_id(app, client, servicer, sandbox_versio
             created._experimental_set_name("my-sandbox")
             sb = Sandbox.from_name("my-app", "my-sandbox", client=client)
             assert sb.object_id == created.object_id
-            method_name = "SandboxGetFromNameV2"
+            method_name = "SandboxGetByName"
             app_id = app.app_id
 
     assert synchronizer._translate_in(sb)._impl.app_id == app_id
     (request,) = ctx.get_requests(method_name)
     assert request.app_name == "my-app"
-    assert request.sandbox_name == "my-sandbox"
+    if sandbox_version == SandboxVersion.V1:
+        assert request.sandbox_name == "my-sandbox"
+    else:
+        assert request.name == "my-sandbox"
 
 
 @pytest.mark.parametrize("sandbox_id", ["", "fu-123", "unknown-123"])
@@ -1372,7 +1375,7 @@ def test_sandbox_from_name_env_flag_resolves_v2(client, servicer, monkeypatch):
         sb = Sandbox.from_name("my-app", "my-sandbox", client=client)
 
     assert sb.object_id == _V2_SANDBOX_ID
-    assert len(ctx.get_requests("SandboxGetFromNameV2")) == 1
+    assert len(ctx.get_requests("SandboxGetByName")) == 1
     assert ctx.get_requests("SandboxGetFromName") == []
 
 
@@ -1384,8 +1387,19 @@ def test_sandbox_from_name_env_flag_falls_back_to_v1(client, servicer, monkeypat
         sb = Sandbox.from_name("my-app", "not-on-v2", client=client)
 
     assert sb.object_id == "sb-nGEijt9WbBMlGrsPH9FOaC"
-    assert len(ctx.get_requests("SandboxGetFromNameV2")) == 1
+    assert len(ctx.get_requests("SandboxGetByName")) == 1
     assert len(ctx.get_requests("SandboxGetFromName")) == 1
+
+
+def test_sandbox_from_name_raises_for_an_unknown_kind_of_sandbox(client, servicer, monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_V2", "1")
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetByName", api_pb2.SandboxGetByNameResponse(sandbox=api_pb2.SandboxEntry()))
+        with pytest.raises(modal.exception.ExecutionError, match="Upgrade the Modal client"):
+            Sandbox.from_name("my-app", "my-sandbox", client=client)
+
+    assert ctx.get_requests("SandboxGetFromName") == []
 
 
 def test_sandbox_from_name_include_terminated(client, servicer, monkeypatch):
@@ -1399,7 +1413,7 @@ def test_sandbox_from_name_include_terminated(client, servicer, monkeypatch):
 
     (default_req,) = ctx.get_requests("SandboxGetFromName")
     assert not default_req.include_terminated
-    (terminated_req,) = ctx.get_requests("SandboxGetFromNameV2")
+    (terminated_req,) = ctx.get_requests("SandboxGetByName")
     assert terminated_req.include_terminated
 
     # A terminated lookup never falls back to the default lookup.
@@ -1407,7 +1421,7 @@ def test_sandbox_from_name_include_terminated(client, servicer, monkeypatch):
         with pytest.raises(modal.exception.NotFoundError):
             Sandbox.from_name("my-app", "no-such-sandbox", include_terminated=True, client=client)
 
-    assert len(ctx.get_requests("SandboxGetFromNameV2")) == 1
+    assert len(ctx.get_requests("SandboxGetByName")) == 1
     assert ctx.get_requests("SandboxGetFromName") == []
 
 

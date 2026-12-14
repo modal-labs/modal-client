@@ -16,6 +16,7 @@ import {
 import type { App } from "./app";
 import type { ModalClient } from "./client";
 import {
+  AlreadyExistsError,
   ClientClosedError,
   InvalidError,
   SandboxPaused,
@@ -265,11 +266,6 @@ export class SandboxImplPersistent implements SandboxImpl {
         "Persistent Sandboxes manage their own session timeouts and don't support `timeoutMs` or `idleTimeoutMs`.",
       );
     }
-    if (params.name !== undefined) {
-      throw new InvalidError(
-        "Named persistent Sandboxes are not supported yet.",
-      );
-    }
     const options = params.experimentalOptions;
     const drainTimeoutSecs =
       persistentOptionMs(
@@ -346,13 +342,21 @@ export class SandboxImplPersistent implements SandboxImpl {
       sources,
     );
     warnDeprecatedNetworkParams(client.logger, params);
-    const resp = await client.cpClient.sxSandboxCreate(
-      SxSandboxCreateRequest.create({
-        appId: v2Req.appId,
-        definition: v2Req.definition,
-        tags: v2Req.tags,
-      }),
-    );
+    let resp;
+    try {
+      resp = await client.cpClient.sxSandboxCreate(
+        SxSandboxCreateRequest.create({
+          appId: v2Req.appId,
+          definition: v2Req.definition,
+          tags: v2Req.tags,
+        }),
+      );
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.ALREADY_EXISTS) {
+        throw new AlreadyExistsError(err.details || err.message);
+      }
+      throw err;
+    }
     client.logger.debug(
       "Created persistent Sandbox",
       "persistent_sandbox_id",
