@@ -6,7 +6,7 @@ import click
 import rich
 from click import UsageError
 from rich.box import SIMPLE_HEAD
-from rich.table import Table
+from rich.table import Column, Table
 from rich.text import Text
 
 from modal import environments
@@ -15,13 +15,14 @@ from modal._utils.async_utils import synchronizer
 from modal._utils.deprecation import deprecation_warning
 from modal._utils.display_utils import pretty_decimal
 from modal._utils.name_utils import check_environment_name
-from modal._utils.time_utils import format_interval
+from modal._utils.time_utils import format_interval, timestamp_to_localized_str
 from modal.cli.billing import DATE_HELP, _validate_and_parse_interval
 from modal.cli.utils import _col_name_to_json_key, confirm_or_suggest_yes, display_table, yes_option
 from modal.config import config
 from modal.environments import Environment
 from modal.exception import DeprecationError, InvalidError
 from modal.output import OutputManager
+from modal_proto import api_pb2
 
 from ._help import ModalGroup
 
@@ -60,15 +61,74 @@ def list_(json: bool = False):
         if env.default is True and not active_env:
             active_env = env.name
 
-    table_data = []
+    if json:
+        columns = [
+            Column("name"),
+            Column("id"),
+            Column("created_at"),
+            Column("type"),  # either None, "restricted", or "modal-administered"
+            Column("web_suffix"),
+            Column("image_builder_version"),
+            Column("max_concurrent_containers"),
+            Column("max_concurrent_gpus"),
+            Column("allow_unauthenticated_resources"),
+            Column("active"),
+        ]
+    else:
+        columns = [
+            Column("  Name"),
+            Column("ID"),
+            Column("Created At"),
+        ]
+
+    table_data: list[list[Text | str | bool | None]] = []
+    active_env_id: str | None = None
     for item in envs:
         is_active = item.name == active_env
-        is_active_display: Text | str = str(is_active) if json else RenderableBool(is_active)
-        # Unset when the Environment inherits the Workspace's image builder version
-        image_builder_version = item.image_builder_version if item.HasField("image_builder_version") else None
-        row = [item.name, item.webhook_suffix, image_builder_version, is_active_display]
-        table_data.append(row)
-    display_table(["name", "web suffix", "image builder version", "active"], table_data, json=json)
+        if is_active:
+            active_env_id = item.environment_id
+
+        created_at = timestamp_to_localized_str(item.created_at, isotz=json)
+
+        name_rendered = f"• {item.name}" if is_active else f"  {item.name}"
+        style = "bold green" if is_active else "bright_black"
+
+        if json:
+            table_data.append(
+                [
+                    item.name,
+                    item.environment_id,
+                    created_at,
+                    "modal-administered"
+                    if item.environment_type == api_pb2.ENVIRONMENT_TYPE_MODAL_ADMINISTERED
+                    else "restricted"
+                    if item.is_managed
+                    else None,
+                    item.webhook_suffix,
+                    item.image_builder_version if item.HasField("image_builder_version") else None,
+                    str(item.max_concurrent_tasks) if item.max_concurrent_tasks > 0 else None,
+                    str(item.max_concurrent_gpus) if item.max_concurrent_gpus > 0 else None,
+                    not item.block_unauthenticated_resources,
+                    is_active,
+                ]
+            )
+        else:
+            table_data.append(
+                [
+                    Text(name_rendered, style=style),
+                    Text(item.environment_id, style=style),
+                    Text(created_at or "", style=style),
+                ]
+            )
+
+    table_data.sort(key=lambda row: str(row[1]).lower() if str(row[1]) != active_env_id else "")
+
+    display_table(
+        columns,
+        table_data,
+        json=json,
+        table_box=SIMPLE_HEAD,
+    )
 
 
 @environment_cli.command(

@@ -5451,9 +5451,9 @@ def test_environment_list(servicer, set_env_client):
     assert "dev" in res.stdout
     json_data = json.loads(res.stdout)
     assert json_data[0]["name"] == "main"
-    assert json_data[0]["active"] == "True"
+    assert json_data[0]["active"] == True
     assert json_data[1]["name"] == "dev"
-    assert json_data[1]["active"] == "False"
+    assert json_data[1]["active"] == False
 
 
 def test_call_update_environment_suffix(servicer, set_env_client):
