@@ -251,6 +251,31 @@ def test_server_with_gpu_and_autoscaler_settings(client, servicer):
         assert settings.max_containers == 10
 
 
+@pytest.mark.parametrize("restrict_modal_access", [True, False])
+def test_server_restrict_modal_access(client, servicer, restrict_modal_access):
+    app = modal.App("server-restricted-test", include_source=False)
+
+    @app.server(serialized=True, restrict_modal_access=restrict_modal_access)
+    class RestrictedServer:
+        @modal.enter()
+        def start(self):
+            pass
+
+    with servicer.intercept() as ctx:
+        with app.run(client=client):
+            pass
+
+    assert ctx.get_requests("FunctionCreate")[0].function.untrusted == restrict_modal_access
+
+
+def test_server_restrict_modal_access_is_off_by_default(client, servicer):
+    with servicer.intercept() as ctx:
+        with server_app.run(client=client):
+            pass
+
+    assert not ctx.get_requests("FunctionCreate")[0].function.untrusted
+
+
 flash_app_default = modal.App("flash-app-default")
 
 

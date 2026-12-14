@@ -1460,6 +1460,7 @@ class _App:
         i6pn: bool | None = None,  # Enable IPv6 container networking
         enable_memory_snapshot: bool = False,  # Enable memory checkpointing
         include_source: bool | None = None,  # Whether to add source to container
+        restrict_modal_access: bool = False,  # Whether to deny this server access to other Modal resources
         # Experimental options
         experimental_options: dict[str, Any] | None = None,
     ) -> Callable[[type[Any] | _PartialFunction[..., Any, Any]], _Server]:
@@ -1512,6 +1513,9 @@ class _App:
             i6pn: Enable IPv6 container networking.
             enable_memory_snapshot: Enable memory checkpointing.
             include_source: Whether to add source to container.
+            restrict_modal_access:
+                Whether to deny this server's containers access to other Modal resources, such as
+                Functions, Queues and Dicts.
             experimental_options: Experimental options.
 
         Examples:
@@ -1642,6 +1646,7 @@ class _App:
                 include_source=include_source if include_source is not None else local_state.include_source_default,
                 experimental_options={k: str(v) for k, v in (experimental_options or {}).items()},
                 localized=localized,
+                restrict_modal_access=restrict_modal_access,
                 restrict_output=False,
                 include_client_mounts=not direct,
             )
