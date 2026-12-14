@@ -66,10 +66,13 @@ import {
   toModalWriteStream,
 } from "./streams";
 import {
+  requestNotStarted,
+  TaskCommandError,
   TaskShuttingDownError,
   type TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
 import type { SandboxLogFilters } from "./logs";
+import { TaskErrorDetail_TaskState } from "../proto/modal_proto/task_command_router";
 
 /**
  * Default lifetime limits of each session of a persistent Sandbox. A session
@@ -173,8 +176,24 @@ function isNonRecoverableError(err: unknown): boolean {
   return err instanceof InvalidError || err instanceof ClientClosedError;
 }
 
+const STOPPING_TASK_STATES: ReadonlySet<TaskErrorDetail_TaskState> = new Set([
+  TaskErrorDetail_TaskState.TASK_STATE_DRAINING,
+  TaskErrorDetail_TaskState.TASK_STATE_TEARING_DOWN,
+  TaskErrorDetail_TaskState.TASK_STATE_FINISHED,
+]);
+
+/** Whether the server said the session takes no new work. */
+function sessionStopping(err: unknown): boolean {
+  if (err instanceof TaskShuttingDownError) return true;
+  const taskState =
+    err instanceof TaskCommandError
+      ? err.taskErrorDetail?.taskState
+      : undefined;
+  return taskState !== undefined && STOPPING_TASK_STATES.has(taskState);
+}
+
 function canReportPaused(err: unknown): boolean {
-  return err instanceof TaskShuttingDownError || !isNonRecoverableError(err);
+  return sessionStopping(err) || !isNonRecoverableError(err);
 }
 
 /**
@@ -197,7 +216,9 @@ function execNeverRan(err: unknown): boolean {
   if (err instanceof ExecNotSentError) {
     return !(err.inner instanceof ClientClosedError);
   }
-  if (err instanceof TaskShuttingDownError) return true;
+  if (err instanceof TaskShuttingDownError || requestNotStarted(err)) {
+    return true;
+  }
   // A NOT_FOUND status means the session was gone before the command could
   // reach it. Any other failure, including a dropped connection, may come
   // after the command started.
@@ -386,11 +407,7 @@ export class SandboxImplPersistent implements SandboxImpl {
     try {
       const sessionId = await this.#getCurrentSessionId();
       if (this.#terminated) return false;
-      if (
-        sessionId !== session.sandboxId ||
-        err instanceof TaskShuttingDownError
-      )
-        return true;
+      if (sessionId !== session.sandboxId || sessionStopping(err)) return true;
       try {
         return (await session.poll()) !== null;
       } catch (pollError) {

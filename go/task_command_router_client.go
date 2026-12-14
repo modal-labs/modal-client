@@ -872,17 +872,37 @@ func (c *taskCommandRouterClient) ExecStart(ctx context.Context, request *pb.Tas
 	var uncertainErr error
 	response, err := callCommandRouterUnary(ctx, c, func(authCtx context.Context) (*pb.TaskExecStartResponse, error) {
 		response, err := c.stubValue.TaskExecStart(authCtx, request)
-		if _, retryable := commandRouterRetryableCodes[status.Code(err)]; retryable && uncertainErr == nil {
+		if _, retryable := commandRouterRetryableCodes[status.Code(err)]; retryable && !requestNotStarted(err) && uncertainErr == nil {
 			uncertainErr = err
 		}
 		return response, err
 	})
 	// A later rejection says nothing about whether an earlier attempt ran.
 	// Preserve that uncertainty before callers consider another session.
-	if err != nil && uncertainErr != nil && (status.Code(err) == codes.NotFound || rejectedByShuttingDownSession(err)) {
+	if err != nil && uncertainErr != nil &&
+		(status.Code(err) == codes.NotFound || hasShuttingDownMarker(err) || requestNotStarted(err)) {
 		return nil, uncertainErr
 	}
 	return response, err
+}
+
+// taskErrorDetail returns the TaskErrorDetail in err's status, or nil without
+// one.
+func taskErrorDetail(err error) *pb.TaskErrorDetail {
+	st, ok := status.FromError(err)
+	if !ok {
+		return nil
+	}
+	for _, detail := range st.Details() {
+		if d, ok := detail.(*pb.TaskErrorDetail); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+func requestNotStarted(err error) bool {
+	return taskErrorDetail(err).GetRequestProgress() == pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED
 }
 
 // ExecStdinWrite writes data to stdin of an exec.

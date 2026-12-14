@@ -17,6 +17,7 @@ from modal.client import _Client
 from modal.exception import (
     AuthError,
     ClientClosed,
+    ConflictError,
     ExecTimeoutError,
     NotFoundError,
     ResourceExhaustedError,
@@ -132,6 +133,30 @@ async def test_exec_start_preserves_uncertainty(make_router_client, initial_erro
         assert exc_info.value is initial_error
     assert start.await_count == 2
     assert all(call.args[0] == request for call in start.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_exec_start_attempt_that_never_started_leaves_no_uncertainty(make_router_client):
+    client = make_router_client()
+    not_started = sr_pb2.TaskErrorDetail(
+        task_state=sr_pb2.TaskErrorDetail.TASK_STATE_RUNNING,
+        request_progress=sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED,
+    )
+    stopped = sr_pb2.TaskErrorDetail(
+        task_state=sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN,
+        request_progress=sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED,
+    )
+    start = AsyncMock(
+        side_effect=[
+            GRPCError(Status.UNAVAILABLE, "can't connect to the runtime", [not_started]),
+            GRPCError(Status.FAILED_PRECONDITION, "session stopped", [stopped]),
+        ]
+    )
+    client._stub = Mock(TaskExecStart=start)
+
+    with pytest.raises(ConflictError, match="session stopped"):
+        await client.exec_start(sr_pb2.TaskExecStartRequest(task_id="task-1", exec_id="exec-1"))
+    assert start.await_count == 2
 
 
 @pytest.mark.asyncio

@@ -54,6 +54,8 @@ import {
   SandboxStdioReadV2Response,
   SandboxWaitUntilReadyTcrRequest,
   SandboxWaitUntilReadyTcrResponse,
+  TaskErrorDetail,
+  TaskErrorDetail_RequestProgress,
 } from "../proto/modal_proto/task_command_router";
 import {
   TaskGetCommandRouterAccessRequest,
@@ -142,27 +144,74 @@ export function serverRetryAfterMs(err: unknown): number | null {
 }
 
 /**
+ * A task command error with the TaskErrorDetail the server sent.
+ *
+ * @internal
+ * @hidden
+ */
+export class TaskCommandError extends ClientError {
+  constructor(
+    path: string,
+    code: Status,
+    details: string,
+    readonly taskErrorDetail: TaskErrorDetail | undefined,
+  ) {
+    super(path, code, details);
+  }
+}
+
+/**
  * A request that a shutting-down task rejected without starting it.
  *
  * @internal
  * @hidden
  */
-export class TaskShuttingDownError extends ClientError {
-  constructor(path: string, details: string) {
-    super(path, Status.FAILED_PRECONDITION, details);
+export class TaskShuttingDownError extends TaskCommandError {
+  constructor(
+    path: string,
+    details: string,
+    taskErrorDetail?: TaskErrorDetail,
+  ) {
+    super(path, Status.FAILED_PRECONDITION, details, taskErrorDetail);
   }
 }
 
-function hasTaskShuttingDownDetail(
-  statusDetails: Uint8Array | undefined,
-): boolean {
-  if (!statusDetails) return false;
+/**
+ * Whether the server said it never started the request that failed with
+ * `err`.
+ *
+ * @internal
+ * @hidden
+ */
+export function requestNotStarted(err: unknown): boolean {
+  return (
+    err instanceof TaskCommandError &&
+    err.taskErrorDetail?.requestProgress ===
+      TaskErrorDetail_RequestProgress.REQUEST_PROGRESS_NOT_STARTED
+  );
+}
+
+function decodeTaskDetails(statusDetails: Uint8Array | undefined): {
+  shuttingDown: boolean;
+  taskErrorDetail?: TaskErrorDetail;
+} {
+  if (!statusDetails) return { shuttingDown: false };
   try {
-    return RPCStatus.decode(statusDetails).details.some((detail) =>
+    const { details } = RPCStatus.decode(statusDetails);
+    const shuttingDown = details.some((detail) =>
       detail.typeUrl.endsWith("/modal.task_command_router.TaskShuttingDown"),
     );
+    const errorDetail = details.find((detail) =>
+      detail.typeUrl.endsWith("/modal.task_command_router.TaskErrorDetail"),
+    );
+    return {
+      shuttingDown,
+      taskErrorDetail: errorDetail
+        ? TaskErrorDetail.decode(errorDetail.value)
+        : undefined,
+    };
   } catch {
-    return false;
+    return { shuttingDown: false };
   }
 }
 
@@ -205,12 +254,24 @@ export function throttleMiddleware(): ClientMiddleware {
           );
         }
       }
-      if (
-        err instanceof ClientError &&
-        err.code === Status.FAILED_PRECONDITION &&
-        hasTaskShuttingDownDetail(statusDetails)
-      ) {
-        throw new TaskShuttingDownError(err.path, err.details);
+      if (err instanceof ClientError) {
+        const { shuttingDown, taskErrorDetail } =
+          decodeTaskDetails(statusDetails);
+        if (err.code === Status.FAILED_PRECONDITION && shuttingDown) {
+          throw new TaskShuttingDownError(
+            err.path,
+            err.details,
+            taskErrorDetail,
+          );
+        }
+        if (taskErrorDetail) {
+          throw new TaskCommandError(
+            err.path,
+            err.code,
+            err.details,
+            taskErrorDetail,
+          );
+        }
       }
       throw err;
     }
@@ -726,7 +787,8 @@ export class TaskCommandRouterClientImpl {
         } catch (err) {
           if (
             err instanceof ClientError &&
-            RETRYABLE_GRPC_STATUS_CODES.has(err.code)
+            RETRYABLE_GRPC_STATUS_CODES.has(err.code) &&
+            !requestNotStarted(err)
           ) {
             uncertainError ??= err;
           }
@@ -739,6 +801,7 @@ export class TaskCommandRouterClientImpl {
       if (
         uncertainError &&
         (err instanceof TaskShuttingDownError ||
+          requestNotStarted(err) ||
           (err instanceof ClientError && err.code === Status.NOT_FOUND))
       ) {
         throw uncertainError;

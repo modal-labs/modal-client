@@ -3245,6 +3245,47 @@ func TestPersistentExecNeverRan(t *testing.T) {
 	g.Expect(execNeverRan(status.Error(codes.FailedPrecondition, "Modal Sandbox is shutting down."))).To(gomega.BeFalse())
 	g.Expect(execNeverRan(status.Error(codes.Internal, "exec failed"))).To(gomega.BeFalse())
 	g.Expect(execNeverRan(InvalidError{Exception: "bad workdir"})).To(gomega.BeFalse())
+
+	notStarted := taskError(t, codes.Unavailable, pb.TaskErrorDetail_TASK_STATE_RUNNING, pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED)
+	g.Expect(execNeverRan(notStarted)).To(gomega.BeTrue())
+	interrupted := taskError(t, codes.FailedPrecondition, pb.TaskErrorDetail_TASK_STATE_TEARING_DOWN, pb.TaskErrorDetail_REQUEST_PROGRESS_UNSPECIFIED)
+	g.Expect(execNeverRan(interrupted)).To(gomega.BeFalse())
+}
+
+func TestPersistentSessionStopping(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	for _, state := range []pb.TaskErrorDetail_TaskState{
+		pb.TaskErrorDetail_TASK_STATE_DRAINING,
+		pb.TaskErrorDetail_TASK_STATE_TEARING_DOWN,
+		pb.TaskErrorDetail_TASK_STATE_FINISHED,
+	} {
+		err := taskError(t, codes.FailedPrecondition, state, pb.TaskErrorDetail_REQUEST_PROGRESS_UNSPECIFIED)
+		g.Expect(sessionStopping(err)).To(gomega.BeTrue(), "%v", state)
+		g.Expect(canReportPaused(err)).To(gomega.BeTrue(), "%v", state)
+	}
+	for _, state := range []pb.TaskErrorDetail_TaskState{
+		pb.TaskErrorDetail_TASK_STATE_UNSPECIFIED,
+		pb.TaskErrorDetail_TASK_STATE_STARTING,
+		pb.TaskErrorDetail_TASK_STATE_RUNNING,
+	} {
+		err := taskError(t, codes.Unavailable, state, pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED)
+		g.Expect(sessionStopping(err)).To(gomega.BeFalse(), "%v", state)
+	}
+	g.Expect(sessionStopping(status.Error(codes.FailedPrecondition, "no detail"))).To(gomega.BeFalse())
+}
+
+func taskError(t *testing.T, code codes.Code, state pb.TaskErrorDetail_TaskState, progress pb.TaskErrorDetail_RequestProgress) error {
+	t.Helper()
+	st, err := status.New(code, "task error").WithDetails(pb.TaskErrorDetail_builder{
+		TaskState:       state,
+		RequestProgress: progress,
+	}.Build())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Err()
 }
 
 func TestSandboxCreateDrainTimeout(t *testing.T) {

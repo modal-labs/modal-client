@@ -684,6 +684,47 @@ def test_persistent_sandbox_exec_reports_a_shutting_down_session(app, client, se
         assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
 
 
+def _task_error_detail(task_state, request_progress) -> sr_pb2.TaskErrorDetail:
+    return sr_pb2.TaskErrorDetail(task_state=task_state, request_progress=request_progress)
+
+
+def test_persistent_sandbox_exec_reports_a_draining_session_from_the_error_detail(app, client, servicer):
+    sb = _create(app, client)
+    detail = _task_error_detail(
+        sr_pb2.TaskErrorDetail.TASK_STATE_DRAINING, sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED
+    )
+
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.FAILED_PRECONDITION, "draining", [detail]))
+        with pytest.raises(SandboxPaused):
+            sb.exec("echo", "hello")
+        assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+
+
+def test_persistent_sandbox_exec_not_moved_when_teardown_interrupts_it(app, client, servicer):
+    sb = _create(app, client)
+    detail = _task_error_detail(
+        sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN, sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_UNSPECIFIED
+    )
+
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.FAILED_PRECONDITION, "shutting down", [detail]))
+        with pytest.raises(ConflictError, match="shutting down"):
+            sb.exec("echo", "hello")
+
+
+def test_persistent_sandbox_operation_reports_a_session_torn_down_under_it(app, client, servicer):
+    sb = _create(app, client)
+    detail = _task_error_detail(
+        sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN, sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_UNSPECIFIED
+    )
+
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskReloadVolumes", GRPCError(Status.FAILED_PRECONDITION, "shutting down", [detail]))
+        with pytest.raises(SandboxPaused):
+            sb.reload_volumes()
+
+
 @pytest.mark.parametrize(
     "rejection",
     [

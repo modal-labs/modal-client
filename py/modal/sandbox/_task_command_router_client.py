@@ -140,6 +140,19 @@ def server_retry_after_secs(details: Any) -> float | None:
     return None
 
 
+def task_error_detail(details: Any) -> sr_pb2.TaskErrorDetail | None:
+    """The TaskErrorDetail among an error's details, if the server sent one."""
+    for entry in details or []:
+        if isinstance(entry, sr_pb2.TaskErrorDetail):
+            return entry
+    return None
+
+
+def request_not_started(details: Any) -> bool:
+    detail = task_error_detail(details)
+    return detail is not None and detail.request_progress == sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED
+
+
 async def call_with_retries_on_transient_errors(
     func,
     *,
@@ -546,7 +559,9 @@ class TaskCommandRouterClient:
             try:
                 return await self._call_with_auth_retry(self._stub.TaskExecStart, request)
             except Exception as exc:
-                if not isinstance(exc, GRPCError) or exc.status in RETRYABLE_GRPC_STATUS_CODES:
+                if not isinstance(exc, GRPCError) or (
+                    exc.status in RETRYABLE_GRPC_STATUS_CODES and not request_not_started(exc.details)
+                ):
                     if uncertain_error is None:
                         uncertain_error = exc
                 raise
@@ -561,6 +576,7 @@ class TaskCommandRouterClient:
                 if uncertain_error is not None and (
                     exc.status == Status.NOT_FOUND
                     or any(isinstance(detail, sr_pb2.TaskShuttingDown) for detail in exc.details or [])
+                    or request_not_started(exc.details)
                 ):
                     raise uncertain_error from exc
                 raise

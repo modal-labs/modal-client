@@ -3,7 +3,9 @@ import { IdleCountdown } from "../src/idle_countdown";
 import {
   parseJwtExpiration,
   callWithRetriesOnTransientErrors,
+  requestNotStarted,
   ServerThrottledError,
+  TaskCommandError,
   TaskCommandRouterClientImpl,
   TaskShuttingDownError,
   throttleMiddleware,
@@ -19,6 +21,9 @@ import {
   SandboxStdioReadV2Response,
   TaskExecStdinStatusResponse,
   TaskExecStdinWriteStreamRequest,
+  TaskErrorDetail,
+  TaskErrorDetail_RequestProgress,
+  TaskErrorDetail_TaskState,
   TaskExecStartRequest,
   TaskShuttingDown,
   TaskSnapshotFilesystemRequest,
@@ -616,6 +621,76 @@ test("throttleMiddleware surfaces a shutdown detail as TaskShuttingDownError", a
     (e) => e,
   );
   expect(plainErr).toBe(rejection);
+});
+
+function taskErrorTrailer(detail: TaskErrorDetail): Metadata {
+  const statusBytes = RPCStatus.encode(
+    RPCStatus.create({
+      details: [
+        Any.create({
+          typeUrl:
+            "type.googleapis.com/modal.task_command_router.TaskErrorDetail",
+          value: TaskErrorDetail.encode(detail).finish(),
+        }),
+      ],
+    }),
+  ).finish();
+  const trailer = new Metadata();
+  trailer.set("grpc-status-details-bin", Buffer.from(statusBytes));
+  return trailer;
+}
+
+test("throttleMiddleware surfaces a task error detail on any code", async () => {
+  const detail = TaskErrorDetail.create({
+    taskState: TaskErrorDetail_TaskState.TASK_STATE_RUNNING,
+    requestProgress:
+      TaskErrorDetail_RequestProgress.REQUEST_PROGRESS_NOT_STARTED,
+  });
+  const { call } = makeMiddlewareCall(
+    taskErrorTrailer(detail),
+    new ClientError("/test", Status.UNAVAILABLE, "can't reach the runtime"),
+  );
+  const err = await drain(throttleMiddleware()(call, {})).catch((e) => e);
+  expect(err).toBeInstanceOf(TaskCommandError);
+  expect(err.code).toBe(Status.UNAVAILABLE);
+  expect(err.taskErrorDetail).toEqual(detail);
+  expect(requestNotStarted(err)).toBe(true);
+});
+
+test("execStart attempts that never started leave no uncertainty", async () => {
+  const notStarted = new TaskCommandError(
+    "/test",
+    Status.UNAVAILABLE,
+    "can't reach the runtime",
+    TaskErrorDetail.create({
+      taskState: TaskErrorDetail_TaskState.TASK_STATE_RUNNING,
+      requestProgress:
+        TaskErrorDetail_RequestProgress.REQUEST_PROGRESS_NOT_STARTED,
+    }),
+  );
+  const rejection = new TaskCommandError(
+    "/test",
+    Status.FAILED_PRECONDITION,
+    "session stopped",
+    TaskErrorDetail.create({
+      taskState: TaskErrorDetail_TaskState.TASK_STATE_TEARING_DOWN,
+      requestProgress:
+        TaskErrorDetail_RequestProgress.REQUEST_PROGRESS_NOT_STARTED,
+    }),
+  );
+  const start = vi
+    .fn()
+    .mockRejectedValueOnce(notStarted)
+    .mockRejectedValue(rejection);
+  const client = makeTestClient({ taskExecStart: start });
+  try {
+    await expect(
+      client.execStart(TaskExecStartRequest.create({ execId: "exec-1" })),
+    ).rejects.toBe(rejection);
+    expect(start).toHaveBeenCalledTimes(2);
+  } finally {
+    client.close();
+  }
 });
 
 test("throttleMiddleware leaves RESOURCE_EXHAUSTED without a policy alone", async () => {

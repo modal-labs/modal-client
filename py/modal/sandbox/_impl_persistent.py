@@ -47,7 +47,7 @@ from ._common import (
 )
 from ._impl_v2 import SandboxImplV2
 from ._snapshot import _SandboxSnapshot
-from ._task_command_router_client import TaskCommandRouterClient
+from ._task_command_router_client import TaskCommandRouterClient, request_not_started, task_error_detail
 
 if TYPE_CHECKING:
     import modal.app
@@ -98,14 +98,28 @@ _STDIO_UNSUPPORTED_MESSAGE = (
 )
 
 
-def _rejected_by_shutting_down_session(exc: Exception) -> bool:
-    """Whether the session was shutting down and never started the failed request."""
+_STOPPING_TASK_STATES = frozenset(
+    {
+        sr_pb2.TaskErrorDetail.TASK_STATE_DRAINING,
+        sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN,
+        sr_pb2.TaskErrorDetail.TASK_STATE_FINISHED,
+    }
+)
+
+
+def _has_shutting_down_marker(exc: Exception) -> bool:
     details = getattr(exc, "_grpc_details", None) or []
     return any(isinstance(detail, sr_pb2.TaskShuttingDown) for detail in details)
 
 
+def _session_stopping(exc: Exception) -> bool:
+    """Whether the server said the session takes no new work."""
+    detail = task_error_detail(getattr(exc, "_grpc_details", None))
+    return _has_shutting_down_marker(exc) or (detail is not None and detail.task_state in _STOPPING_TASK_STATES)
+
+
 def _can_report_paused(exc: Exception) -> bool:
-    return _rejected_by_shutting_down_session(exc) or not isinstance(exc, _NON_RECOVERABLE_ERRORS)
+    return _session_stopping(exc) or not isinstance(exc, _NON_RECOVERABLE_ERRORS)
 
 
 class _ExecNotSentError(Exception):
@@ -121,7 +135,8 @@ def _exec_never_ran(exc: Exception) -> bool:
     if isinstance(exc, _ExecNotSentError):
         # Reaching the router takes no input from the caller, so only a closed client is their doing.
         return not isinstance(exc.inner, ClientClosed)
-    if _rejected_by_shutting_down_session(exc):
+    # TaskShuttingDown also means the session never started the request.
+    if _has_shutting_down_marker(exc) or request_not_started(getattr(exc, "_grpc_details", None)):
         return True
     # A NOT_FOUND status means the session was gone before the command could
     # reach it. Any other failure, including a dropped connection, may come
@@ -335,7 +350,7 @@ class SandboxImplPersistent:
             session_id = await self._get_current_session_id()
             if self._terminated:
                 return False
-            if session_id != session.sandbox_id or _rejected_by_shutting_down_session(exc):
+            if session_id != session.sandbox_id or _session_stopping(exc):
                 return True
             try:
                 await session.poll()

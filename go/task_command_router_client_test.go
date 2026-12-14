@@ -157,6 +157,25 @@ func TestExecStartPreservesUncertainty(t *testing.T) {
 	}
 }
 
+func TestExecStartAttemptThatNeverStartedLeavesNoUncertainty(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	notStarted := taskError(t, codes.Unavailable, pb.TaskErrorDetail_TASK_STATE_RUNNING, pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED)
+	rejection := taskError(t, codes.FailedPrecondition, pb.TaskErrorDetail_TASK_STATE_TEARING_DOWN, pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED)
+	calls := 0
+	client := newStubClient(t, &drainingRouterStub{start: func(context.Context) (*pb.TaskExecStartResponse, error) {
+		calls++
+		if calls == 1 {
+			return nil, notStarted
+		}
+		return nil, rejection
+	}})
+
+	_, err := client.ExecStart(t.Context(), pb.TaskExecStartRequest_builder{ExecId: "exec-1"}.Build())
+	g.Expect(err).To(gomega.BeIdenticalTo(rejection))
+	g.Expect(calls).To(gomega.Equal(2))
+}
+
 func TestExecStartCanRecoverAndKeepsUncertaintyPerCall(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)

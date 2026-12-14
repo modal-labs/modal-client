@@ -127,9 +127,9 @@ func isNonRecoverableError(err error) bool {
 	return errors.As(err, &invalid) || errors.As(err, &closed)
 }
 
-// rejectedByShuttingDownSession reports whether the session was shutting down
-// and never started the failed request.
-func rejectedByShuttingDownSession(err error) bool {
+// hasShuttingDownMarker reports whether err carries TaskShuttingDown: the
+// session was shutting down and never started the failed request.
+func hasShuttingDownMarker(err error) bool {
 	st, ok := status.FromError(err)
 	if !ok {
 		return false
@@ -142,8 +142,23 @@ func rejectedByShuttingDownSession(err error) bool {
 	return false
 }
 
+// sessionStopping reports whether the server said the session takes no new
+// work.
+func sessionStopping(err error) bool {
+	if hasShuttingDownMarker(err) {
+		return true
+	}
+	switch taskErrorDetail(err).GetTaskState() {
+	case pb.TaskErrorDetail_TASK_STATE_DRAINING,
+		pb.TaskErrorDetail_TASK_STATE_TEARING_DOWN,
+		pb.TaskErrorDetail_TASK_STATE_FINISHED:
+		return true
+	}
+	return false
+}
+
 func canReportPaused(err error) bool {
-	return rejectedByShuttingDownSession(err) || !isNonRecoverableError(err)
+	return sessionStopping(err) || !isNonRecoverableError(err)
 }
 
 // execNotSentError marks a failure to reach a session's command router, which
@@ -163,7 +178,7 @@ func execNeverRan(err error) bool {
 		var closed ClientClosedError
 		return !errors.As(notSent.err, &closed)
 	}
-	if rejectedByShuttingDownSession(err) {
+	if hasShuttingDownMarker(err) || requestNotStarted(err) {
 		return true
 	}
 	// A NotFound status means the session was gone before the command could
@@ -347,7 +362,7 @@ func (p *sandboxImplPersistent) sessionHasStopped(ctx context.Context, session *
 	if err != nil || p.isTerminated() {
 		return false
 	}
-	if sessionID != session.id || rejectedByShuttingDownSession(opErr) {
+	if sessionID != session.id || sessionStopping(opErr) {
 		return true
 	}
 	result, err := session.poll(ctx)

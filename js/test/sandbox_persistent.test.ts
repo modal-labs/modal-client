@@ -17,7 +17,13 @@ import {
   GenericResult_GenericStatus,
   OidcSubjectVersion,
 } from "../proto/modal_proto/api";
+import {
+  TaskErrorDetail,
+  TaskErrorDetail_RequestProgress,
+  TaskErrorDetail_TaskState,
+} from "../proto/modal_proto/task_command_router";
 import {} from "../src/sandbox_impl_persistent";
+import { TaskCommandError } from "../src/task_command_router_client";
 import {
   createMockModalClients,
   type MockGrpcClient,
@@ -528,6 +534,32 @@ test("a stale handle requires explicit resume even if another session is running
     sxId: PERSISTENT_ID,
     currentSandboxId: SESSION_2,
   }));
+  await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
+  mock.assertExhausted();
+});
+
+test("a session the server says is stopping is paused without polling it", async () => {
+  const { sb, mock } = await createPersistent();
+
+  expectSidecarCreate(
+    mock,
+    SESSION_1,
+    new TaskCommandError(
+      "/TaskContainerCreate",
+      Status.FAILED_PRECONDITION,
+      "shutting down",
+      TaskErrorDetail.create({
+        taskState: TaskErrorDetail_TaskState.TASK_STATE_TEARING_DOWN,
+        requestProgress:
+          TaskErrorDetail_RequestProgress.REQUEST_PROGRESS_UNSPECIFIED,
+      }),
+    ),
+  );
+  mock.handleUnary("/SxSandboxGet", () => ({
+    sxId: PERSISTENT_ID,
+    currentSandboxId: SESSION_1,
+  }));
+
   await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
   mock.assertExhausted();
 });
