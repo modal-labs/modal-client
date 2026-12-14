@@ -276,14 +276,11 @@ class SandboxImplPersistent:
         await impl._ensure_hydrated()
         return impl
 
-    # Persistent Sandboxes can't be looked up by name or listed yet.
+    # Persistent Sandboxes can't be looked up by name yet. They're listed with an App's other Sandboxes, through
+    # `list_sandbox_page`.
 
     @classmethod
     async def lookup_by_name(cls, *args: Any, **kwargs: Any) -> api_pb2.SandboxGetFromNameResponse:
-        raise NotImplementedError
-
-    @classmethod
-    async def list_page(cls, *args: Any, **kwargs: Any) -> api_pb2.SandboxListResponse:
         raise NotImplementedError
 
     @classmethod

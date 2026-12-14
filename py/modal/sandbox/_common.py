@@ -263,6 +263,11 @@ async def auth_metadata(client: _Client) -> list[tuple[str, str]]:
     return [("x-modal-auth-token", auth_token)]
 
 
+async def list_sandbox_page(client: _Client, req: api_pb2.SandboxListPageRequest) -> api_pb2.SandboxListPageResponse:
+    """Fetch one page of an App's Sandboxes of every kind."""
+    return await client._stub.SandboxListPage(req, metadata=await auth_metadata(client))
+
+
 def _result_returncode(result: api_pb2.GenericResult | None) -> int | None:
     if result is None or result.status == api_pb2.GenericResult.GENERIC_STATUS_UNSPECIFIED:
         return None
@@ -793,9 +798,6 @@ class SandboxImpl(Protocol):
     async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImpl":
         """Look up the Sandbox with the given ID, returning an implementation holding its handle metadata."""
         ...
-
-    @classmethod
-    async def list_page(cls, client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2.SandboxListResponse: ...
 
     @classmethod
     async def restore_from_memory_snapshot(

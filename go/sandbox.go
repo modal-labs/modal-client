@@ -1930,10 +1930,14 @@ func (s *sandboxServiceImpl) List(ctx context.Context, params *SandboxListParams
 		params = &SandboxListParams{}
 	}
 
-	if s.client.profile.SandboxV2 {
+	switch {
+	case !s.client.profile.SandboxV2:
+		return sandboxesFromImpls(listSandboxesV1(ctx, s.client, params)), nil
+	case params.AppID != "":
+		return sandboxesFromImpls(listAppSandboxes(ctx, s.client, params)), nil
+	default:
 		return sandboxesFromImpls(listSandboxesV2(ctx, s.client, params)), nil
 	}
-	return sandboxesFromImpls(listSandboxesV1(ctx, s.client, params)), nil
 }
 
 func sandboxesFromImpls(impls iter.Seq2[sandboxImpl, error]) iter.Seq2[*Sandbox, error] {

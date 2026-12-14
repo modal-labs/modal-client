@@ -2,7 +2,7 @@
 import json
 import os
 import uuid
-from collections.abc import AsyncGenerator, Collection, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -49,12 +49,21 @@ from ._common import (
     check_experimental_outbound_policy_type,
     check_outbound_policy_type,
     default_pty_info,
+    list_sandbox_page,
 )
 from ._events import _SandboxEvents
 from ._filesystem import _SandboxFilesystem
 from ._impl_persistent import SandboxImplPersistent
-from ._impl_v1 import SandboxImplV1, command_router_access_fetcher as v1_command_router_access_fetcher
-from ._impl_v2 import SandboxImplV2, command_router_access_fetcher as v2_command_router_access_fetcher
+from ._impl_v1 import (
+    SandboxImplV1,
+    command_router_access_fetcher as v1_command_router_access_fetcher,
+    list_page as v1_list_page,
+)
+from ._impl_v2 import (
+    SandboxImplV2,
+    command_router_access_fetcher as v2_command_router_access_fetcher,
+    list_page as v2_list_page,
+)
 from ._sidecar import _SidecarManager
 from ._snapshot import _SandboxSnapshot
 from ._task_command_router_client import TaskCommandRouterClient, _is_v2_task_id
@@ -74,6 +83,19 @@ def impl_class_for_sandbox_id(sandbox_id: str) -> type[SandboxImpl]:
     if _get_sandbox_version(sandbox_id) == SandboxVersion.V1:
         return SandboxImplV1
     return SandboxImplV2
+
+
+def _impl_for_list_entry(client: _Client, entry: api_pb2.SandboxEntry) -> SandboxImpl | None:
+    """Build the implementation for one listed Sandbox, or None for a kind of Sandbox this client doesn't know."""
+    kind = entry.WhichOneof("kind")
+    if kind == "sandbox":
+        info = entry.sandbox
+        return impl_class_for_sandbox_id(info.id)(
+            client, info.id, app_id=info.metadata.app_id, result=info.task_info.result
+        )
+    if kind == "sx_sandbox":
+        return SandboxImplPersistent(client, entry.sx_sandbox.sx_id, app_id=entry.sx_sandbox.app_id)
+    return None
 
 
 def impl_class_for_snapshot(snapshot: _SandboxSnapshot) -> type[SandboxImpl]:
@@ -1411,25 +1433,49 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         Returns:
             An async generator yielding `Sandbox` objects.
         """
-        impl_cls = SandboxImplV2 if config.get("sandbox_v2") is True else SandboxImplV1
-        environment_name = _get_environment_name() if impl_cls is SandboxImplV1 or not app_id else ""
-        if impl_cls is SandboxImplV2:
-            if not app_id:
-                deprecation_warning(
-                    (2026, 8, 10),
-                    "Listing Sandboxes without an `app_id` scans the entire Environment, which is deprecated. "
-                    "Pass an `app_id` to scope the query:\n\n"
-                    'app = modal.App.lookup("my-app")\n'
-                    "modal.Sandbox.list(app_id=app.app_id)",
-                )
-            app_id = app_id or ""
+        if config.get("sandbox_v2") is not True:
+            list_page = v1_list_page
+        elif app_id:
+            async for sandbox in _Sandbox._list_app(app_id, tags, client):
+                yield sandbox
+            return
+        else:
+            deprecation_warning(
+                (2026, 8, 10),
+                "Listing Sandboxes without an `app_id` scans the entire Environment, which is deprecated. "
+                "Pass an `app_id` to scope the query:\n\n"
+                'app = modal.App.lookup("my-app")\n'
+                "modal.Sandbox.list(app_id=app.app_id)",
+            )
+            list_page = v2_list_page
 
-        async for sandbox in _Sandbox._list(impl_cls, app_id, environment_name, tags, client):
+        async for sandbox in _Sandbox._list(list_page, app_id, _get_environment_name(), tags, client):
             yield sandbox
 
     @staticmethod
+    async def _list_app(
+        app_id: str, tags: dict[str, str] | None, client: _Client | None
+    ) -> AsyncGenerator["_Sandbox", None]:
+        """List an App's Sandboxes of every kind, newest first."""
+        if client is None:
+            client = await _Client.from_env()
+
+        tags_list = [api_pb2.SandboxTag(tag_name=name, tag_value=value) for name, value in tags.items()] if tags else []
+        page_token = ""
+        while True:
+            req = api_pb2.SandboxListPageRequest(app_id=app_id, tags=tags_list, page_token=page_token)
+            resp = await list_sandbox_page(client, req)
+            for entry in resp.sandboxes:
+                impl = _impl_for_list_entry(client, entry)
+                if impl is not None:
+                    yield _Sandbox._from_impl(impl)
+            if not resp.next_page_token:
+                return
+            page_token = resp.next_page_token
+
+    @staticmethod
     async def _list(
-        impl_cls: type[SandboxImpl],
+        list_page: Callable[[_Client, api_pb2.SandboxListRequest], Awaitable[api_pb2.SandboxListResponse]],
         app_id: str | None,
         environment_name: str,
         tags: dict[str, str] | None,
@@ -1451,7 +1497,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             )
 
             # Fetches a batch of sandboxes.
-            resp = await impl_cls.list_page(client, req)
+            resp = await list_page(client, req)
 
             if not resp.sandboxes:
                 return

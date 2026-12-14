@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -787,6 +788,60 @@ func sandboxTagsToProto(tags map[string]string) []*pb.SandboxTag {
 		tagsList = append(tagsList, pb.SandboxTag_builder{TagName: k, TagValue: v}.Build())
 	}
 	return tagsList
+}
+
+// listAppSandboxes lists an App's running Sandboxes of every kind, newest
+// first.
+func listAppSandboxes(ctx context.Context, client *Client, params *SandboxListParams) iter.Seq2[sandboxImpl, error] {
+	tags := sandboxTagsToProto(params.Tags)
+	return func(yield func(sandboxImpl, error) bool) {
+		pageToken := ""
+		for {
+			if err := ctx.Err(); err != nil {
+				yield(nil, err)
+				return
+			}
+			resp, err := client.cpClient.SandboxListPage(ctx, pb.SandboxListPageRequest_builder{
+				AppId:     params.AppID,
+				Tags:      tags,
+				PageToken: pageToken,
+			}.Build())
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for _, entry := range resp.GetSandboxes() {
+				impl := sandboxImplForListEntry(client, entry)
+				if impl == nil {
+					continue
+				}
+				if !yield(impl, nil) {
+					return
+				}
+			}
+			pageToken = resp.GetNextPageToken()
+			if pageToken == "" {
+				return
+			}
+		}
+	}
+}
+
+// sandboxImplForListEntry builds the implementation for one listed Sandbox, or
+// returns nil for a kind of Sandbox this client doesn't know.
+func sandboxImplForListEntry(client *Client, entry *pb.SandboxEntry) sandboxImpl {
+	switch entry.WhichKind() {
+	case pb.SandboxEntry_Sandbox_case:
+		info := entry.GetSandbox()
+		return newSandboxImpl(client, info.GetId(), sandboxImplParams{
+			appID:  info.GetMetadata().GetAppId(),
+			result: info.GetMetadata().GetResult(),
+		})
+	case pb.SandboxEntry_SxSandbox_case:
+		return newSandboxImplPersistent(client, entry.GetSxSandbox().GetSxId(), sandboxImplPersistentParams{})
+	default:
+		return nil
+	}
 }
 
 // mapSetTagsError converts the gRPC errors returned when setting Sandbox tags

@@ -1138,6 +1138,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.sandbox_result: api_pb2.GenericResult | None = None
         self._sandbox_terminated = False
         self.sandbox_tags: dict[str, dict[str, str]] = {}
+        # SandboxListPage returns at most this many entries per page.
+        self.sandbox_list_page_size = 100
         self.sandbox_stats_requests: list[api_pb2.SandboxGetTimeRangeStatsRequest] = []
         self.sandbox_stats_pages = 1
         self.sandbox_get_stats: dict[str, api_pb2.SandboxGetStatsResponse] = {}
@@ -3875,6 +3877,51 @@ class MockClientServicer(api_grpc.ModalClientBase):
             if all(tags.get(tag.tag_name) == tag.tag_value for tag in request.tags)
         ]
         await stream.send_message(api_pb2.SandboxListResponse(sandboxes=sandboxes))
+
+    async def SandboxListPage(self, stream):
+        request: api_pb2.SandboxListPageRequest = await stream.recv_message()
+
+        def has_tags(tags: dict[str, str]) -> bool:
+            return all(tags.get(tag.tag_name) == tag.tag_value for tag in request.tags)
+
+        entries: list[api_pb2.SandboxEntry] = []
+        if not self._sandbox_terminated and request.app_id == self.sandbox_app_id:
+            entries += [
+                api_pb2.SandboxEntry(
+                    sandbox=api_pb2.SandboxInfo(
+                        id=sandbox_id,
+                        created_at=1,
+                        task_info=api_pb2.TaskInfo(result=self.sandbox_result),
+                        metadata=api_pb2.SandboxHandleMetadata(result=self.sandbox_result, app_id=self.sandbox_app_id),
+                    )
+                )
+                for sandbox_id, tags in self.sandbox_tags.items()
+                if has_tags(tags)
+            ]
+        for i, create_request in enumerate(self.persistent_sandbox_create_requests):
+            sx_id = f"sx-{i + 1:025d}"
+            tags = {tag.tag_name: tag.tag_value for tag in create_request.tags}
+            if (
+                create_request.app_id == request.app_id
+                and sx_id not in self.persistent_sandbox_terminated
+                and has_tags(tags)
+            ):
+                entries.append(
+                    api_pb2.SandboxEntry(
+                        sx_sandbox=api_pb2.SxSandboxInfo(
+                            sx_id=sx_id, app_id=create_request.app_id, tags=create_request.tags
+                        )
+                    )
+                )
+
+        # The page token is the offset of the page's first entry.
+        start = int(request.page_token or "0")
+        end = start + self.sandbox_list_page_size
+        await stream.send_message(
+            api_pb2.SandboxListPageResponse(
+                sandboxes=entries[start:end], next_page_token=str(end) if end < len(entries) else ""
+            )
+        )
 
     async def SandboxTagsGet(self, stream):
         request: api_pb2.SandboxTagsGetRequest = await stream.recv_message()

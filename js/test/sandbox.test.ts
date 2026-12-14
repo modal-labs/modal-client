@@ -36,6 +36,7 @@ import {
   SandboxSnapshotGetResponse,
   SandboxHandleMetadata,
   SandboxGetFromNameResponse,
+  SandboxListPageResponse,
   SandboxListResponse,
   SandboxRestoreResponse,
   SandboxWaitResponse,
@@ -1672,15 +1673,15 @@ test("fromName forwards includeTerminated to SandboxGetFromNameV2", async () => 
 
 test("V2 List routes mirrored V1 sandboxes to the V1 backend", async () => {
   // V1 Sandboxes are mirrored into the V2 store during the V1->V2 migration,
-  // so SandboxListV2 can return V1 Sandboxes.
+  // so an App's list can return V1 Sandboxes.
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mc.profile.sandboxV2 = true;
 
-  mock.handleUnary("/SandboxListV2", () => {
-    return { sandboxes: [{ id: V1_SANDBOX_ID, createdAt: 1 }] };
-  });
-  mock.handleUnary("/SandboxListV2", () => {
-    return { sandboxes: [] };
+  mock.handleUnary("/SandboxListPage", () => {
+    return {
+      sandboxes: [{ sandbox: { id: V1_SANDBOX_ID } }],
+      nextPageToken: "",
+    };
   });
   mock.handleUnary("/SandboxTerminate", (req: any) => {
     expect(req.sandboxId).toBe(V1_SANDBOX_ID);
@@ -2233,30 +2234,35 @@ test("V2 Create fetches unencrypted tunnels missing from the create response", a
   mock.assertExhausted();
 });
 
-test("V2 List yields V2 Sandboxes and paginates", async () => {
+test("V2 List of an App yields persistent Sandboxes and paginates", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mc.profile.sandboxV2 = true;
+  const persistentId = "sx-" + "1".repeat(25);
 
-  // First batch returns a Sandbox; the empty second batch terminates the loop.
-  mock.handleUnary("/SandboxListV2", (req: any) => {
+  // The second page has no next page token, which ends the list.
+  mock.handleUnary("/SandboxListPage", (req: any) => {
     expect(req.appId).toBe("ap-1234");
-    expect(req.includeFinished).toBe(false);
-    expect(req.beforeTimestamp).toBeFalsy();
-    return { sandboxes: [{ id: V2_SANDBOX_ID, createdAt: 100 }] };
+    expect(req.pageToken).toBe("");
+    return {
+      sandboxes: [{ sandbox: { id: V2_SANDBOX_ID } }],
+      nextPageToken: "page-2",
+    };
   });
-  mock.handleUnary("/SandboxListV2", (req: any) => {
+  mock.handleUnary("/SandboxListPage", (req: any) => {
     expect(req.appId).toBe("ap-1234");
-    expect(req.beforeTimestamp).toBe(100);
-    return { sandboxes: [] };
+    expect(req.pageToken).toBe("page-2");
+    return {
+      sandboxes: [{ sxSandbox: { sxId: persistentId } }],
+      nextPageToken: "",
+    };
   });
 
   const ids: string[] = [];
   for await (const sb of mc.sandboxes.list({ appId: "ap-1234" })) {
-    expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
     ids.push(sb.sandboxId);
   }
 
-  expect(ids).toEqual([V2_SANDBOX_ID]);
+  expect(ids).toEqual([V2_SANDBOX_ID, persistentId]);
   mock.assertExhausted();
 });
 
@@ -2289,12 +2295,12 @@ test("V2 List forwards tag filters", async () => {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   mc.profile.sandboxV2 = true;
 
-  mock.handleUnary("/SandboxListV2", (req: any) => {
+  mock.handleUnary("/SandboxListPage", (req: any) => {
     expect(req.tags).toEqual([
       { tagName: "env", tagValue: "prod" },
       { tagName: "team", tagValue: "infra" },
     ]);
-    return { sandboxes: [] };
+    return { sandboxes: [], nextPageToken: "" };
   });
 
   const ids: string[] = [];
@@ -4637,9 +4643,17 @@ test.each(
     const image = new Image(mc, "im-known", "");
     sb = await mc.sandboxes.create(app, image);
   } else if (path === "list") {
-    mock.handleUnary("/SandboxList" + suffix, () =>
-      SandboxListResponse.create({ sandboxes: [{ id, metadata }] }),
-    );
+    if (v2) {
+      mock.handleUnary("/SandboxListPage", () =>
+        SandboxListPageResponse.create({
+          sandboxes: [{ sandbox: { id, metadata } }],
+        }),
+      );
+    } else {
+      mock.handleUnary("/SandboxList", () =>
+        SandboxListResponse.create({ sandboxes: [{ id, metadata }] }),
+      );
+    }
     const sandboxes = mc.sandboxes.list({ appId: "ap-known" });
     for await (const sandbox of sandboxes) {
       sb = sandbox;

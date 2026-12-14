@@ -924,22 +924,27 @@ func TestSandboxV2ListMock(t *testing.T) {
 	ctx := t.Context()
 	mock := newGRPCMockClient(t)
 
-	grpcmock.HandleUnary(mock, "SandboxListV2",
-		func(req *pb.SandboxListRequest) (*pb.SandboxListResponse, error) {
+	persistentID := "sx-" + strings.Repeat("1", 25)
+	grpcmock.HandleUnary(mock, "SandboxListPage",
+		func(req *pb.SandboxListPageRequest) (*pb.SandboxListPageResponse, error) {
 			g.Expect(req.GetAppId()).To(gomega.Equal("ap-1234"))
-			g.Expect(req.GetIncludeFinished()).To(gomega.BeFalse())
-			g.Expect(req.GetBeforeTimestamp()).To(gomega.Equal(float64(0)))
-			return pb.SandboxListResponse_builder{
-				Sandboxes: []*pb.SandboxInfo{
-					pb.SandboxInfo_builder{Id: validV2SandboxID, CreatedAt: 100}.Build(),
+			g.Expect(req.GetPageToken()).To(gomega.BeEmpty())
+			return pb.SandboxListPageResponse_builder{
+				Sandboxes: []*pb.SandboxEntry{
+					pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: validV2SandboxID}.Build()}.Build(),
 				},
+				NextPageToken: "page-2",
 			}.Build(), nil
 		})
-	grpcmock.HandleUnary(mock, "SandboxListV2",
-		func(req *pb.SandboxListRequest) (*pb.SandboxListResponse, error) {
+	grpcmock.HandleUnary(mock, "SandboxListPage",
+		func(req *pb.SandboxListPageRequest) (*pb.SandboxListPageResponse, error) {
 			g.Expect(req.GetAppId()).To(gomega.Equal("ap-1234"))
-			g.Expect(req.GetBeforeTimestamp()).To(gomega.Equal(float64(100)))
-			return pb.SandboxListResponse_builder{}.Build(), nil
+			g.Expect(req.GetPageToken()).To(gomega.Equal("page-2"))
+			return pb.SandboxListPageResponse_builder{
+				Sandboxes: []*pb.SandboxEntry{
+					pb.SandboxEntry_builder{SxSandbox: pb.SxSandboxInfo_builder{SxId: persistentID}.Build()}.Build(),
+				},
+			}.Build(), nil
 		})
 
 	it, err := mock.Sandboxes.List(ctx, &modal.SandboxListParams{AppID: "ap-1234"})
@@ -950,7 +955,7 @@ func TestSandboxV2ListMock(t *testing.T) {
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
 		ids = append(ids, s.SandboxID)
 	}
-	g.Expect(ids).To(gomega.Equal([]string{validV2SandboxID}))
+	g.Expect(ids).To(gomega.Equal([]string{validV2SandboxID, persistentID}))
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 

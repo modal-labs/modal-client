@@ -10,7 +10,11 @@ afterEach(() => {
 });
 
 function makeRoutingStub(
-  opts: { fromNameV2Error?: ClientError; listV2Error?: ClientError } = {},
+  opts: {
+    fromNameV2Error?: ClientError;
+    listPageError?: ClientError;
+    listPages?: any[];
+  } = {},
 ) {
   const stub = {
     v1Creates: 0,
@@ -21,6 +25,7 @@ function makeRoutingStub(
     v2Lists: 0,
     v1TaskLookups: 0,
     listV2Req: undefined as any,
+    listPageReqs: [] as any[],
     async sandboxCreate(_req: any) {
       stub.v1Creates++;
       return { sandboxId: V1_SANDBOX_ID };
@@ -49,8 +54,17 @@ function makeRoutingStub(
     async sandboxListV2(req: any) {
       stub.v2Lists++;
       stub.listV2Req = req;
-      if (opts.listV2Error) throw opts.listV2Error;
       return { sandboxes: [] };
+    },
+    async sandboxListPage(req: any) {
+      stub.listPageReqs.push(req);
+      if (opts.listPageError) throw opts.listPageError;
+      return (
+        opts.listPages?.[stub.listPageReqs.length - 1] ?? {
+          sandboxes: [],
+          nextPageToken: "",
+        }
+      );
     },
   };
   return stub;
@@ -200,7 +214,7 @@ describe("MODAL_SANDBOX_V2 routing for fromName", () => {
 });
 
 describe("MODAL_SANDBOX_V2 routing for list", () => {
-  test("lists through the V2 backend when the flag is set", async () => {
+  test("lists an App through the paged list when the flag is set", async () => {
     const stub = makeRoutingStub();
     const client = makeClient(stub, true);
 
@@ -213,13 +227,50 @@ describe("MODAL_SANDBOX_V2 routing for list", () => {
     }
 
     expect(yielded).toBe(0);
-    expect(stub.v2Lists).toBe(1);
+    expect(stub.listPageReqs).toEqual([
+      {
+        appId: "ap-1234",
+        tags: [{ tagName: "env", tagValue: "prod" }],
+        pageToken: "",
+      },
+    ]);
+    expect(stub.v2Lists).toBe(0);
     expect(stub.v1Lists).toBe(0);
-    expect(stub.listV2Req.appId).toBe("ap-1234");
-    expect(stub.listV2Req.tags).toEqual([{ tagName: "env", tagValue: "prod" }]);
   });
 
-  test("lists through the V2 backend by default", async () => {
+  test("lists an App's persistent Sandboxes across pages", async () => {
+    const persistentId = "sx-" + "1".repeat(25);
+    const stub = makeRoutingStub({
+      listPages: [
+        {
+          sandboxes: [
+            { sandbox: { id: V2_SANDBOX_ID, metadata: { appId: "ap-1234" } } },
+            { sxSandbox: { sxId: persistentId, appId: "ap-1234" } },
+          ],
+          nextPageToken: "page-2",
+        },
+        {
+          // A kind of Sandbox this client doesn't know is skipped.
+          sandboxes: [{}, { sandbox: { id: V1_SANDBOX_ID } }],
+          nextPageToken: "",
+        },
+      ],
+    });
+    const client = makeClient(stub, true);
+
+    const ids: string[] = [];
+    for await (const sb of client.sandboxes.list({ appId: "ap-1234" })) {
+      ids.push(sb.sandboxId);
+    }
+
+    expect(ids).toEqual([V2_SANDBOX_ID, persistentId, V1_SANDBOX_ID]);
+    expect(stub.listPageReqs.map((req) => req.pageToken)).toEqual([
+      "",
+      "page-2",
+    ]);
+  });
+
+  test("lists an environment through the V2 backend by default", async () => {
     const stub = makeRoutingStub();
     const client = makeClient(stub);
 
@@ -230,6 +281,7 @@ describe("MODAL_SANDBOX_V2 routing for list", () => {
 
     expect(yielded).toBe(0);
     expect(stub.v2Lists).toBe(1);
+    expect(stub.listPageReqs).toEqual([]);
     expect(stub.v1Lists).toBe(0);
   });
 
@@ -245,12 +297,13 @@ describe("MODAL_SANDBOX_V2 routing for list", () => {
     expect(yielded).toBe(0);
     expect(stub.v1Lists).toBe(1);
     expect(stub.v2Lists).toBe(0);
+    expect(stub.listPageReqs).toEqual([]);
   });
 
   test("translates invalid requests to InvalidError", async () => {
     const stub = makeRoutingStub({
-      listV2Error: new ClientError(
-        "/modal.client.ModalClient/SandboxListV2",
+      listPageError: new ClientError(
+        "/modal.client.ModalClient/SandboxListPage",
         Status.INVALID_ARGUMENT,
         "invalid app ID",
       ),

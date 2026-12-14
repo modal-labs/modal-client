@@ -1709,19 +1709,29 @@ func TestSandboxCreateRequestProto_WithTags(t *testing.T) {
 	g.Expect(got).To(gomega.Equal(map[string]string{"env": "prod", "team": "infra"}))
 }
 
+// mockSandboxListClient serves SandboxListPage from pages, in order, and
+// records each request.
 type mockSandboxListClient struct {
 	pb.ModalClientClient
-	gotReq *pb.SandboxListRequest
+	pages   []*pb.SandboxListPageResponse
+	gotReqs []*pb.SandboxListPageRequest
 }
 
-func (m *mockSandboxListClient) SandboxListV2(
+func (m *mockSandboxListClient) SandboxListPage(
 	_ context.Context,
-	req *pb.SandboxListRequest,
+	req *pb.SandboxListPageRequest,
 	_ ...grpc.CallOption,
-) (*pb.SandboxListResponse, error) {
-	m.gotReq = req
-	// Empty response ends the pagination loop after one call.
-	return pb.SandboxListResponse_builder{}.Build(), nil
+) (*pb.SandboxListPageResponse, error) {
+	m.gotReqs = append(m.gotReqs, req)
+	if len(m.gotReqs) > len(m.pages) {
+		// An empty response without a next page token ends the list.
+		return pb.SandboxListPageResponse_builder{}.Build(), nil
+	}
+	return m.pages[len(m.gotReqs)-1], nil
+}
+
+func newMockSandboxListService(mock *mockSandboxListClient) *sandboxServiceImpl {
+	return &sandboxServiceImpl{client: &Client{profile: Profile{SandboxV2: true}, cpClient: &clientWithConn{ModalClientClient: mock}}}
 }
 
 func TestV2ListForwardsTags(t *testing.T) {
@@ -1730,9 +1740,7 @@ func TestV2ListForwardsTags(t *testing.T) {
 	ctx := t.Context()
 
 	mock := &mockSandboxListClient{}
-	svc := &sandboxServiceImpl{client: &Client{profile: Profile{SandboxV2: true}, cpClient: &clientWithConn{ModalClientClient: mock}}}
-
-	seq, err := svc.List(ctx, &SandboxListParams{
+	seq, err := newMockSandboxListService(mock).List(ctx, &SandboxListParams{
 		AppID: "ap-1234",
 		Tags:  map[string]string{"env": "prod"},
 	})
@@ -1741,12 +1749,63 @@ func TestV2ListForwardsTags(t *testing.T) {
 		g.Expect(iterErr).ShouldNot(gomega.HaveOccurred())
 	}
 
-	g.Expect(mock.gotReq).ShouldNot(gomega.BeNil())
-	g.Expect(mock.gotReq.GetAppId()).To(gomega.Equal("ap-1234"))
-	tags := mock.gotReq.GetTags()
+	g.Expect(mock.gotReqs).To(gomega.HaveLen(1))
+	req := mock.gotReqs[0]
+	g.Expect(req.GetAppId()).To(gomega.Equal("ap-1234"))
+	g.Expect(req.GetPageToken()).To(gomega.BeEmpty())
+	tags := req.GetTags()
 	g.Expect(tags).To(gomega.HaveLen(1))
 	g.Expect(tags[0].GetTagName()).To(gomega.Equal("env"))
 	g.Expect(tags[0].GetTagValue()).To(gomega.Equal("prod"))
+}
+
+func TestV2ListOfAppIncludesPersistentSandboxesAcrossPages(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	persistentID := "sx-" + strings.Repeat("1", 25)
+	mock := &mockSandboxListClient{pages: []*pb.SandboxListPageResponse{
+		pb.SandboxListPageResponse_builder{
+			Sandboxes: []*pb.SandboxEntry{
+				pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{
+					Id:       testV2SandboxID,
+					Metadata: pb.SandboxHandleMetadata_builder{AppId: "ap-1234"}.Build(),
+				}.Build()}.Build(),
+				pb.SandboxEntry_builder{SxSandbox: pb.SxSandboxInfo_builder{
+					SxId:  persistentID,
+					AppId: "ap-1234",
+				}.Build()}.Build(),
+			},
+			NextPageToken: "page-2",
+		}.Build(),
+		pb.SandboxListPageResponse_builder{
+			Sandboxes: []*pb.SandboxEntry{
+				// A kind of Sandbox this client doesn't know is skipped.
+				pb.SandboxEntry_builder{}.Build(),
+				pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: testV1SandboxID}.Build()}.Build(),
+			},
+		}.Build(),
+	}}
+
+	seq, err := newMockSandboxListService(mock).List(t.Context(), &SandboxListParams{AppID: "ap-1234"})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	var listed []*Sandbox
+	for sb, iterErr := range seq {
+		g.Expect(iterErr).ShouldNot(gomega.HaveOccurred())
+		listed = append(listed, sb)
+	}
+
+	g.Expect(listed).To(gomega.HaveLen(3))
+	g.Expect(listed[0].SandboxID).To(gomega.Equal(testV2SandboxID))
+	g.Expect(listed[0].impl).To(gomega.BeAssignableToTypeOf(&sandboxImplV2{}))
+	g.Expect(listed[1].SandboxID).To(gomega.Equal(persistentID))
+	g.Expect(listed[1].impl).To(gomega.BeAssignableToTypeOf(&sandboxImplPersistent{}))
+	g.Expect(listed[2].SandboxID).To(gomega.Equal(testV1SandboxID))
+	g.Expect(listed[2].impl).To(gomega.BeAssignableToTypeOf(&sandboxImplV1{}))
+
+	g.Expect(mock.gotReqs).To(gomega.HaveLen(2))
+	g.Expect(mock.gotReqs[0].GetPageToken()).To(gomega.BeEmpty())
+	g.Expect(mock.gotReqs[1].GetPageToken()).To(gomega.Equal("page-2"))
 }
 
 type mockSandboxCreateV2Client struct {
@@ -2131,6 +2190,8 @@ type sandboxV2RoutingStub struct {
 	v1Creates, v2Creates int
 	v1Lookups, v2Lookups int
 	v1Lists, v2Lists     int
+	pageLists            int
+	listPageReq          *pb.SandboxListPageRequest
 	v1TaskLookups        int
 	fromNameV2Err        error // returned by SandboxGetFromNameV2 when set
 	listV2Req            *pb.SandboxListRequest
@@ -2193,6 +2254,14 @@ func (m *sandboxV2RoutingStub) SandboxListV2(
 	m.v2Lists++
 	m.listV2Req = req
 	return pb.SandboxListResponse_builder{}.Build(), nil
+}
+
+func (m *sandboxV2RoutingStub) SandboxListPage(
+	_ context.Context, req *pb.SandboxListPageRequest, _ ...grpc.CallOption,
+) (*pb.SandboxListPageResponse, error) {
+	m.pageLists++
+	m.listPageReq = req
+	return pb.SandboxListPageResponse_builder{}.Build(), nil
 }
 
 func newSandboxV2RoutingService(stub *sandboxV2RoutingStub, sandboxV2 bool) *sandboxServiceImpl {
@@ -2642,7 +2711,7 @@ func TestSandboxV2FlagRoutesList(t *testing.T) {
 		}
 	}
 
-	t.Run("lists through the V2 backend when the flag is set", func(t *testing.T) {
+	t.Run("lists an App through the paged list when the flag is set", func(t *testing.T) {
 		t.Parallel()
 		g := gomega.NewWithT(t)
 
@@ -2654,9 +2723,27 @@ func TestSandboxV2FlagRoutesList(t *testing.T) {
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
 		drain(g, seq)
 
-		g.Expect(stub.v2Lists).To(gomega.Equal(1))
+		g.Expect(stub.pageLists).To(gomega.Equal(1))
+		g.Expect(stub.v2Lists).To(gomega.Equal(0))
 		g.Expect(stub.v1Lists).To(gomega.Equal(0))
-		g.Expect(stub.listV2Req.GetAppId()).To(gomega.Equal("ap-1234"), "params must be forwarded")
+		g.Expect(stub.listPageReq.GetAppId()).To(gomega.Equal("ap-1234"), "params must be forwarded")
+		g.Expect(stub.listPageReq.GetTags()).To(gomega.HaveLen(1))
+	})
+
+	t.Run("lists an environment through the V2 backend when the flag is set", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+
+		stub := &sandboxV2RoutingStub{}
+		seq, err := newSandboxV2RoutingService(stub, true).List(t.Context(), &SandboxListParams{
+			Tags: map[string]string{"env": "prod"},
+		})
+		g.Expect(err).ShouldNot(gomega.HaveOccurred())
+		drain(g, seq)
+
+		g.Expect(stub.v2Lists).To(gomega.Equal(1))
+		g.Expect(stub.pageLists).To(gomega.Equal(0))
+		g.Expect(stub.v1Lists).To(gomega.Equal(0))
 		g.Expect(stub.listV2Req.GetTags()).To(gomega.HaveLen(1))
 	})
 
@@ -2671,6 +2758,7 @@ func TestSandboxV2FlagRoutesList(t *testing.T) {
 
 		g.Expect(stub.v1Lists).To(gomega.Equal(1))
 		g.Expect(stub.v2Lists).To(gomega.Equal(0))
+		g.Expect(stub.pageLists).To(gomega.Equal(0))
 	})
 }
 

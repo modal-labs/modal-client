@@ -93,6 +93,56 @@ import type {
 } from "./task_command_router_client";
 import type { SandboxLogFilters } from "./logs";
 
+/** List running Sandboxes through the V2 list RPC. */
+export async function* listSandboxesV2(
+  client: ModalClient,
+  params: SandboxListParams,
+): AsyncGenerator<SandboxImpl, void, unknown> {
+  let environmentName: string | undefined = undefined;
+  if (!params.appId) {
+    client.logger.warn(
+      "list without an `appId` lists across the whole environment and is deprecated; pass `appId` to scope the query.",
+    );
+    environmentName = client.environmentName(params.environment);
+  }
+
+  const tagsList = params.tags
+    ? Object.entries(params.tags).map(([tagName, tagValue]) => ({
+        tagName,
+        tagValue,
+      }))
+    : [];
+
+  let beforeTimestamp: number | undefined = undefined;
+  while (true) {
+    try {
+      const resp = await client.cpClient.sandboxListV2({
+        appId: params.appId,
+        beforeTimestamp,
+        environmentName,
+        includeFinished: false,
+        tags: tagsList,
+      });
+      if (!resp.sandboxes || resp.sandboxes.length === 0) {
+        return;
+      }
+      for (const info of resp.sandboxes) {
+        yield newSandboxImpl(client, info.id, {
+          appId: info.metadata?.appId,
+          result: info.metadata?.result,
+        });
+      }
+      // Fetch the next batch starting from the end of the current one.
+      beforeTimestamp = resp.sandboxes[resp.sandboxes.length - 1].createdAt;
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.INVALID_ARGUMENT) {
+        throw new InvalidError(err.details || err.message);
+      }
+      throw err;
+    }
+  }
+}
+
 /**
  * Sandbox backend whose control plane RPCs are the V2 Sandbox RPCs and whose
  * stdio goes through the task command router.
@@ -232,59 +282,6 @@ export class SandboxImplV2 implements SandboxImpl {
           `Sandbox with name '${name}' not found in App '${appName}'`,
         );
       throw err;
-    }
-  }
-
-  /** List running Sandboxes through the V2 list RPC. */
-  static async *list(
-    client: ModalClient,
-    params: SandboxListParams,
-  ): AsyncGenerator<SandboxImpl, void, unknown> {
-    let environmentName: string | undefined = undefined;
-    if (!params.appId) {
-      client.logger.warn(
-        "list without an `appId` lists across the whole environment and is deprecated; pass `appId` to scope the query.",
-      );
-      environmentName = client.environmentName(params.environment);
-    }
-
-    const tagsList = params.tags
-      ? Object.entries(params.tags).map(([tagName, tagValue]) => ({
-          tagName,
-          tagValue,
-        }))
-      : [];
-
-    let beforeTimestamp: number | undefined = undefined;
-    while (true) {
-      try {
-        const resp = await client.cpClient.sandboxListV2({
-          appId: params.appId,
-          beforeTimestamp,
-          environmentName,
-          includeFinished: false,
-          tags: tagsList,
-        });
-        if (!resp.sandboxes || resp.sandboxes.length === 0) {
-          return;
-        }
-        for (const info of resp.sandboxes) {
-          yield newSandboxImpl(client, info.id, {
-            appId: info.metadata?.appId,
-            result: info.metadata?.result,
-          });
-        }
-        // Fetch the next batch starting from the end of the current one.
-        beforeTimestamp = resp.sandboxes[resp.sandboxes.length - 1].createdAt;
-      } catch (err) {
-        if (
-          err instanceof ClientError &&
-          err.code === Status.INVALID_ARGUMENT
-        ) {
-          throw new InvalidError(err.details || err.message);
-        }
-        throw err;
-      }
     }
   }
 

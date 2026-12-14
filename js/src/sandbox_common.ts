@@ -9,11 +9,13 @@ import {
   NetworkAccess,
   NetworkAccess_NetworkAccessType,
   type PTYInfo,
+  type SandboxEntry,
   type SandboxGetExitSnapshotResponse,
   SandboxGetExitSnapshotResponse_ErrorCode,
   SandboxGetStatusRequest,
   type SandboxGetTaskIdResponse,
   type SandboxGetTunnelsResponse,
+  type SandboxListPageResponse,
   type SandboxSetOutboundPolicyRequest,
   SandboxStatus as SandboxStatusProto,
   SandboxStatus_State,
@@ -55,6 +57,7 @@ import {
   type SandboxCreateConnectCredentials,
   type SandboxExecParams,
   type SandboxExperimentalGetExitSnapshotParams,
+  type SandboxListParams,
   type SandboxMountImageParams,
   type SandboxReloadVolumesParams,
   type SandboxSnapshotDirectoryParams,
@@ -145,6 +148,71 @@ export function newSandboxImpl(
 ): SandboxImpl {
   const implClass = implClassForSandboxVersion(getSandboxVersion(sandboxId));
   return new implClass(client, sandboxId, params);
+}
+
+/**
+ * List an App's running Sandboxes of every kind, newest first.
+ *
+ * @internal
+ * @hidden
+ */
+export async function* listAppSandboxes(
+  client: ModalClient,
+  params: SandboxListParams & { appId: string },
+): AsyncGenerator<SandboxImpl, void, unknown> {
+  const tags = params.tags
+    ? Object.entries(params.tags).map(([tagName, tagValue]) => ({
+        tagName,
+        tagValue,
+      }))
+    : [];
+
+  let pageToken = "";
+  while (true) {
+    let resp: SandboxListPageResponse;
+    try {
+      resp = await client.cpClient.sandboxListPage({
+        appId: params.appId,
+        tags,
+        pageToken,
+      });
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.INVALID_ARGUMENT) {
+        throw new InvalidError(err.details || err.message);
+      }
+      throw err;
+    }
+    for (const entry of resp.sandboxes) {
+      const impl = sandboxImplForListEntry(client, entry);
+      if (impl) {
+        yield impl;
+      }
+    }
+    if (!resp.nextPageToken) {
+      return;
+    }
+    pageToken = resp.nextPageToken;
+  }
+}
+
+/**
+ * Build the implementation for one listed Sandbox, or return undefined for a
+ * kind of Sandbox this client doesn't know.
+ */
+function sandboxImplForListEntry(
+  client: ModalClient,
+  entry: SandboxEntry,
+): SandboxImpl | undefined {
+  if (entry.sandbox) {
+    return newSandboxImpl(client, entry.sandbox.id, {
+      appId: entry.sandbox.metadata?.appId,
+      result: entry.sandbox.metadata?.result,
+    });
+  }
+  if (entry.sxSandbox) {
+    return newSandboxImplFromId(client, entry.sxSandbox.sxId);
+  }
+  return undefined;
 }
 
 /**

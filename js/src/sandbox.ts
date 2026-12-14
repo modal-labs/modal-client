@@ -66,11 +66,12 @@ import { SandboxLogsManager } from "./logs";
 import {
   type SandboxImpl,
   implClassForSnapshot,
+  listAppSandboxes,
   newSandboxImpl,
   newSandboxImplFromId,
 } from "./sandbox_common";
-import { SandboxImplV1 } from "./sandbox_impl_v1";
-import { SandboxImplV2 } from "./sandbox_impl_v2";
+import { SandboxImplV1, listSandboxesV1 } from "./sandbox_impl_v1";
+import { SandboxImplV2, listSandboxesV2 } from "./sandbox_impl_v2";
 import { SandboxImplPersistent } from "./sandbox_impl_persistent";
 
 // How long create() waits for capacity before giving up.
@@ -1074,10 +1075,16 @@ export class SandboxService {
   async *list(
     params: SandboxListParams = {},
   ): AsyncGenerator<Sandbox, void, unknown> {
-    const implClass = this.#client.profile.sandboxV2
-      ? SandboxImplV2
-      : SandboxImplV1;
-    for await (const impl of implClass.list(this.#client, params)) {
+    const client = this.#client;
+    let impls: AsyncGenerator<SandboxImpl, void, unknown>;
+    if (!client.profile.sandboxV2) {
+      impls = listSandboxesV1(client, params);
+    } else if (params.appId) {
+      impls = listAppSandboxes(client, { ...params, appId: params.appId });
+    } else {
+      impls = listSandboxesV2(client, params);
+    }
+    for await (const impl of impls) {
       yield new Sandbox(impl);
     }
   }

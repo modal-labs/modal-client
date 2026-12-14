@@ -101,6 +101,48 @@ const SB_LOGS_INITIAL_DELAY_MS = 10;
 const SB_LOGS_DELAY_FACTOR = 2;
 const SB_LOGS_MAX_RETRIES = 10;
 
+/** List running Sandboxes through the V1 list RPC. */
+export async function* listSandboxesV1(
+  client: ModalClient,
+  params: SandboxListParams,
+): AsyncGenerator<SandboxImpl, void, unknown> {
+  const env = client.environmentName(params.environment);
+  const tagsList = params.tags
+    ? Object.entries(params.tags).map(([tagName, tagValue]) => ({
+        tagName,
+        tagValue,
+      }))
+    : [];
+
+  let beforeTimestamp: number | undefined = undefined;
+  while (true) {
+    try {
+      const resp = await client.cpClient.sandboxList({
+        appId: params.appId,
+        beforeTimestamp,
+        environmentName: env,
+        includeFinished: false,
+        tags: tagsList,
+      });
+      if (!resp.sandboxes || resp.sandboxes.length === 0) {
+        return;
+      }
+      for (const info of resp.sandboxes) {
+        yield newSandboxImpl(client, info.id, {
+          appId: info.metadata?.appId,
+          result: info.metadata?.result,
+        });
+      }
+      beforeTimestamp = resp.sandboxes[resp.sandboxes.length - 1].createdAt;
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.INVALID_ARGUMENT) {
+        throw new InvalidError(err.details || err.message);
+      }
+      throw err;
+    }
+  }
+}
+
 /**
  * Sandbox backend whose control plane RPCs are the original (V1) Sandbox RPCs.
  *
@@ -220,51 +262,6 @@ export class SandboxImplV1 implements SandboxImpl {
           `Sandbox with name '${name}' not found in App '${appName}'`,
         );
       throw err;
-    }
-  }
-
-  /** List running Sandboxes through the V1 list RPC. */
-  static async *list(
-    client: ModalClient,
-    params: SandboxListParams,
-  ): AsyncGenerator<SandboxImpl, void, unknown> {
-    const env = client.environmentName(params.environment);
-    const tagsList = params.tags
-      ? Object.entries(params.tags).map(([tagName, tagValue]) => ({
-          tagName,
-          tagValue,
-        }))
-      : [];
-
-    let beforeTimestamp: number | undefined = undefined;
-    while (true) {
-      try {
-        const resp = await client.cpClient.sandboxList({
-          appId: params.appId,
-          beforeTimestamp,
-          environmentName: env,
-          includeFinished: false,
-          tags: tagsList,
-        });
-        if (!resp.sandboxes || resp.sandboxes.length === 0) {
-          return;
-        }
-        for (const info of resp.sandboxes) {
-          yield newSandboxImpl(client, info.id, {
-            appId: info.metadata?.appId,
-            result: info.metadata?.result,
-          });
-        }
-        beforeTimestamp = resp.sandboxes[resp.sandboxes.length - 1].createdAt;
-      } catch (err) {
-        if (
-          err instanceof ClientError &&
-          err.code === Status.INVALID_ARGUMENT
-        ) {
-          throw new InvalidError(err.details || err.message);
-        }
-        throw err;
-      }
     }
   }
 

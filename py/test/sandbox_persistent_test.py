@@ -209,6 +209,61 @@ def test_persistent_sandbox_tags_are_set_at_create(app, client, servicer):
         assert not ctx.get_requests("SxSandboxResume"), "reading the tags doesn't resume the Sandbox"
 
 
+def test_persistent_sandbox_listed_with_the_apps_other_sandboxes(app, client, servicer):
+    persistent = _create(app, client, tags={"team": "core"})
+    regular = Sandbox.create("sleep", "100", app=app, client=client)
+
+    with servicer.intercept() as ctx:
+        listed = {sb.object_id: sb for sb in Sandbox.list(app_id=app.app_id, client=client)}
+
+    assert set(listed) == {persistent.object_id, regular.object_id}
+    assert _impl(listed[persistent.object_id]).app_id == app.app_id
+    assert listed[persistent.object_id].get_tags() == {"team": "core"}
+    (request,) = ctx.get_requests("SandboxListPage")
+    assert request.app_id == app.app_id
+    assert ctx.get_requests("SandboxListV2") == []
+
+
+def test_persistent_sandbox_list_filters_on_tags(app, client, servicer):
+    persistent = _create(app, client, tags={"team": "core"})
+    Sandbox.create("sleep", "100", app=app, client=client)
+
+    with servicer.intercept() as ctx:
+        listed = [sb.object_id for sb in Sandbox.list(app_id=app.app_id, tags={"team": "core"}, client=client)]
+
+    assert listed == [persistent.object_id]
+    (request,) = ctx.get_requests("SandboxListPage")
+    assert {tag.tag_name: tag.tag_value for tag in request.tags} == {"team": "core"}
+
+
+def test_persistent_sandbox_list_follows_page_tokens(app, client, servicer):
+    created = [_create(app, client).object_id for _ in range(2)]
+    created.append(Sandbox.create("sleep", "100", app=app, client=client).object_id)
+    servicer.sandbox_list_page_size = 1
+
+    with servicer.intercept() as ctx:
+        listed = [sb.object_id for sb in Sandbox.list(app_id=app.app_id, client=client)]
+
+    assert sorted(listed) == sorted(created)
+    assert [request.page_token for request in ctx.get_requests("SandboxListPage")] == ["", "1", "2"]
+
+
+def test_persistent_sandbox_list_skips_entries_of_unknown_kinds(app, client, servicer):
+    with servicer.intercept() as ctx:
+        ctx.add_response(
+            "SandboxListPage",
+            api_pb2.SandboxListPageResponse(
+                sandboxes=[
+                    api_pb2.SandboxEntry(),
+                    api_pb2.SandboxEntry(sx_sandbox=api_pb2.SxSandboxInfo(sx_id="sx-" + "1" * 25, app_id=app.app_id)),
+                ]
+            ),
+        )
+        listed = [sb.object_id for sb in Sandbox.list(app_id=app.app_id, client=client)]
+
+    assert listed == ["sx-" + "1" * 25]
+
+
 def test_persistent_sandbox_without_tags(app, client, servicer):
     sb = _create(app, client)
     [req] = servicer.persistent_sandbox_create_requests

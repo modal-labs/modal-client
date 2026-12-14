@@ -115,6 +115,11 @@ def command_router_access_fetcher(
     return fetch
 
 
+async def list_page(client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2.SandboxListResponse:
+    """Fetch one page of running Sandboxes, V1 and V2 alike, through the V2 list RPC."""
+    return await client._stub.SandboxListV2(req, metadata=await auth_metadata(client))
+
+
 class SandboxImplV2:
     _sandbox_token: str | None
     _init_command_router_access: api_pb2.CommandRouterAccess | None
@@ -284,11 +289,6 @@ class SandboxImplV2:
         impl = cls(client, sandbox_id)
         apply_wait_response(impl, resp)
         return impl
-
-    @classmethod
-    async def list_page(cls, client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2.SandboxListResponse:
-        # Lists both V1 and V2 Sandboxes.
-        return await client._stub.SandboxListV2(req, metadata=await auth_metadata(client))
 
     @classmethod
     async def restore_from_memory_snapshot(

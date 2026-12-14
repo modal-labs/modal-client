@@ -82,11 +82,18 @@ func TestSandboxLogsReuseImplMetadataMock(t *testing.T) {
 						sb, err = mock.Sandboxes.Create(ctx, &modal.App{AppID: "ap-create"}, &modal.Image{ImageID: "im-known"}, nil)
 					}
 				case "list":
-					grpcmock.HandleUnary(mock, "SandboxList"+suffix, func(*pb.SandboxListRequest) (*pb.SandboxListResponse, error) {
-						return pb.SandboxListResponse_builder{Sandboxes: []*pb.SandboxInfo{
-							pb.SandboxInfo_builder{Id: sandboxID, Metadata: metadata}.Build(),
-						}}.Build(), nil
-					})
+					info := pb.SandboxInfo_builder{Id: sandboxID, Metadata: metadata}.Build()
+					if v2 {
+						grpcmock.HandleUnary(mock, "SandboxListPage", func(*pb.SandboxListPageRequest) (*pb.SandboxListPageResponse, error) {
+							return pb.SandboxListPageResponse_builder{Sandboxes: []*pb.SandboxEntry{
+								pb.SandboxEntry_builder{Sandbox: info}.Build(),
+							}}.Build(), nil
+						})
+					} else {
+						grpcmock.HandleUnary(mock, "SandboxList", func(*pb.SandboxListRequest) (*pb.SandboxListResponse, error) {
+							return pb.SandboxListResponse_builder{Sandboxes: []*pb.SandboxInfo{info}}.Build(), nil
+						})
+					}
 					sandboxes, listErr := mock.Sandboxes.List(ctx, &modal.SandboxListParams{AppID: "ap-known"})
 					g.Expect(listErr).NotTo(gomega.HaveOccurred())
 					for sandbox, listErr := range sandboxes {

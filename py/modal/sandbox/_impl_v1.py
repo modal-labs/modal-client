@@ -111,6 +111,11 @@ def command_router_access_fetcher(client: _Client, task_id: str) -> CommandRoute
     return fetch
 
 
+async def list_page(client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2.SandboxListResponse:
+    """Fetch one page of running Sandboxes through the V1 list RPC."""
+    return await client._stub.SandboxList(req)
+
+
 class SandboxImplV1:
     _tunnels: dict[int, Tunnel] | None
     _task_id: str | None
@@ -238,10 +243,6 @@ class SandboxImplV1:
         impl = cls(client, sandbox_id)
         apply_wait_response(impl, resp)
         return impl
-
-    @classmethod
-    async def list_page(cls, client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2.SandboxListResponse:
-        return await client._stub.SandboxList(req)
 
     @classmethod
     async def restore_from_memory_snapshot(

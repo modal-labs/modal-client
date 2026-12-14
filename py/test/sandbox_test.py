@@ -1411,7 +1411,7 @@ def test_sandbox_from_name_include_terminated(client, servicer, monkeypatch):
     assert ctx.get_requests("SandboxGetFromName") == []
 
 
-def test_sandbox_list_env_flag_routes_to_v2(client, servicer, monkeypatch):
+def test_sandbox_list_env_flag_app_routes_to_list_page(client, servicer, monkeypatch):
     app = App()
     with app.run(client=client):
         sb = Sandbox.create("bash", "-c", "sleep 10000", app=app)
@@ -1420,7 +1420,10 @@ def test_sandbox_list_env_flag_routes_to_v2(client, servicer, monkeypatch):
             listed = [s.object_id for s in Sandbox.list(app_id=app.app_id, client=client)]
 
     assert sb.object_id in listed
-    assert len(ctx.get_requests("SandboxListV2")) >= 1
+    (request,) = ctx.get_requests("SandboxListPage")
+    assert request.app_id == app.app_id
+    assert request.page_token == ""
+    assert ctx.get_requests("SandboxListV2") == []
     assert ctx.get_requests("SandboxList") == []
 
 
@@ -1436,6 +1439,7 @@ def test_sandbox_list_env_flag_env_wide_warns_and_routes_to_v2(client, servicer,
     assert sb.object_id in listed
     assert len(ctx.get_requests("SandboxListV2")) >= 1
     assert ctx.get_requests("SandboxList") == []
+    assert ctx.get_requests("SandboxListPage") == []
     assert "modal.Sandbox.list" in str(record[0].message)
 
 
@@ -1450,6 +1454,7 @@ def test_sandbox_list_env_flag_false_stays_v1(client, servicer, monkeypatch):
     assert sb.object_id in listed
     assert len(ctx.get_requests("SandboxList")) >= 1
     assert ctx.get_requests("SandboxListV2") == []
+    assert ctx.get_requests("SandboxListPage") == []
 
 
 def test_sandbox_create_with_tags(app, client, servicer):
