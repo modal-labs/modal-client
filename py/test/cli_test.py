@@ -8192,6 +8192,51 @@ def test_server_deploy_passes_through_resources(servicer, set_env_client):
     assert function_def.max_concurrent_inputs == 4
 
 
+@pytest.mark.parametrize(
+    "args, routing_region",
+    [
+        ([], "us-east"),
+        (["--routing-region", "us-west"], "us-west"),
+        (["--region", "us-west"], "us-west"),
+    ],
+)
+def test_server_deploy_routing_region(servicer, set_env_client, args, routing_region):
+    run_cli_command(["server", "deploy", "--image", "docker.io/nginx", "--port", "80", *args])
+
+    function_def = _deployed_server_def(servicer)
+    assert list(function_def.http_config.proxy_regions) == [routing_region]
+    assert list(function_def.scheduler_placement.regions) == []
+
+
+def test_server_deploy_rejects_region_with_routing_region(servicer, set_env_client):
+    res = run_cli_command(
+        ["server", "deploy", "--image", "docker.io/nginx", "--port", "80", "--region", "us-west"]
+        + ["--routing-region", "us-west"],
+        expected_exit_code=2,
+        expected_stderr=None,
+    )
+    assert "--region is an alias of --routing-region" in res.stderr
+    assert not servicer.app_functions
+
+
+def test_server_deploy_compute_regions(servicer, set_env_client):
+    run_cli_command(
+        ["server", "deploy", "--image", "docker.io/nginx", "--port", "80"]
+        + ["--compute-region", "us-east", "--compute-region", "us-west"]
+    )
+
+    function_def = _deployed_server_def(servicer)
+    assert list(function_def.scheduler_placement.regions) == ["us-east", "us-west"]
+    assert list(function_def.http_config.proxy_regions) == ["us-east"]
+
+
+def test_server_deploy_help_lists_region_options(servicer, set_env_client):
+    res = run_cli_command(["server", "deploy", "--help"])
+    assert "--routing-region" in res.stdout
+    assert "--compute-region" in res.stdout
+    assert "--region " not in res.stdout
+
+
 def test_server_deploy_gpu_fallbacks(servicer, set_env_client):
     run_cli_command(
         ["server", "deploy", "--image", "docker.io/nginx", "--port", "80", "--gpu", "H100:2, A100"],

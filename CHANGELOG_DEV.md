@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- `modal server deploy` accepts `--compute-region` to restrict the regions where the Server's containers can run, and `--routing-region` as the name of the option for the region that requests are routed through. `--region` still works as an alias of `--routing-region`.
 - Use `encryption_key` when creating or mounting a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. The old `_experimental_encryption_key` argument still works but emits a deprecation warning.
 - Added `Sandbox.events.fetch()` and `Sandbox.events.tail()` to inspect exec, TCP, and HTTP activity in a Sandbox.
 - The SDK now issues a warning when a connection to Modal negotiates a TLS version older than 1.3. This will be a breaking change in Modal 1.8, which will require TLS 1.3 or newer and refuse to connect with an older version. Connections fall back to an older version when Python is linked against an OpenSSL build without TLS 1.3 support, or when a network proxy that inspects TLS traffic doesn't support TLS 1.3.
