@@ -2196,6 +2196,7 @@ message EnvironmentListItem {
 
 message EnvironmentListResponse {
   repeated EnvironmentListItem items = 2;
+  bool restricted_environment_isolation_exempt = 3;
 }
 
 message EnvironmentMetadata {

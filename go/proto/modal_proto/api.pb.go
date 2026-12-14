@@ -26606,10 +26606,11 @@ func (b0 EnvironmentListItem_builder) Build() *EnvironmentListItem {
 }
 
 type EnvironmentListResponse struct {
-	state            protoimpl.MessageState  `protogen:"opaque.v1"`
-	xxx_hidden_Items *[]*EnvironmentListItem `protobuf:"bytes,2,rep,name=items,proto3"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state                                           protoimpl.MessageState  `protogen:"opaque.v1"`
+	xxx_hidden_Items                                *[]*EnvironmentListItem `protobuf:"bytes,2,rep,name=items,proto3"`
+	xxx_hidden_RestrictedEnvironmentIsolationExempt bool                    `protobuf:"varint,3,opt,name=restricted_environment_isolation_exempt,json=restrictedEnvironmentIsolationExempt,proto3"`
+	unknownFields                                   protoimpl.UnknownFields
+	sizeCache                                       protoimpl.SizeCache
 }
 
 func (x *EnvironmentListResponse) Reset() {
@@ -26646,14 +26647,26 @@ func (x *EnvironmentListResponse) GetItems() []*EnvironmentListItem {
 	return nil
 }
 
+func (x *EnvironmentListResponse) GetRestrictedEnvironmentIsolationExempt() bool {
+	if x != nil {
+		return x.xxx_hidden_RestrictedEnvironmentIsolationExempt
+	}
+	return false
+}
+
 func (x *EnvironmentListResponse) SetItems(v []*EnvironmentListItem) {
 	x.xxx_hidden_Items = &v
+}
+
+func (x *EnvironmentListResponse) SetRestrictedEnvironmentIsolationExempt(v bool) {
+	x.xxx_hidden_RestrictedEnvironmentIsolationExempt = v
 }
 
 type EnvironmentListResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Items []*EnvironmentListItem
+	Items                                []*EnvironmentListItem
+	RestrictedEnvironmentIsolationExempt bool
 }
 
 func (b0 EnvironmentListResponse_builder) Build() *EnvironmentListResponse {
@@ -26661,6 +26674,7 @@ func (b0 EnvironmentListResponse_builder) Build() *EnvironmentListResponse {
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_Items = &b.Items
+	x.xxx_hidden_RestrictedEnvironmentIsolationExempt = b.RestrictedEnvironmentIsolationExempt
 	return m0
 }
 
@@ -86654,9 +86668,10 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\v_created_byB\x18\n" +
 	"\x16_created_by_avatar_urlB\x15\n" +
 	"\x13_created_by_user_idB\x0e\n" +
-	"\f_is_isolated\"R\n" +
+	"\f_is_isolated\"\xa9\x01\n" +
 	"\x17EnvironmentListResponse\x127\n" +
-	"\x05items\x18\x02 \x03(\v2!.modal.client.EnvironmentListItemR\x05items\"\xb2\x01\n" +
+	"\x05items\x18\x02 \x03(\v2!.modal.client.EnvironmentListItemR\x05items\x12U\n" +
+	"'restricted_environment_isolation_exempt\x18\x03 \x01(\bR$restrictedEnvironmentIsolationExempt\"\xb2\x01\n" +
 	"\x13EnvironmentMetadata\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12=\n" +
 	"\bsettings\x18\x02 \x01(\v2!.modal.client.EnvironmentSettingsR\bsettings\x12H\n" +
