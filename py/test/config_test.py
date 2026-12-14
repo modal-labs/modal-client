@@ -18,8 +18,12 @@ class CLIException(Exception):
 
 
 def _cli(args, env={}):
+    return _cli_with_stderr(args, env)[0]
+
+
+def _cli_with_stderr(args, env={}, module="modal.cli.entry_point"):
     lib_dir = pathlib.Path(modal.__file__).parent.parent
-    args = [sys.executable, "-m", "modal.cli.entry_point"] + args
+    args = [sys.executable, "-m", module] + args
     env = {
         **os.environ,
         **env,
@@ -31,7 +35,7 @@ def _cli(args, env={}):
     stderr = ret.stderr.decode()
     if ret.returncode != 0:
         raise CLIException(f"Failed with {ret.returncode} stdout: {stdout} stderr: {stderr}")
-    return stdout
+    return stdout, stderr
 
 
 def _get_config(env={}):
@@ -392,3 +396,38 @@ def test_config_reads_legacy_locale_encoded_file(tmp_path, monkeypatch):
     monkeypatch.setattr(config_module, "user_config_path", str(config_path))
 
     assert config_module._read_user_config() == {"café": {"token_id": "ak-abc"}}
+
+
+def _volume_list_stderr(config_path, servicer, credentials):
+    token_id, token_secret = credentials
+    env = {
+        "MODAL_CONFIG_PATH": str(config_path),
+        "MODAL_PROFILE": "default",
+        "MODAL_SERVER_URL": servicer.client_addr,
+        "MODAL_TOKEN_ID": token_id,
+        "MODAL_TOKEN_SECRET": token_secret,
+        # Keeps the warning panel from wrapping the message.
+        "COLUMNS": "1000",
+    }
+    # `python -m modal` runs the CLI the way the installed `modal` command does, with its warning display.
+    return _cli_with_stderr(["volume", "list"], env=env, module="modal")[1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Config file permissions are only managed on POSIX systems")
+def test_client_warns_when_config_accessible_by_others_until_rewritten(tmp_path, servicer, credentials):
+    config_path = tmp_path / ".modal.toml"
+    config_path.write_text("[default]\nnote = 'hi'\n")
+    config_path.chmod(0o644)
+
+    stderr = _volume_list_stderr(config_path, servicer, credentials)
+    assert "Modal Warning" in stderr
+    assert f"The Modal config file at `{config_path}` can be accessed by other users on this machine." in stderr
+
+    _cli(["config", "set", "note", "hello"], env={"MODAL_CONFIG_PATH": str(config_path), "MODAL_PROFILE": "default"})
+    assert "can be accessed by other users" not in _volume_list_stderr(config_path, servicer, credentials)
+
+
+def test_client_does_not_warn_for_new_config(tmp_path, servicer, credentials):
+    config_path = tmp_path / ".modal.toml"
+    _cli(["config", "set", "note", "hello"], env={"MODAL_CONFIG_PATH": str(config_path), "MODAL_PROFILE": "default"})
+    assert "can be accessed by other users" not in _volume_list_stderr(config_path, servicer, credentials)

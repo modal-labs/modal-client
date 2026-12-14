@@ -117,6 +117,8 @@ import locale
 import logging
 import os
 import re
+import stat
+import sys
 import tomllib
 import typing
 import warnings
@@ -362,7 +364,26 @@ def config_set_active_profile(profile: str) -> None:
     _write_user_config(_user_config)
 
 
+def _warn_if_user_config_accessible_by_others() -> None:
+    """Warn when users other than the current one can access the config file, which can hold credentials."""
+    # Windows mode bits only control the read-only flag, so they say nothing about access by other users.
+    if sys.platform == "win32" or _is_remote():
+        return
+    try:
+        mode = os.stat(user_config_path).st_mode
+    except OSError:
+        return
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        warnings.warn(
+            f"The Modal config file at `{user_config_path}` can be accessed by other users on this machine. "
+            "We recommend setting restrictive permissions on this file, which typically contains API credentials.",
+            UserWarning,
+            stacklevel=1,
+        )
+
+
 def _check_config() -> None:
+    _warn_if_user_config_accessible_by_others()
     num_profiles = len(_user_config)
     num_active = sum(v.get("active", False) for v in _user_config.values())
     if num_active > 1:
@@ -646,7 +667,21 @@ def _write_user_config(user_config):
     content = _serialize_user_config(user_config)
 
     # Serializing before opening the file means a value that can't be written leaves the file untouched.
-    with open(user_config_path, "wb") as f:
+    # On POSIX systems, new files are created owner-only and existing files are restricted before any content is
+    # written to them. Truncating only once the warning has been issued keeps the old contents if the warning is
+    # raised as an error.
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0)
+    with open(os.open(user_config_path, flags, 0o600), "wb") as f:
+        if sys.platform != "win32":
+            try:
+                os.fchmod(f.fileno(), 0o600)
+            except OSError as exc:
+                warnings.warn(
+                    f"Couldn't restrict the permissions of the Modal config file at `{user_config_path}`: {exc}",
+                    UserWarning,
+                    stacklevel=2,
+                )
+        f.truncate()
         f.write(content)
 
 
