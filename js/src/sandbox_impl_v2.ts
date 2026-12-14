@@ -91,6 +91,7 @@ import type {
   CommandRouterAccess,
   TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
+import type { SandboxLogFilters } from "./logs";
 
 /**
  * Sandbox backend whose control plane RPCs are the V2 Sandbox RPCs and whose
@@ -423,9 +424,9 @@ export class SandboxImplV2 implements SandboxImpl {
     return this.#appId;
   }
 
-  async resolveTaskIdForLogs(): Promise<string> {
+  async logFilters(): Promise<SandboxLogFilters> {
     if (this.#taskId !== undefined) {
-      return this.#taskId;
+      return { taskId: this.#taskId };
     }
     this.#taskId = await taskIdForLogs(() =>
       this.client.cpClient.sandboxGetTaskIdV2(
@@ -435,7 +436,7 @@ export class SandboxImplV2 implements SandboxImpl {
         }),
       ),
     );
-    return this.#taskId;
+    return { taskId: this.#taskId };
   }
 
   async getExitSnapshot(

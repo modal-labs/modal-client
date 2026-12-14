@@ -162,6 +162,15 @@ interface LogFilters {
   source: FileDescriptor;
 }
 
+/**
+ * Selects the logs of a Sandbox's entrypoint: by its task, or by a
+ * persistent Sandbox, across all of its sessions.
+ *
+ * @internal
+ * @hidden
+ */
+export type SandboxLogFilters = Pick<LogFilters, "taskId" | "sandboxId">;
+
 interface LogRange {
   startMs: number;
   endMs: number;
@@ -1252,7 +1261,7 @@ export class SandboxLogsManager implements SandboxLogs {
     private readonly client: ModalClient,
     private readonly sandboxId: string,
     private readonly getAppId: () => Promise<string>,
-    private readonly getTaskId: () => Promise<string>,
+    private readonly getFilters: () => Promise<SandboxLogFilters>,
   ) {}
 
   /**
@@ -1279,11 +1288,11 @@ export class SandboxLogsManager implements SandboxLogs {
    * ```
    */
   async *fetch(params: SandboxLogFetchParams): AsyncIterable<LogEntry> {
-    const [appId, taskId] = await Promise.all([
+    const [appId, filters] = await Promise.all([
       this.getAppId(),
-      this.getTaskId(),
+      this.getFilters(),
     ]);
-    if (!taskId) {
+    if (!filters.taskId && !filters.sandboxId) {
       throw new ExecutionError(
         "Cannot resolve Sandbox metadata needed for fetching logs. Wait for the Sandbox to be scheduled.",
       );
@@ -1294,7 +1303,7 @@ export class SandboxLogsManager implements SandboxLogs {
       {
         appId,
         objectId: this.sandboxId,
-        taskId,
+        ...filters,
         source: sourceToFileDescriptor(params.source),
         searchText: params.searchText,
       },
@@ -1323,11 +1332,11 @@ export class SandboxLogsManager implements SandboxLogs {
    * ```
    */
   async *tail(params: SandboxLogTailParams = {}): AsyncIterable<LogEntry> {
-    const [appId, taskId] = await Promise.all([
+    const [appId, filters] = await Promise.all([
       this.getAppId(),
-      this.getTaskId(),
+      this.getFilters(),
     ]);
-    if (!taskId) {
+    if (!filters.taskId && !filters.sandboxId) {
       throw new ExecutionError(
         "Sandbox task ID cannot be empty when fetching logs. Wait for the Sandbox to be scheduled.",
       );
@@ -1336,7 +1345,7 @@ export class SandboxLogsManager implements SandboxLogs {
     yield* tailLogs(this.client, params.entries ?? 100, {
       appId,
       objectId: this.sandboxId,
-      taskId,
+      ...filters,
       source: sourceToFileDescriptor(params.source),
     });
   }

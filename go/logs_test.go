@@ -667,9 +667,9 @@ func TestSandboxLogsTailFiltersByTaskID(t *testing.T) {
 			appIDResolutions++
 			return "ap-123", nil
 		},
-		getTaskIDFunc: func(ctx context.Context) (string, error) {
+		getFiltersFunc: func(ctx context.Context) (logsFilters, error) {
 			taskIDResolutions++
-			return "ta-123", nil
+			return logsFilters{TaskID: "ta-123"}, nil
 		},
 	}
 
@@ -911,9 +911,9 @@ func TestSandboxLogsFetchFiltersByTaskID(t *testing.T) {
 			appIDResolutions++
 			return "ap-123", nil
 		},
-		getTaskIDFunc: func(ctx context.Context) (string, error) {
+		getFiltersFunc: func(ctx context.Context) (logsFilters, error) {
 			taskIDResolutions++
-			return "ta-123", nil
+			return logsFilters{TaskID: "ta-123"}, nil
 		},
 	}
 

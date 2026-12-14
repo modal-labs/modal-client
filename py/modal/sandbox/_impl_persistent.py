@@ -17,6 +17,7 @@ from .._experimental_outbound_policy import _OutboundPolicy as _ExperimentalOutb
 from .._image import _Image
 from .._outbound_policy import _OutboundPolicy
 from .._resolver import Resolver
+from .._supports_logs import LogsFilters
 from .._tunnel import Tunnel
 from .._utils.grpc_utils import Retry
 from ..client import _Client
@@ -487,12 +488,12 @@ class SandboxImplPersistent:
             )
         )
 
-    async def resolve_task_id_for_logs(self) -> str:
+    async def log_filters(self) -> LogsFilters:
         # Logs are read from the last known session, so reading them never resumes a paused Sandbox.
         session = await self._session_for_reads()
         if session is None:
             raise InvalidError(f"Persistent Sandbox {self.sandbox_id} has no session to read logs from.")
-        return await session.resolve_task_id_for_logs()
+        return await session.log_filters()
 
     async def get_exit_snapshot(self, timeout: float | None) -> _Image:
         # Pausing a persistent Sandbox is not an exit: only termination produces its exit snapshot.

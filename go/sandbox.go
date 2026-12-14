@@ -797,7 +797,7 @@ func newSandboxFromImpl(impl sandboxImpl) *Sandbox {
 	sb.Stdin = impl.stdin()
 	sb.Stdout = impl.outputStream(pb.FileDescriptor_FILE_DESCRIPTOR_STDOUT)
 	sb.Stderr = impl.outputStream(pb.FileDescriptor_FILE_DESCRIPTOR_STDERR)
-	sb.Logs = &SandboxLogsManager{client: client, sandboxID: sb.SandboxID, getAppIDFunc: impl.getAppID, getTaskIDFunc: impl.resolveTaskIDForLogs}
+	sb.Logs = &SandboxLogsManager{client: client, sandboxID: sb.SandboxID, getAppIDFunc: impl.getAppID, getFiltersFunc: impl.logFilters}
 	return sb
 }
 

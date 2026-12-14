@@ -106,17 +106,17 @@ type FunctionCallLogsManager struct {
 	functionCallID string
 }
 
-type getTaskIDFunc func(ctx context.Context) (string, error)
+type getFiltersFunc func(ctx context.Context) (logsFilters, error)
 type getAppIDFunc func(ctx context.Context) (string, error)
 
 type SandboxLogsManager struct {
-	client        *Client
-	sandboxID     string
-	getTaskIDFunc getTaskIDFunc
-	getAppIDFunc  getAppIDFunc
-	mu            sync.Mutex
-	taskID        *string
-	appID         *string
+	client         *Client
+	sandboxID      string
+	getFiltersFunc getFiltersFunc
+	getAppIDFunc   getAppIDFunc
+	mu             sync.Mutex
+	filters        *logsFilters
+	appID          *string
 }
 
 // FunctionLogFetchParams are options for fetching Function logs.
@@ -441,20 +441,20 @@ func (slm *SandboxLogsManager) resolveAppID(ctx context.Context) error {
 	return nil
 }
 
-func (slm *SandboxLogsManager) resolveTaskID(ctx context.Context) error {
+func (slm *SandboxLogsManager) resolveFilters(ctx context.Context) error {
 	slm.mu.Lock()
 	defer slm.mu.Unlock()
-	if slm.taskID == nil {
-		taskID, err := slm.getTaskIDFunc(ctx)
+	if slm.filters == nil {
+		filters, err := slm.getFiltersFunc(ctx)
 		if err != nil {
 			return err
 		}
-		if taskID == "" {
+		if filters.TaskID == "" && filters.SandboxID == "" {
 			return ExecutionError{
 				Exception: `Sandbox TaskID cannot be empty to fetch logs. Wait for the sandbox to be scheduled.`,
 			}
 		}
-		slm.taskID = &taskID
+		slm.filters = &filters
 	}
 	return nil
 }
@@ -488,7 +488,7 @@ func (slm *SandboxLogsManager) Fetch(
 	if err := slm.resolveAppID(ctx); err != nil {
 		return nil, err
 	}
-	err = slm.resolveTaskID(ctx)
+	err = slm.resolveFilters(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -502,7 +502,8 @@ func (slm *SandboxLogsManager) Fetch(
 		resolved.until,
 		logsFilters{
 			Source:     resolved.source,
-			TaskID:     *slm.taskID,
+			TaskID:     slm.filters.TaskID,
+			SandboxID:  slm.filters.SandboxID,
 			SearchText: resolved.searchText,
 		},
 	), nil
@@ -521,7 +522,7 @@ func (slm *SandboxLogsManager) Tail(ctx context.Context, params *LogTailParams) 
 	if err != nil {
 		return nil, err
 	}
-	err = slm.resolveTaskID(ctx)
+	err = slm.resolveFilters(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -532,7 +533,7 @@ func (slm *SandboxLogsManager) Tail(ctx context.Context, params *LogTailParams) 
 		*slm.appID,
 		slm.sandboxID,
 		entries,
-		logsFilters{Source: source, TaskID: *slm.taskID},
+		logsFilters{Source: source, TaskID: slm.filters.TaskID, SandboxID: slm.filters.SandboxID},
 	), nil
 }
 

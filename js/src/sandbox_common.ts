@@ -88,6 +88,7 @@ import {
   TaskCommandRouterClientImpl,
   type CommandRouterAccess,
 } from "./task_command_router_client";
+import type { SandboxLogFilters } from "./logs";
 
 /**
  * Select the implementation backing the Sandbox with the given ID.
@@ -277,7 +278,7 @@ export interface SandboxImpl {
 
   tunnels(timeoutMs: number): Promise<Record<number, Tunnel>>;
   getAppId(): Promise<string>;
-  resolveTaskIdForLogs(): Promise<string>;
+  logFilters(): Promise<SandboxLogFilters>;
   getExitSnapshot(
     params: SandboxExperimentalGetExitSnapshotParams | undefined,
   ): Promise<Image>;

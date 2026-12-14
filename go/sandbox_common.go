@@ -70,7 +70,8 @@ type sandboxImpl interface {
 
 	tunnels(ctx context.Context, timeout time.Duration) (map[int]*Tunnel, error)
 	getAppID(ctx context.Context) (string, error)
-	resolveTaskIDForLogs(ctx context.Context) (string, error)
+	// logFilters selects the logs of the Sandbox's entrypoint.
+	logFilters(ctx context.Context) (logsFilters, error)
 	getExitSnapshot(ctx context.Context, params *SandboxExperimentalGetExitSnapshotParams) (*Image, error)
 	snapshotMemory(ctx context.Context) (*SandboxSnapshot, error)
 

@@ -659,8 +659,8 @@ func (p *sandboxImplPersistent) tunnels(ctx context.Context, _ time.Duration) (m
 	return tunnelsFromProtos(resp.GetTunnels()), nil
 }
 
-// getAppID and resolveTaskIDForLogs read from the last known session, so
-// reading logs never resumes a paused Sandbox.
+// getAppID and logFilters read from the last known session, so reading logs
+// never resumes a paused Sandbox.
 func (p *sandboxImplPersistent) getAppID(ctx context.Context) (string, error) {
 	session, err := p.sessionForLogs(ctx)
 	if err != nil {
@@ -669,12 +669,12 @@ func (p *sandboxImplPersistent) getAppID(ctx context.Context) (string, error) {
 	return session.getAppID(ctx)
 }
 
-func (p *sandboxImplPersistent) resolveTaskIDForLogs(ctx context.Context) (string, error) {
+func (p *sandboxImplPersistent) logFilters(ctx context.Context) (logsFilters, error) {
 	session, err := p.sessionForLogs(ctx)
 	if err != nil {
-		return "", err
+		return logsFilters{}, err
 	}
-	return session.resolveTaskIDForLogs(ctx)
+	return session.logFilters(ctx)
 }
 
 func (p *sandboxImplPersistent) sessionForLogs(ctx context.Context) (*sandboxImplV2, error) {

@@ -69,6 +69,7 @@ import {
   TaskShuttingDownError,
   type TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
+import type { SandboxLogFilters } from "./logs";
 
 /**
  * Default lifetime limits of each session of a persistent Sandbox. A session
@@ -667,14 +668,14 @@ export class SandboxImplPersistent implements SandboxImpl {
     return tunnelsFromProtos(resp.tunnels);
   }
 
-  // The app ID and task ID for logs are read from the last known session, so
+  // The app ID and filters for logs are read from the last known session, so
   // reading logs never resumes a paused Sandbox.
   async getAppId(): Promise<string> {
     return await (await this.#sessionForLogs()).getAppId();
   }
 
-  async resolveTaskIdForLogs(): Promise<string> {
-    return await (await this.#sessionForLogs()).resolveTaskIdForLogs();
+  async logFilters(): Promise<SandboxLogFilters> {
+    return await (await this.#sessionForLogs()).logFilters();
   }
 
   async getExitSnapshot(

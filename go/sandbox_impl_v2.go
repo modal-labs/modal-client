@@ -334,9 +334,9 @@ func (s *sandboxImplV2) rpcGetTaskID(ctx context.Context) (*pb.SandboxGetTaskIdR
 	return s.client.cpClient.SandboxGetTaskIdV2(ctx, pb.SandboxGetTaskIdRequest_builder{SandboxId: s.id}.Build())
 }
 
-func (s *sandboxImplV2) resolveTaskIDForLogs(ctx context.Context) (string, error) {
+func (s *sandboxImplV2) logFilters(ctx context.Context) (logsFilters, error) {
 	resp, err := s.rpcGetTaskID(ctx)
-	return resp.GetTaskId(), err
+	return logsFilters{TaskID: resp.GetTaskId()}, err
 }
 
 func (s *sandboxImplV2) ensureTaskID(ctx context.Context) (string, error) {

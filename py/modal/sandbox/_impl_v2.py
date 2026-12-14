@@ -18,6 +18,7 @@ from .._experimental_outbound_policy import _OutboundPolicy as _ExperimentalOutb
 from .._image import _Image
 from .._outbound_policy import _OutboundPolicy
 from .._resolver import Resolver
+from .._supports_logs import LogsFilters
 from .._tunnel import Tunnel
 from .._utils.grpc_utils import RetryTimeoutError
 from .._utils.name_utils import check_object_name
@@ -521,12 +522,13 @@ class SandboxImplV2:
             await asyncio.sleep(_TASK_ID_POLL_INTERVAL)
         return self._task_id
 
-    async def resolve_task_id_for_logs(self) -> str:
+    async def log_filters(self) -> LogsFilters:
         client = await self._get_client()
         if self._task_id:
-            return self._task_id
+            return LogsFilters(task_id=self._task_id)
         req = api_pb2.SandboxGetTaskIdRequest(sandbox_id=self.sandbox_id)
-        return task_id_for_logs(await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata(client)))
+        resp = await client._stub.SandboxGetTaskIdV2(req, metadata=await self._metadata(client))
+        return LogsFilters(task_id=task_id_for_logs(resp))
 
     async def get_exit_snapshot(self, timeout: float | None) -> _Image:
         client = await self._get_client()

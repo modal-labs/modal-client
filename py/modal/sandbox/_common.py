@@ -29,6 +29,7 @@ from .._outbound_policy import _OutboundPolicy, _validate_outbound_policy_compat
 from .._output.pty import get_pty_info
 from .._resolver import Resolver
 from .._resources import convert_fn_config_to_resources_config
+from .._supports_logs import LogsFilters
 from .._tunnel import Tunnel
 from .._utils.async_utils import TaskContext
 from .._utils.deprecation import deprecation_warning
@@ -848,11 +849,11 @@ class SandboxImpl(Protocol):
         self, raise_if_task_complete: bool = False, timeout: float | None = None, retry_transient: bool = False
     ) -> str: ...
 
-    async def resolve_task_id_for_logs(self) -> str:
-        """Try to resolve the task ID in one shot for historical log fetches.
+    async def log_filters(self) -> LogsFilters:
+        """Select the logs of the Sandbox's entrypoint, resolved in one shot for historical log fetches.
 
         For a historical log api, we should not wait for the task to be created.
-        If the Sandbox created logs worth fetching, the task ID should be available.
+        If the Sandbox created logs worth fetching, its task ID should be available.
         """
         ...
 

@@ -94,6 +94,7 @@ import type {
   CommandRouterAccess,
   TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
+import type { SandboxLogFilters } from "./logs";
 
 // Backoff configuration for SandboxGetLogs retry behavior.
 const SB_LOGS_INITIAL_DELAY_MS = 10;
@@ -414,9 +415,9 @@ export class SandboxImplV1 implements SandboxImpl {
     return this.#appId;
   }
 
-  async resolveTaskIdForLogs(): Promise<string> {
+  async logFilters(): Promise<SandboxLogFilters> {
     if (this.#taskId !== undefined) {
-      return this.#taskId;
+      return { taskId: this.#taskId };
     }
     this.#taskId = await taskIdForLogs(() =>
       this.client.cpClient.sandboxGetTaskId(
@@ -426,7 +427,7 @@ export class SandboxImplV1 implements SandboxImpl {
         }),
       ),
     );
-    return this.#taskId;
+    return { taskId: this.#taskId };
   }
 
   async getExitSnapshot(

@@ -1709,7 +1709,7 @@ export class Sandbox {
       this.#client,
       this.sandboxId,
       () => this.#impl.getAppId(),
-      () => this.#impl.resolveTaskIdForLogs(),
+      () => this.#impl.logFilters(),
     );
   }
 

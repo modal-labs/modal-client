@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast, overload
 from google.protobuf.message import Message
 
 from modal._logs_manager import _SandboxLogsManager
-from modal._supports_logs import LogsFilters, _LogQueryData
+from modal._supports_logs import _LogQueryData
 from modal._tunnel import Tunnel
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
@@ -1142,9 +1142,6 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             raise_if_task_complete=raise_if_task_complete, timeout=timeout, retry_transient=retry_transient
         )
 
-    async def _resolve_task_id_for_logs(self) -> str:
-        return await self._impl.resolve_task_id_for_logs()
-
     async def _get_command_router_client(self, task_id: str) -> TaskCommandRouterClient:
         self._ensure_attached()
         return await self._impl.get_command_router_client(task_id)
@@ -1476,8 +1473,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         if not app_id:
             raise ExecutionError("app_id should have been set during sandbox hydration")
 
-        task_id = await self._resolve_task_id_for_logs()
-        return _LogQueryData(await self._impl._get_client(), app_id, LogsFilters(task_id=task_id), self.object_id)
+        filters = await self._impl.log_filters()
+        return _LogQueryData(await self._impl._get_client(), app_id, filters, self.object_id)
 
     @property
     def logs(self) -> _SandboxLogsManager:
