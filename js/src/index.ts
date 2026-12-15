@@ -144,6 +144,7 @@ export type {
 } from "./sandbox";
 export {
   ContainerProcess,
+  type ExecOutputStream,
   Probe,
   ProcessService,
   Sandbox,

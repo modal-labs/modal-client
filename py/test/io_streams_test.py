@@ -1,4 +1,5 @@
 # Copyright Modal Labs 2024
+import asyncio
 import pytest
 import time
 import typing
@@ -10,6 +11,8 @@ from grpclib.exceptions import StreamTerminatedError
 import modal.io_streams as io_streams
 from modal import enable_output
 from modal._utils.async_utils import aclosing, sync_or_async_iter, synchronizer
+from modal.container_process import ContainerProcess
+from modal.exception import InvalidError
 from modal.io_streams import (
     StreamReader,
     _decode_bytes_stream_to_str,
@@ -265,6 +268,50 @@ async def test_stream_reader_bytes_mode(servicer, client):
         assert await stdout.read.aio() == b"foo\n"
 
 
+def test_seek_exec_output(client):
+    chunks = [b"x\xef", b"\xbb\xbfA\xf0\x9f", b"\x98\x80\nZ"]
+
+    class Router:
+        async def exec_stdio_read(self, task_id, exec_id, file_descriptor, deadline=None, start_offset=0):
+            for chunk in chunks:
+                if start_offset < len(chunk):
+                    yield sr_pb2.TaskExecStdioReadResponse(data=chunk[start_offset:])
+                start_offset = max(0, start_offset - len(chunk))
+
+    router = typing.cast(TaskCommandRouterClient, Router())
+    process = ContainerProcess[str]("ex-1", "ta-1", client, router, by_line=True)
+    with pytest.raises(InvalidError, match="non-negative"):
+        process.stdout.seek(-1)
+    process.stdout.seek(1)
+    assert process.stdout.tell() == 1
+    chunks_iter = iter(process.stdout)
+    assert next(chunks_iter) == "\ufeffA😀\n"
+    assert process.stdout.tell() == 10
+    process.stdout.seek(10)
+    assert next(chunks_iter) == "Z"
+    assert process.stdout.tell() == 11
+    process.stdout.seek(0)
+    assert process.stdout.tell() == 0
+    assert process.stdout.read() == "x\ufeffA😀\nZ"
+    assert next(chunks_iter, None) is None
+    assert process.stdout.read() == ""
+    process.stdout.seek(99)
+    assert process.stdout.tell() == 99
+    with pytest.raises(InvalidError, match="already been fully consumed"):
+        process.stdout.read()
+    with pytest.raises(InvalidError, match="already been fully consumed"):
+        next(iter(process.stdout))
+    process.stderr.seek(6)
+    with pytest.raises(UnicodeDecodeError):
+        process.stderr.read()
+    assert process.stderr.tell() == 6
+    legacy = ContainerProcess[str]("ex-1", "ta-1", client, router)
+    assert legacy.stdout.read() == "x\ufeffA😀\nZ"
+    legacy.stderr.seek(99)
+    assert legacy.stderr.read() == ""
+    assert legacy.stderr.tell() == 99
+
+
 def test_stream_reader_line_buffered_bytes(servicer, client):
     """Test that using line-buffering with bytes mode fails."""
 
@@ -351,7 +398,8 @@ async def test_stream_reader_container_process_reads_all_messages():
 
 
 @pytest.mark.asyncio
-async def test_stream_reader_timeout():
+@pytest.mark.parametrize("offset", [None, 1])
+async def test_stream_reader_timeout(offset):
     """Test that StreamReader stops reading messages after the given deadline, and that
     messages are received within the deadline"""
     from modal.exception import ExecTimeoutError
@@ -362,7 +410,7 @@ async def test_stream_reader_timeout():
                 if i == 2:
                     # Simulate the router raising a timeout error when deadline is exceeded
                     raise ExecTimeoutError("deadline exceeded")
-                yield sr_pb2.TaskExecStdioReadResponse(data=f"msg{i}\n".encode())
+                yield sr_pb2.TaskExecStdioReadResponse(data=f"msg{i}\n".encode()[start_offset if i == 0 else 0 :])
 
     router = _SlowRouter()
     with enable_output():
@@ -374,11 +422,54 @@ async def test_stream_reader_timeout():
             by_line=True,
             deadline=time.monotonic() + 0.5,
         )
+        if offset is not None:
+            await stdout.seek.aio(offset)
         output: list[str] = []
         async for line in stdout:
             output.append(line)
         # message 3 should not be received, due to the timeout
-        assert output == [f"msg{i}\n" for i in range(2)]
+        assert output == ["msg0\n"[offset or 0 :], "msg1\n"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", [False, True])
+async def test_exec_read_cancelled_after_partial_output_restores_position(text):
+    pulling_again = asyncio.Event()
+    stream_closed = asyncio.Event()
+    offsets = []
+
+    class Router:
+        async def exec_stdio_read(self, task_id, exec_id, file_descriptor, deadline=None, start_offset=0):
+            offsets.append(start_offset)
+            if len(offsets) == 1:
+                try:
+                    yield sr_pb2.TaskExecStdioReadResponse(data=b"bc")
+                    pulling_again.set()
+                    await asyncio.Future()
+                finally:
+                    stream_closed.set()
+            else:
+                yield sr_pb2.TaskExecStdioReadResponse(data=b"abcd"[start_offset:])
+
+    stdout = await _make_stream_reader.aio(
+        file_descriptor=api_pb2.FILE_DESCRIPTOR_STDOUT,
+        object_id="tp-123",
+        command_router_client=Router(),  # type: ignore[arg-type]
+        task_id="task-1",
+        by_line=False,
+        text=text,
+    )
+    await stdout.seek.aio(1)
+    read = asyncio.create_task(stdout.read.aio())
+    await asyncio.wait_for(pulling_again.wait(), timeout=5)
+    read.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await read
+    assert stdout.tell() == 1
+    assert stream_closed.is_set()
+    assert await stdout.read.aio() == ("bcd" if text else b"bcd")
+    assert offsets == [1, 1]
+    assert stdout.tell() == 4
 
 
 async def _bytes_stream(items: list[bytes]):
@@ -715,8 +806,8 @@ async def test_v2_stream_reader_late_close_of_abandoned_iterator_keeps_newer_str
 
 
 @pytest.mark.asyncio
-async def test_v2_stream_reader_aclose_keeps_partial_line_for_resume():
-    router = _ClosableV2SandboxRouter(b"ab\ncd\nef", chunk_size=4)
+async def test_v2_stream_reader_aclose_rereads_partial_line_for_resume():
+    router = _ClosableV2SandboxRouter("ab\n😀d\nef".encode(), chunk_size=5)
     reader: StreamReader[str] = await _make_v2_stream_reader.aio(router, text=True, by_line=True)
     received = []
     async for line in reader:
@@ -724,9 +815,9 @@ async def test_v2_stream_reader_aclose_keeps_partial_line_for_resume():
         break
     await reader.aclose()
     assert router.closes == 1
-    assert await reader.read.aio() == "cd\nef"
+    assert await reader.read.aio() == "😀d\nef"
     assert received == ["ab\n"]
-    assert router.start_offsets == [0, 4]
+    assert router.start_offsets == [0, 3]
 
 
 @pytest.mark.asyncio

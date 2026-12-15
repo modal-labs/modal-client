@@ -39,6 +39,10 @@ var skipMethods = map[string]string{
 	// Simple value accessors.
 	"Function.GetWebURL":         "returns cached URL string",
 	"ContainerProcess.ProcessID": "returns the opaque ID",
+	"ExecOutputReader.Read":      "implements io.Reader",
+	"ExecOutputReader.Close":     "implements io.Closer",
+	"ExecOutputReader.Seek":      "sets the absolute byte offset",
+	"ExecOutputReader.Tell":      "returns the byte position",
 
 	// Returns a copy with straightforward mount options.
 	"Volume.WithMountOptions": "creates a copy with mount options, no config options needed",
@@ -101,6 +105,7 @@ var typeRegistry = []typeEntry{
 	{name: "ClsService", typ: reflect.TypeOf((*ClsService)(nil)).Elem(), isInterface: true},
 	{name: "FunctionService", typ: reflect.TypeOf((*FunctionService)(nil)).Elem(), isInterface: true},
 	{name: "FunctionCallService", typ: reflect.TypeOf((*FunctionCallService)(nil)).Elem(), isInterface: true},
+	{name: "ExecOutputReader", typ: reflect.TypeOf((*ExecOutputReader)(nil)).Elem(), isInterface: true},
 	{name: "ImageService", typ: reflect.TypeOf((*ImageService)(nil)).Elem(), isInterface: true},
 	{name: "ProcessService", typ: reflect.TypeOf((*ProcessService)(nil)).Elem(), isInterface: true},
 	{name: "ProxyService", typ: reflect.TypeOf((*ProxyService)(nil)).Elem(), isInterface: true},

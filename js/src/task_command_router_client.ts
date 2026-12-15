@@ -310,6 +310,7 @@ export interface StdinSource {
  */
 type StdioStreamSpec<T> = {
   open: (offset: number, signal: AbortSignal) => AsyncIterable<T>;
+  startOffset?: number;
   /** Where the next read resumes, so a reopened stream picks up where the last
    * one left off rather than repeating output the caller has seen. */
   nextOffset: (item: T, offset: number, firstOfAttempt: boolean) => number;
@@ -824,6 +825,7 @@ export class TaskCommandRouterClientImpl {
     fileDescriptor: FileDescriptor,
     deadline: number | null = null,
     signal?: AbortSignal,
+    startOffset = 0,
   ): AsyncGenerator<TaskExecStdioReadResponse> {
     let srFd: TaskExecStdioFileDescriptor;
     if (fileDescriptor === FileDescriptor.FILE_DESCRIPTOR_STDOUT) {
@@ -839,7 +841,14 @@ export class TaskCommandRouterClientImpl {
       throw new Error(`Invalid file descriptor: ${fileDescriptor}`);
     }
 
-    yield* this.streamExecStdio(taskId, execId, srFd, deadline, signal);
+    yield* this.streamExecStdio(
+      taskId,
+      execId,
+      srFd,
+      deadline,
+      startOffset,
+      signal,
+    );
   }
 
   async execStdinWrite(
@@ -1424,7 +1433,7 @@ export class TaskCommandRouterClientImpl {
     const delayFactor = 2;
     const maxRetries = 10;
 
-    let offset = 0;
+    let offset = spec.startOffset ?? 0;
     let delayMs = baseDelayMs;
     let numRetriesRemaining = maxRetries;
     let didAuthRetry = false;
@@ -1547,9 +1556,11 @@ export class TaskCommandRouterClientImpl {
     execId: string,
     fileDescriptor: TaskExecStdioFileDescriptor,
     deadline: number | null,
+    startOffset: number,
     signal?: AbortSignal,
   ): AsyncGenerator<TaskExecStdioReadResponse> {
     return this.streamStdioWithRetries({
+      startOffset,
       open: (offset, signal) =>
         this.stub.taskExecStdioRead(
           TaskExecStdioReadRequest.create({

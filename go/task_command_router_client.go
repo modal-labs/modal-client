@@ -1236,7 +1236,7 @@ type execStdioReader struct {
 	streamGeneration uint64
 	// Where the next read resumes, so a reopened stream picks up where the last
 	// one left off rather than repeating output the caller has seen.
-	offset int64
+	offset uint64
 }
 
 // ExecStdioRead returns a reader over an exec's stdout or stderr.
@@ -1246,11 +1246,22 @@ func (c *taskCommandRouterClient) ExecStdioRead(
 	fd pb.FileDescriptor,
 	deadline *time.Time,
 ) io.ReadCloser {
+	return c.execStdioReadAt(ctx, taskID, execID, fd, deadline, 0)
+}
+
+func (c *taskCommandRouterClient) execStdioReadAt(
+	ctx context.Context,
+	taskID, execID string,
+	fd pb.FileDescriptor,
+	deadline *time.Time,
+	offset uint64,
+) io.ReadCloser {
 	ctx, cancel := context.WithCancel(ctx)
 	r := &execStdioReader{
 		stdioRetry: newStdioRetry(c),
 		taskID:     taskID,
 		execID:     execID,
+		offset:     offset,
 	}
 	r.ctx, r.cancel = ctx, cancel
 	r.fetch, r.dropStream = r.fill, r.closeStream
@@ -1326,7 +1337,7 @@ func (r *execStdioReader) fill() error {
 		}
 
 		r.reset()
-		r.offset += int64(len(item.GetData()))
+		r.offset += uint64(len(item.GetData()))
 		// One chunk per message, and fill only runs with pending empty, so the
 		// chunk replaces it. The log reader concatenates instead because a
 		// batch there carries several items.
@@ -1342,7 +1353,7 @@ func (r *execStdioReader) openStream(generation uint64) error {
 		pb.TaskExecStdioReadRequest_builder{
 			TaskId:         r.taskID,
 			ExecId:         r.execID,
-			Offset:         uint64(r.offset),
+			Offset:         r.offset,
 			FileDescriptor: r.fd,
 		}.Build(),
 	)

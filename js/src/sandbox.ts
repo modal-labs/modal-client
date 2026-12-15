@@ -42,12 +42,11 @@ import { SandboxFilesystem } from "./sandbox_fs";
 import { isAbsoluteSandboxPath } from "./sandbox_fs_utils";
 import { SidecarService } from "./sandbox_sidecar";
 import {
-  decodeTextIter,
   type ModalReadStream,
   type ModalWriteStream,
-  streamConsumingIter,
   toModalReadStream,
   toModalWriteStream,
+  utf8Decoder,
 } from "./streams";
 import { type Secret, hydrateSecrets, secretSources } from "./secret";
 import {
@@ -2328,10 +2327,22 @@ export class ProcessService {
 
 type ProcessStdinState = { offset: number; closed: boolean };
 
+/** A piped exec output stream with byte checkpoints. */
+export interface ExecOutputStream<R> extends ModalReadStream<R> {
+  /** Return the current byte position. */
+  tell(): number;
+  /**
+   * Move to a byte offset. You can seek after the stream has ended, but reading
+   * after that seek throws `InvalidError`. Do not seek while a read is in
+   * progress. In text mode, seek to the start of a UTF-8 character.
+   */
+  seek(offset: number): void;
+}
+
 export class ContainerProcess<R extends string | Uint8Array = any> {
   stdin: ModalWriteStream<R>;
-  stdout: ModalReadStream<R>;
-  stderr: ModalReadStream<R>;
+  stdout: ExecOutputStream<R>;
+  stderr: ExecOutputStream<R>;
 
   readonly #taskId: string;
   readonly #execId: string;
@@ -2372,32 +2383,25 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
     const output = (
       behavior: StdioBehavior,
       fileDescriptor: FileDescriptor,
-    ) => {
-      if (behavior === "ignore") {
-        return ReadableStream.from([]) as ReadableStream<R>;
-      }
-      const abort = new AbortController();
-      const bytes = outputStreamCp(
-        commandRouterClient,
-        taskId,
-        execId,
-        fileDescriptor,
-        this.#deadline,
-        abort.signal,
+    ): ExecOutputStream<R> => {
+      return execOutputStream(
+        (offset, signal) =>
+          outputStreamCp(
+            commandRouterClient,
+            taskId,
+            execId,
+            fileDescriptor,
+            this.#deadline,
+            signal,
+            offset,
+          ),
+        mode,
+        behavior !== "ignore",
       );
-      const stream =
-        mode === "text"
-          ? streamConsumingIter(decodeTextIter(bytes), () => abort.abort())
-          : streamConsumingIter(bytes, () => abort.abort());
-      return stream as ReadableStream<R>;
     };
 
-    this.stdout = toModalReadStream(
-      output(stdout, FileDescriptor.FILE_DESCRIPTOR_STDOUT),
-    );
-    this.stderr = toModalReadStream(
-      output(stderr, FileDescriptor.FILE_DESCRIPTOR_STDERR),
-    );
+    this.stdout = output(stdout, FileDescriptor.FILE_DESCRIPTOR_STDOUT);
+    this.stderr = output(stderr, FileDescriptor.FILE_DESCRIPTOR_STDERR);
   }
 
   /**
@@ -2502,6 +2506,7 @@ async function* outputStreamCp(
   fileDescriptor: FileDescriptor,
   deadline: number | null,
   signal: AbortSignal,
+  offset: number,
 ): AsyncIterable<Uint8Array> {
   for await (const batch of commandRouterClient.execStdioRead(
     taskId,
@@ -2509,9 +2514,216 @@ async function* outputStreamCp(
     fileDescriptor,
     deadline,
     signal,
+    offset,
   )) {
     yield batch.data;
   }
+}
+
+function execOutputStream<R extends string | Uint8Array>(
+  source: (offset: number, signal: AbortSignal) => AsyncIterable<Uint8Array>,
+  mode: StreamMode,
+  piped: boolean,
+): ExecOutputStream<R> {
+  let position = 0;
+  let seeked = false;
+  let ended = false;
+  let terminalSeek = false;
+  const checkReadable = () => {
+    if (terminalSeek) {
+      throw new InvalidError(
+        "Cannot read: this output stream has already been fully consumed",
+      );
+    }
+  };
+  let current:
+    | {
+        abort: AbortController;
+        chunks: AsyncGenerator<{ value: string | Uint8Array; size: number }>;
+      }
+    | undefined;
+  const resetSource = () => {
+    const old = current;
+    current = undefined;
+    old?.abort.abort();
+    void old?.chunks.return(undefined).catch(() => {});
+  };
+  const stream = piped
+    ? new ReadableStream<R>(
+        {
+          async pull(controller) {
+            if (current === undefined) {
+              const abort = new AbortController();
+              current = {
+                abort,
+                chunks: processOutputChunks(
+                  source(position, abort.signal),
+                  mode,
+                  seeked,
+                  abort.signal,
+                ),
+              };
+            }
+            try {
+              const next = await current.chunks.next();
+              if (ended) return;
+              if (next.done) {
+                ended = true;
+                resetSource();
+                controller.close();
+                return;
+              }
+              position += next.value.size;
+              controller.enqueue(next.value.value as R);
+            } catch (err) {
+              ended = true;
+              resetSource();
+              throw err;
+            }
+          },
+          cancel() {
+            ended = true;
+            resetSource();
+          },
+        },
+        new CountQueuingStrategy({ highWaterMark: 0 }),
+      )
+    : (ReadableStream.from([]) as ReadableStream<R>);
+  const output = toModalReadStream(stream, {
+    useStrictTextDecoding: () => seeked,
+    rollbackOnError() {
+      const start = position;
+      return () => {
+        position = start;
+        if (ended) {
+          terminalSeek = true;
+        } else {
+          resetSource();
+        }
+      };
+    },
+  });
+  const getReader = stream.getReader.bind(stream);
+  const values = stream.values.bind(stream);
+  return Object.assign(output, {
+    getReader(options?: Parameters<typeof stream.getReader>[0]) {
+      if (options?.mode !== undefined) return getReader(options);
+      const reader = getReader();
+      const read = reader.read.bind(reader);
+      return Object.assign(reader, {
+        async read() {
+          checkReadable();
+          return read();
+        },
+      });
+    },
+    values(options?: Parameters<typeof stream.values>[0]) {
+      const iterator = values(options);
+      const next = iterator.next.bind(iterator);
+      return Object.assign(iterator, {
+        async next() {
+          if (terminalSeek) {
+            await iterator.return?.();
+            checkReadable();
+          }
+          return next();
+        },
+      });
+    },
+    [Symbol.asyncIterator](options?: Parameters<typeof stream.values>[0]) {
+      return this.values(options);
+    },
+    tell() {
+      if (!piped)
+        throw new InvalidError(
+          'tell() is unavailable with stdout or stderr set to "ignore"',
+        );
+      return position;
+    },
+    seek(offset: number) {
+      if (!piped)
+        throw new InvalidError(
+          'seek() is unavailable with stdout or stderr set to "ignore"',
+        );
+      if (!Number.isSafeInteger(offset) || offset < 0) {
+        throw new InvalidError("offset must be a non-negative safe integer");
+      }
+      position = offset;
+      if (ended) {
+        terminalSeek = true;
+        return;
+      }
+      seeked = true;
+      resetSource();
+    },
+  });
+}
+
+async function* processOutputChunks(
+  bytes: AsyncIterable<Uint8Array>,
+  mode: StreamMode,
+  strict: boolean,
+  signal: AbortSignal,
+): AsyncGenerator<{ value: string | Uint8Array; size: number }> {
+  const decoder = utf8Decoder(strict);
+  let tail = new Uint8Array(0);
+  let pending = 0;
+  try {
+    for await (const chunk of bytes) {
+      if (signal.aborted) return;
+      if (mode === "binary") {
+        yield { value: chunk, size: chunk.length };
+        continue;
+      }
+      let data = chunk;
+      if (tail.length) {
+        data = new Uint8Array(tail.length + chunk.length);
+        data.set(tail);
+        data.set(chunk, tail.length);
+      }
+      const end = completeUtf8PrefixLength(data);
+      tail = new Uint8Array(data.subarray(end));
+      pending += chunk.length;
+      const value = decoder.decode(chunk, { stream: true });
+      if (value) {
+        const size = pending - tail.length;
+        pending = tail.length;
+        yield { value, size };
+      }
+    }
+  } catch (err) {
+    if (signal.aborted && strict) return;
+    throw err;
+  }
+  if (signal.aborted && strict) return;
+  const value = decoder.decode();
+  if (value) yield { value, size: pending };
+}
+
+function completeUtf8PrefixLength(data: Uint8Array): number {
+  let start = data.length - 1;
+  while (start >= 0 && data.length - start < 4 && (data[start] & 0xc0) === 0x80)
+    start--;
+  if (start < 0) return data.length;
+  const lead = data[start];
+  const width =
+    lead >= 0xc2 && lead <= 0xdf
+      ? 2
+      : lead >= 0xe0 && lead <= 0xef
+        ? 3
+        : lead >= 0xf0 && lead <= 0xf4
+          ? 4
+          : 1;
+  if (data.length - start >= width) return data.length;
+  const next = data[start + 1];
+  if (
+    (lead === 0xe0 && next < 0xa0) ||
+    (lead === 0xed && next > 0x9f) ||
+    (lead === 0xf0 && next < 0x90) ||
+    (lead === 0xf4 && next > 0x8f)
+  )
+    return data.length;
+  return start;
 }
 
 function inputStreamCp<R extends string | Uint8Array>(

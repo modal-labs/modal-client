@@ -1131,6 +1131,35 @@ def test_container_process_recovery(app, client, servicer):
 
 
 @skip_non_subprocess
+def test_seek_recovered_exec_output(app, client, servicer):
+    sandbox = Sandbox.create(app=app)
+    process = sandbox.exec("true")
+
+    async def read_output(_servicer, stream):
+        request = await stream.recv_message()
+        chunks = (b"prefix", "😀".encode())
+        offset = request.offset
+        for chunk in chunks:
+            if offset < len(chunk):
+                await stream.send_message(sr_pb2.TaskExecStdioReadResponse(data=chunk[offset:]))
+            offset = max(0, offset - len(chunk))
+
+    with servicer.task_command_router.intercept() as ctx:
+        ctx.set_responder("TaskExecStdioRead", read_output)
+        reader = iter(process.stdout)
+        assert next(reader) == "prefix"
+        offset = process.stdout.tell()
+        reader.close()
+        resumed = Sandbox.from_id(sandbox.object_id, client=client)
+        recovered = resumed.processes.get(process.object_id)
+        recovered.stdout.seek(offset)
+        assert recovered.stdout.read() == "😀"
+        assert recovered.stdout.tell() == 10
+        assert [req.offset for req in ctx.get_requests("TaskExecStdioRead")] == [0, 6]
+        resumed.detach()
+
+
+@skip_non_subprocess
 def test_sandbox_exec(app, servicer):
     sb = Sandbox.create("sleep", "infinity", app=app)
 

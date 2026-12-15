@@ -38,9 +38,18 @@ export interface ModalWriteStream<R = any> extends WritableStream<R> {
   writeBytes(bytes: Uint8Array): Promise<void>;
 }
 
+type ReadStreamOptions = {
+  useStrictTextDecoding: () => boolean;
+  rollbackOnError: () => () => void;
+};
+
+const readOptions = new WeakMap<object, ReadStreamOptions>();
+
 export function toModalReadStream<R extends string | Uint8Array = any>(
   stream: ReadableStream<R>,
+  options?: ReadStreamOptions,
 ): ModalReadStream<R> {
+  if (options) readOptions.set(stream, options);
   return Object.assign(stream, readMixin);
 }
 
@@ -50,14 +59,21 @@ export function toModalWriteStream<R extends string | Uint8Array = any>(
   return Object.assign(stream, writeMixin);
 }
 
+/** @internal @hidden */
+export function utf8Decoder(strict: boolean) {
+  return new TextDecoder("utf-8", { fatal: strict, ignoreBOM: strict });
+}
+
 const readMixin = {
   async readText<R extends string | Uint8Array>(
     this: ReadableStream<R>,
   ): Promise<string> {
     const reader = this.getReader();
+    const options = readOptions.get(this);
+    const rollback = options?.rollbackOnError();
     try {
-      const decoder = new TextDecoder("utf-8"); // used if binary
       const chunks: string[] = [];
+      const decoder = utf8Decoder(options?.useStrictTextDecoding() ?? false);
       while (true) {
         const { value, done } = await reader.read();
         if (value) {
@@ -72,6 +88,9 @@ const readMixin = {
         }
       }
       return chunks.join("");
+    } catch (err) {
+      rollback?.();
+      throw err;
     } finally {
       reader.releaseLock();
     }
@@ -82,6 +101,7 @@ const readMixin = {
   ): Promise<Uint8Array> {
     const chunks: Uint8Array[] = [];
     const reader = this.getReader();
+    const rollback = readOptions.get(this)?.rollbackOnError();
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -94,21 +114,23 @@ const readMixin = {
         }
         if (done) break;
       }
+      let totalLength = 0;
+      for (const chunk of chunks) {
+        totalLength += chunk.length;
+      }
+      const result = new Uint8Array(totalLength);
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return result;
+    } catch (err) {
+      rollback?.();
+      throw err;
     } finally {
       reader.releaseLock();
     }
-
-    let totalLength = 0;
-    for (const chunk of chunks) {
-      totalLength += chunk.length;
-    }
-    const result = new Uint8Array(totalLength);
-    let offset = 0;
-    for (const chunk of chunks) {
-      result.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return result;
   },
 };
 

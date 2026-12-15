@@ -356,49 +356,75 @@ class _StreamReaderThroughCommandRouterBase(_StreamReaderImpl[T]):
 
     def __init__(self, params: _StreamReaderThroughCommandRouterParams) -> None:
         self._params = params
-        self._stream: AsyncGenerator[T, None] | None = None
+        self._stream: AsyncGenerator[tuple[T, int], None] | None = None
         self._lock = asyncio.Lock()
-        self._offset = 0
+        self._position = 0
         self._eof = False
+        self._seek_after_eof = False
 
     @property
     def file_descriptor(self) -> int:
         return self._params.file_descriptor
 
-    def _iterate_stream(self) -> AsyncGenerator[T, None]:
+    async def seek(self, offset: int) -> None:
+        """Set the read offset in bytes from the start of the output."""
+        if not isinstance(offset, int) or not 0 <= offset < 2**64:
+            raise InvalidError("offset must be a non-negative 64-bit unsigned integer")
+        async with self._lock:
+            self._position = offset
+            if self._eof:
+                self._seek_after_eof = True
+            elif self._stream is not None:
+                stream, self._stream = self._stream, None
+                await stream.aclose()
+
+    def tell(self) -> int:
+        return self._position
+
+    def _iterate_stream(self) -> AsyncGenerator[tuple[T, int], None]:
         """Open the underlying stream at the current offset."""
         raise NotImplementedError
 
-    def _current_stream(self) -> AsyncGenerator[T, None]:
+    def _current_stream(self) -> AsyncGenerator[tuple[T, int], None]:
         if self._stream is None:
             self._stream = self._iterate_stream()
         return self._stream
 
+    async def _pull(self, stream: AsyncGenerator[tuple[T, int], None]) -> tuple[T, int]:
+        if self._seek_after_eof:
+            raise InvalidError("Cannot read: this output stream has already been fully consumed")
+        try:
+            return await anext(stream)
+        except StopAsyncIteration:
+            self._eof = True
+            raise
+        except BaseException:
+            self._stream = None
+            raise
+
     async def __anext__(self) -> T:
         async with self._lock:
-            return await self._current_stream().__anext__()
+            item, self._position = await self._pull(self._current_stream())
+            return item
 
-    async def _consume_stream(self) -> AsyncGenerator[T, None]:
+    async def __aiter__(self) -> AsyncGenerator[T, None]:
         # An iterator abandoned mid-loop is finalized at an arbitrary later
         # time, so it must only close the stream it pulled from, never one a
         # later iterator has since reopened.
-        stream: AsyncGenerator[T, None] | None = None
+        stream: AsyncGenerator[tuple[T, int], None] | None = None
         try:
             while True:
                 async with self._lock:
                     stream = self._current_stream()
                     try:
-                        item = await stream.__anext__()
+                        item, self._position = await self._pull(stream)
                     except StopAsyncIteration:
                         return
                 yield item
         finally:
             await self._close_stream(stream)
 
-    def __aiter__(self) -> AsyncGenerator[T, None]:
-        return self._consume_stream()
-
-    async def _close_stream(self, stream: AsyncGenerator[T, None] | None) -> None:
+    async def _close_stream(self, stream: AsyncGenerator[tuple[T, int], None] | None) -> None:
         if stream is None or self._lock.locked():
             return
         async with self._lock:
@@ -411,6 +437,27 @@ class _StreamReaderThroughCommandRouterBase(_StreamReaderImpl[T]):
         pulling from is left open for that reader to close."""
         await self._close_stream(self._stream)
 
+    async def _read_into(self, write: Callable[[T], int]) -> None:
+        if not isinstance(self._params, _StreamReaderThroughSandboxExecCommandRouterParams):
+            async for part in self:
+                write(part)
+            return
+
+        async with self._lock:
+            position = self._position
+            stream = self._current_stream()
+            try:
+                while True:
+                    try:
+                        part, position = await self._pull(stream)
+                    except StopAsyncIteration:
+                        break
+                    write(part)
+            finally:
+                self._stream = None
+                await stream.aclose()
+            self._position = position
+
 
 class _BytesStreamReaderThroughCommandRouter(_StreamReaderThroughCommandRouterBase[bytes]):
     """StreamReader that yields raw bytes from the router-backed stdio source
@@ -418,22 +465,15 @@ class _BytesStreamReaderThroughCommandRouter(_StreamReaderThroughCommandRouterBa
 
     async def read(self) -> bytes:
         buffer = io.BytesIO()
-        async for part in self:
-            buffer.write(part)
+        await self._read_into(buffer.write)
         return buffer.getvalue()
 
-    async def _iterate_stream(self) -> AsyncGenerator[bytes, None]:
+    async def _iterate_stream(self) -> AsyncGenerator[tuple[bytes, int], None]:
         if self._eof:
             return
-        try:
-            async with aclosing(_stdio_stream_from_command_router(self._params, self._offset)) as stream:
-                async for data, next_offset in stream:
-                    self._offset = next_offset
-                    yield data
-        except BaseException:
-            self._stream = None
-            raise
-        self._eof = True
+        async with aclosing(_stdio_stream_from_command_router(self._params, self._position)) as stream:
+            async for data, next_offset in stream:
+                yield data, next_offset
 
     async def _print_all(self, output_stream: TextIO) -> None:
         async for part in self:
@@ -448,40 +488,32 @@ class _TextStreamReaderThroughCommandRouter(_StreamReaderThroughCommandRouterBas
     def __init__(self, params: _StreamReaderThroughCommandRouterParams, by_line: bool) -> None:
         super().__init__(params)
         self._by_line = by_line
-        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
-        self._line_buffer = ""
 
     async def read(self) -> str:
         buffer = io.StringIO()
-        async for part in self:
-            buffer.write(part)
+        await self._read_into(buffer.write)
         return buffer.getvalue()
 
-    async def _iterate_stream(self) -> AsyncGenerator[str, None]:
+    async def _iterate_stream(self) -> AsyncGenerator[tuple[str, int], None]:
         if self._eof:
             return
-        try:
-            async with aclosing(_stdio_stream_from_command_router(self._params, self._offset)) as stream:
-                async for data, next_offset in stream:
-                    self._offset = next_offset
-                    text = self._decoder.decode(data, final=False)
-                    if not text:
-                        continue
-                    if self._by_line:
-                        self._line_buffer += text
-                        while "\n" in self._line_buffer:
-                            line, self._line_buffer = self._line_buffer.split("\n", 1)
-                            yield line + "\n"
-                    else:
-                        yield text
-            remainder = self._line_buffer + self._decoder.decode(b"", final=True)
-        except BaseException:
-            self._stream = None
-            raise
-        self._line_buffer = ""
-        self._eof = True
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
+        line_buffer = ""
+        next_offset = self._position
+        async with aclosing(_stdio_stream_from_command_router(self._params, self._position)) as stream:
+            async for data, next_offset in stream:
+                text = decoder.decode(data, final=False)
+                if self._by_line:
+                    *lines, line_buffer = (line_buffer + text).split("\n")
+                    end = next_offset - len(data)
+                    for raw_line, line in zip(data.split(b"\n"), lines):
+                        end += len(raw_line) + 1
+                        yield line + "\n", end
+                elif text:
+                    yield text, next_offset - len(decoder.getstate()[0])
+        remainder = line_buffer + decoder.decode(b"", final=True)
         if remainder:
-            yield remainder
+            yield remainder, next_offset
 
     async def _print_all(self, output_stream: TextIO) -> None:
         async for part in self:
@@ -586,6 +618,8 @@ class _StreamReader(Generic[T]):
         if by_line and not text:
             raise ValueError("line-buffering is only supported when text=True")
 
+        self._exec_reader: _StreamReaderThroughCommandRouterBase[T] | None = None
+        self._stream_type = stream_type
         if isinstance(params, _StreamReaderThroughCommandRouterParams):
             if stream_type == StreamType.DEVNULL:
                 self._impl = _DevnullStreamReader(params.file_descriptor)
@@ -600,6 +634,8 @@ class _StreamReader(Generic[T]):
                     self._impl = _StdoutPrintingStreamReaderThroughCommandRouter(reader)
                 else:
                     self._impl = cast(_StreamReaderImpl[T], reader)
+                    if isinstance(params, _StreamReaderThroughSandboxExecCommandRouterParams):
+                        self._exec_reader = cast(_StreamReaderThroughCommandRouterBase[T], reader)
         else:
             # Sandbox logs are read via the server.
             self._impl = _StreamReaderThroughServer(params, text, by_line)
@@ -612,6 +648,39 @@ class _StreamReader(Generic[T]):
     async def read(self) -> T:
         """Fetch the entire contents of the stream until EOF."""
         return cast(T, await self._impl.read())
+
+    def tell(self) -> int:
+        """Return the current read position in bytes.
+
+        Only supported on `ContainerProcess.stdout` and `ContainerProcess.stderr`
+        when the output is configured as `StreamType.PIPE`.
+        """
+        if self._exec_reader is None:
+            raise self._unsupported_checkpoint("tell")
+        return self._exec_reader.tell()
+
+    async def seek(self, offset: int) -> None:
+        """Set the read offset in bytes from the start of the output.
+
+        Only supported on `ContainerProcess.stdout` and `ContainerProcess.stderr`
+        when the output is configured as `StreamType.PIPE`. An iterator on this
+        reader uses the new offset on its next read.
+
+        You can seek after the stream has ended, but reading after that seek
+        raises `InvalidError`. Do not seek while a read is in progress.
+        In text mode, seek to the start of a UTF-8 character.
+        """
+        if self._exec_reader is None:
+            raise self._unsupported_checkpoint("seek")
+        await self._exec_reader.seek(offset)
+
+    def _unsupported_checkpoint(self, method: str) -> InvalidError:
+        if self._stream_type != StreamType.PIPE:
+            return InvalidError(f"{method}() is unavailable for output configured with {self._stream_type!s}")
+        return InvalidError(
+            f"{method}() is available on the stdout and stderr returned by Sandbox.exec(), "
+            "not the Sandbox entrypoint's stdout or stderr"
+        )
 
     def __aiter__(self) -> AsyncGenerator[T, None]:
         return cast(AsyncGenerator[T, None], self._impl.__aiter__())

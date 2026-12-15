@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- Adds `tell()` and `seek()` to Sandbox.exec stdout and stderr readers to get and set the current byte offset of the reader
 - It's now possible to reattach to a previously started `Sandbox.exec()` using `sandbox.processes.get(process_id)`, where process_id is the identifier returned by `exec_process.object_id`.
 - The Python SDK and Modal CLI support additional CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, and through the corresponding `.modal.toml` settings.
 - `modal server deploy` accepts `--compute-region` to restrict the regions where the Server's containers can run, and `--routing-region` as the name of the option for the region that requests are routed through. `--region` still works as an alias of `--routing-region`.
@@ -33,6 +34,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- Adds `tell()` and `seek()` to Sandbox.exec stdout and stderr readers to get and set the current byte offset of the reader
 - Reattach to a process started with `Sandbox.exec()` using `sandbox.processes.get(processId)`, where `processId` is the identifier returned by `execProcess.processId`.
 - Add trusted CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, or in a `.modal.toml` profile.
 - Use `encryptionKey` when creating or mounting a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. The old `experimentalEncryptionKey` option is deprecated.
@@ -46,6 +48,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Go
 
+- Adds `Tell()` and `Seek()` to Sandbox.Exec stdout and stderr readers to get and set the current byte offset of the reader
 - Reattach to a process started with `Sandbox.Exec()` using `sandbox.Processes.Get()` with the process ID returned by `execProcess.ProcessID()`.
 - Add trusted CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, or in a `.modal.toml` profile.
 - Use `EncryptionKey` when creating or mounting a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. The old `ExperimentalEncryptionKey` field is deprecated.

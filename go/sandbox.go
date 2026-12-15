@@ -2048,6 +2048,98 @@ func (cp *ContainerProcess) ProcessID() string {
 	return "ex-" + cp.execID
 }
 
+// ExecOutputReader reads exec stdout or stderr configured with Pipe and supports byte checkpoints.
+type ExecOutputReader interface {
+	io.ReadCloser
+	// Seek moves to a byte offset. You can seek after the stream has ended or
+	// been closed, but reading after that seek returns [InvalidError].
+	// Do not seek while a read is in progress.
+	Seek(offset int64) error //nolint:govet // Exec checkpoints use absolute offsets only.
+	// Tell returns the current byte position.
+	Tell() int64
+}
+
+type execOutputReader struct {
+	mu           sync.Mutex
+	open         func(uint64) io.ReadCloser
+	source       io.ReadCloser
+	position     int64
+	eof          bool
+	terminalSeek bool
+}
+
+func (r *execOutputReader) Seek(offset int64) error { //nolint:govet // Exec checkpoints use absolute offsets only.
+	if offset < 0 {
+		return InvalidError{Exception: "offset must be non-negative"}
+	}
+	r.mu.Lock()
+	r.position = offset
+	if r.eof {
+		r.terminalSeek = true
+		r.mu.Unlock()
+		return nil
+	}
+	source := r.source
+	r.source = nil
+	r.mu.Unlock()
+	if source != nil {
+		return source.Close()
+	}
+	return nil
+}
+
+func (r *execOutputReader) Tell() int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.position
+}
+
+func (r *execOutputReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	if r.terminalSeek {
+		r.mu.Unlock()
+		return 0, InvalidError{Exception: "Cannot read: this output stream has already been fully consumed"}
+	}
+	if r.eof {
+		r.mu.Unlock()
+		return 0, io.EOF
+	}
+	if r.source == nil {
+		if len(p) == 0 {
+			r.mu.Unlock()
+			return 0, nil
+		}
+		r.source = r.open(uint64(r.position))
+	}
+	source := r.source
+	r.mu.Unlock()
+	n, err := source.Read(p)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.position += int64(n)
+	if err == io.EOF {
+		r.eof = true
+	}
+	return n, err
+}
+
+func (r *execOutputReader) Close() error {
+	r.mu.Lock()
+	r.eof = true
+	source := r.source
+	r.mu.Unlock()
+	if source != nil {
+		return source.Close()
+	}
+	return nil
+}
+
+func (cp *ContainerProcess) outputReader(fd pb.FileDescriptor) *execOutputReader {
+	return &execOutputReader{open: func(offset uint64) io.ReadCloser {
+		return cp.commandRouterClient.execStdioReadAt(context.Background(), cp.taskID, cp.execID, fd, cp.deadline, offset)
+	}}
+}
+
 func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *slog.Logger, taskID, execID string, params SandboxExecParams, deadline *time.Time, stdin *pb.TaskExecStdinStatusResponse) *ContainerProcess {
 	stdoutBehavior := Pipe
 	stderrBehavior := Pipe
@@ -2072,20 +2164,12 @@ func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *s
 	if stdoutBehavior == Ignore {
 		cp.Stdout = io.NopCloser(bytes.NewReader(nil))
 	} else {
-		cp.Stdout = &lazyStreamReader{
-			initFunc: func() io.ReadCloser {
-				return outputStreamCp(commandRouterClient, taskID, execID, pb.FileDescriptor_FILE_DESCRIPTOR_STDOUT, deadline)
-			},
-		}
+		cp.Stdout = cp.outputReader(pb.FileDescriptor_FILE_DESCRIPTOR_STDOUT)
 	}
 	if stderrBehavior == Ignore {
 		cp.Stderr = io.NopCloser(bytes.NewReader(nil))
 	} else {
-		cp.Stderr = &lazyStreamReader{
-			initFunc: func() io.ReadCloser {
-				return outputStreamCp(commandRouterClient, taskID, execID, pb.FileDescriptor_FILE_DESCRIPTOR_STDERR, deadline)
-			},
-		}
+		cp.Stderr = cp.outputReader(pb.FileDescriptor_FILE_DESCRIPTOR_STDERR)
 	}
 
 	return cp
@@ -2456,10 +2540,6 @@ func (r *logStreamReader) fill() error {
 			return nil
 		}
 	}
-}
-
-func outputStreamCp(commandRouterClient *taskCommandRouterClient, taskID, execID string, fd pb.FileDescriptor, deadline *time.Time) io.ReadCloser {
-	return commandRouterClient.ExecStdioRead(context.Background(), taskID, execID, fd, deadline)
 }
 
 // failedReader reports the error that kept a stream from opening.
