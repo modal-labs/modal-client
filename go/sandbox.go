@@ -760,6 +760,9 @@ type Sandbox struct {
 	// EXPERIMENTAL: the API is subject to change.
 	ExperimentalSidecars SidecarService
 
+	// Processes provides access to processes started with [Sandbox.Exec].
+	Processes ProcessService
+
 	// Logs provides access to entrypoint logs emitted by this Sandbox.
 	Logs *SandboxLogsManager
 
@@ -792,6 +795,7 @@ func newSandboxFromImpl(impl sandboxImpl) *Sandbox {
 	sb := &Sandbox{SandboxID: impl.sandboxID(), impl: impl, client: client}
 	sb.Filesystem = &SandboxFilesystem{sandbox: sb, logger: client.logger}
 	sb.ExperimentalSidecars = &sidecarServiceImpl{sandbox: sb}
+	sb.Processes = &processServiceImpl{sandbox: sb}
 	sb.attached.Store(true)
 
 	sb.Stdin = impl.stdin()
@@ -1288,6 +1292,57 @@ func buildTaskExecStartRequestProto(taskID, execID string, command []string, par
 // Exec runs a command in the Sandbox and returns the process handle.
 func (sb *Sandbox) Exec(ctx context.Context, command []string, params *SandboxExecParams) (*ContainerProcess, error) {
 	return sb.execInternal(ctx, command, params, "")
+}
+
+// ProcessService looks up processes started with [Sandbox.Exec] in this Sandbox.
+type ProcessService interface {
+	// Get recovers a process started with [Sandbox.Exec] in this Sandbox.
+	//
+	// You can recover a process for up to 600 seconds after it exits, as long as
+	// the Sandbox is still running.
+	//
+	// Save the Sandbox ID and the process ID from [ContainerProcess.ProcessID]
+	// when you start the process. In another program, use the saved IDs:
+	//
+	//	sandbox, err := client.Sandboxes.FromID(ctx, savedSandboxID, nil)
+	//	if err != nil {
+	//		return err
+	//	}
+	//	process, err := sandbox.Processes.Get(ctx, savedProcessID, nil)
+	Get(ctx context.Context, idOrName string, params *ProcessGetParams) (*ContainerProcess, error)
+}
+
+type processServiceImpl struct{ sandbox *Sandbox }
+
+// ProcessGetParams holds options for recovering a process.
+type ProcessGetParams struct{}
+
+func (s *processServiceImpl) Get(ctx context.Context, idOrName string, _ *ProcessGetParams) (*ContainerProcess, error) {
+	execID, ok := strings.CutPrefix(idOrName, "ex-")
+	if !ok {
+		return nil, InvalidError{Exception: "expected a process ID starting with 'ex-'"}
+	}
+	if execID == "" {
+		return nil, InvalidError{Exception: "invalid container process ID"}
+	}
+	taskID, router, err := s.sandbox.getCommandRouter(ctx)
+	if err != nil {
+		return nil, processLookupError(err)
+	}
+	stdin, err := router.ExecStdinStatus(ctx, taskID, execID)
+	if err != nil {
+		return nil, processLookupError(err)
+	}
+	return newContainerProcess(router, s.sandbox.client.logger, taskID, execID, SandboxExecParams{}, nil, stdin), nil
+}
+
+func processLookupError(err error) error {
+	var notFound NotFoundError
+	var conflict ConflictError
+	if code := status.Code(err); code == codes.NotFound || code == codes.FailedPrecondition || errors.As(err, &notFound) || errors.As(err, &conflict) {
+		return NotFoundError{Exception: "container process not found in this Sandbox or has expired"}
+	}
+	return err
 }
 
 // execForFilesystem satisfies the sandboxForFilesystem interface for Sandbox.
@@ -1987,7 +2042,13 @@ type ContainerProcess struct {
 	deadline            *time.Time
 }
 
-func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *slog.Logger, taskID, execID string, params SandboxExecParams, deadline *time.Time) *ContainerProcess {
+// ProcessID returns the process ID to pass to [ProcessService.Get].
+// This is not the process's PID in the guest OS.
+func (cp *ContainerProcess) ProcessID() string {
+	return "ex-" + cp.execID
+}
+
+func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *slog.Logger, taskID, execID string, params SandboxExecParams, deadline *time.Time, stdin *pb.TaskExecStdinStatusResponse) *ContainerProcess {
 	stdoutBehavior := Pipe
 	stderrBehavior := Pipe
 	if params.Stdout != "" {
@@ -2003,7 +2064,10 @@ func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *s
 		commandRouterClient: commandRouterClient,
 		deadline:            deadline,
 	}
-	cp.Stdin = inputStreamCp(commandRouterClient, taskID, execID)
+	cp.Stdin = &cpStdin{
+		taskID: taskID, execID: execID, commandRouterClient: commandRouterClient,
+		offset: stdin.GetNumBytesWritten(), closed: stdin.GetClosed(),
+	}
 
 	if stdoutBehavior == Ignore {
 		cp.Stdout = io.NopCloser(bytes.NewReader(nil))
@@ -2090,18 +2154,18 @@ func (sbs *sbStdin) Close() error {
 	return err
 }
 
-func inputStreamCp(commandRouterClient *taskCommandRouterClient, taskID, execID string) io.WriteCloser {
-	return &cpStdin{taskID: taskID, execID: execID, offset: 0, commandRouterClient: commandRouterClient}
-}
-
 type cpStdin struct {
 	taskID              string
 	execID              string
 	commandRouterClient *taskCommandRouterClient
 	offset              uint64
+	closed              bool
 }
 
 func (cps *cpStdin) Write(p []byte) (int, error) {
+	if cps.closed {
+		return 0, errors.New("stdin already closed")
+	}
 	err := cps.commandRouterClient.ExecStdinWrite(context.Background(), cps.taskID, cps.execID, cps.offset, p, false)
 	if err != nil {
 		return 0, err
@@ -2111,7 +2175,14 @@ func (cps *cpStdin) Write(p []byte) (int, error) {
 }
 
 func (cps *cpStdin) Close() error {
-	return cps.commandRouterClient.ExecStdinWrite(context.Background(), cps.taskID, cps.execID, cps.offset, nil, true)
+	if cps.closed {
+		return nil
+	}
+	err := cps.commandRouterClient.ExecStdinWrite(context.Background(), cps.taskID, cps.execID, cps.offset, nil, true)
+	if err == nil {
+		cps.closed = true
+	}
+	return err
 }
 
 // lazyStreamReader defers stream initialization until the first read, preventing goroutine

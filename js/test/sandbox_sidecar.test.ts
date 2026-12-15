@@ -492,13 +492,13 @@ test("sidecar create sends volume mounts over the command router for a V1 sandbo
     containerId: "sb-test-ctr-SIDECAR123",
     containerName: "worker",
   });
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       containerCreate,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   await sb.experimentalSidecars.create(
     "worker",
@@ -542,8 +542,8 @@ test("sidecar create rejects invalid volume entries", async () => {
     new Sandbox(newSandboxImpl(mc, V2_SANDBOX_ID, { taskId: "ta-v2-123" })),
     new Sandbox(newSandboxImpl(mc, V1_SANDBOX_ID, { taskId: "ta-v1-123" })),
   ];
-  const tryInit = vi.spyOn(TaskCommandRouterClientImpl, "tryInit");
-  onTestFinished(() => tryInit.mockRestore());
+  const connect = vi.spyOn(TaskCommandRouterClientImpl, "connect");
+  onTestFinished(() => connect.mockRestore());
 
   const sharedVolume = new Volume("vo-shared");
   const cases: [Record<string, Volume>, string][] = [
@@ -568,7 +568,7 @@ test("sidecar create rejects invalid volume entries", async () => {
     }
   }
 
-  expect(tryInit).not.toHaveBeenCalled();
+  expect(connect).not.toHaveBeenCalled();
   mock.assertExhausted();
 });
 
@@ -762,13 +762,13 @@ test("sidecar create treats a null proxy as no proxy for a V1 sandbox", async ()
     containerId: "sb-test-ctr-SIDECAR123",
     containerName: "worker",
   });
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       containerCreate,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   await sb.experimentalSidecars.create(
     "worker",

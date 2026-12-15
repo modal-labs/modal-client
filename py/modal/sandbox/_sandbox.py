@@ -27,7 +27,7 @@ from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount
 from ..config import config, logger as logger
 from ..container_process import _ContainerProcess
-from ..exception import ClientClosed, ExecutionError, InvalidError, NotFoundError
+from ..exception import ClientClosed, ConflictError, ExecutionError, InvalidError, NotFoundError
 from ..io_streams import _StreamReader, _StreamWriter
 from ..proxy import _Proxy
 from ..secret import _Secret
@@ -1184,6 +1184,12 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         self._ensure_attached()
         return _SidecarManager(self)
 
+    @property
+    def processes(self) -> "_ProcessManager":
+        """Access processes started with `Sandbox.exec()`."""
+        self._ensure_attached()
+        return _ProcessManager(self)
+
     @overload
     async def exec(
         self,
@@ -1551,6 +1557,56 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         return _SandboxLogsManager(self)
 
 
+class _ProcessManager:
+    """Looks up processes started with `Sandbox.exec()` in this Sandbox."""
+
+    def __init__(self, sandbox: _Sandbox) -> None:
+        self._sandbox = sandbox
+
+    @overload
+    async def get(self, process_id: str, /, *, text: Literal[True] = True) -> _ContainerProcess[str]: ...
+
+    @overload
+    async def get(self, process_id: str, /, *, text: Literal[False]) -> _ContainerProcess[bytes]: ...
+
+    @overload
+    async def get(self, process_id: str, /, *, text: bool) -> _ContainerProcess[str] | _ContainerProcess[bytes]: ...
+
+    async def get(self, process_id: str, /, *, text: bool = True) -> _ContainerProcess[str] | _ContainerProcess[bytes]:
+        """Recover a process started with `Sandbox.exec()` in this Sandbox.
+
+        You can recover a process for up to 600 seconds after it exits, as long
+        as the Sandbox is still running.
+
+        Stdout and stderr default to text mode. Set `text=False` to read bytes instead.
+
+        Save the Sandbox's `object_id` and the process ID from `process.object_id`
+        when you start the process. In another program, use the saved IDs:
+
+        ```python notest
+        sandbox = modal.Sandbox.from_id(saved_sandbox_id)
+        process = sandbox.processes.get(saved_process_id)
+        ```
+        """
+        self._sandbox._ensure_attached()
+        if not process_id.startswith("ex-"):
+            raise InvalidError("Expected an object ID starting with 'ex-'.")
+        exec_id = process_id.removeprefix("ex-")
+        if not exec_id:
+            raise InvalidError("Invalid container process object ID")
+        try:
+            task_id = await self._sandbox._impl.get_task_id(raise_if_task_complete=True)
+            router = await self._sandbox._impl.get_command_router_client(task_id)
+            stdin_status = await router.exec_stdin_status(task_id, exec_id)
+        except (ConflictError, NotFoundError) as exc:
+            # A finished sandbox without a task ID or an expired exec can raise ConflictError.
+            raise NotFoundError("Container process not found in this Sandbox or has expired") from exc
+        client = await self._sandbox._impl._get_client()
+        if text:
+            return _ContainerProcess[str](exec_id, task_id, client, router, _stdin_status=stdin_status)
+        return _ContainerProcess[bytes](exec_id, task_id, client, router, text=False, _stdin_status=stdin_status)
+
+
 async def _container_exec(
     pty: bool,
     container_id: str = "",
@@ -1565,11 +1621,11 @@ async def _container_exec(
         fetch_access = v1_command_router_access_fetcher(client, container_id)
     command_router_client = await TaskCommandRouterClient.connect(client, container_id, fetch_access)
 
-    process_id = str(uuid.uuid4())
+    exec_id = uuid.uuid4().hex
 
     start_req = sr_pb2.TaskExecStartRequest(
         task_id=container_id,
-        exec_id=process_id,
+        exec_id=exec_id,
         command_args=command,
         stdout_config=sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE,
         stderr_config=sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_PIPE,
@@ -1586,7 +1642,7 @@ async def _container_exec(
         # Pass bytes through unmodified; `attach()` writes them straight to the
         # local fd.
         await _ContainerProcess(
-            process_id,
+            exec_id,
             container_id,
             client,
             command_router_client=command_router_client,
@@ -1594,7 +1650,7 @@ async def _container_exec(
         ).attach()
     else:
         await _ContainerProcess(
-            process_id,
+            exec_id,
             container_id,
             client,
             command_router_client=command_router_client,

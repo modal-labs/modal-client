@@ -308,6 +308,8 @@ class MockTaskCommandRouterServicer(task_command_router_grpc.TaskCommandRouterBa
     async def TaskExecStdinStatus(self, stream) -> None:
         request: sr_pb2.TaskExecStdinStatusRequest = await stream.recv_message()
         task_state = self._task_state(request.task_id)
+        if request.exec_id not in task_state.procs:
+            raise GRPCError(Status.FAILED_PRECONDITION, "Exec already completed")
         await stream.send_message(
             sr_pb2.TaskExecStdinStatusResponse(
                 num_bytes_written=task_state.stdin_offsets.get(request.exec_id, 0),

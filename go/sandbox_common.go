@@ -614,7 +614,7 @@ func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params 
 		return nil, err
 	}
 
-	execID := uuid.New().String()
+	execID := strings.ReplaceAll(uuid.NewString(), "-", "")
 	req, err := buildTaskExecStartRequestProto(taskID, execID, command, *params, containerID)
 	if err != nil {
 		return nil, err
@@ -637,7 +637,7 @@ func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params 
 		deadline = &d
 	}
 
-	return newContainerProcess(commandRouterClient, impl.modalClient().logger, taskID, execID, *params, deadline), nil
+	return newContainerProcess(commandRouterClient, impl.modalClient().logger, taskID, execID, *params, deadline, nil), nil
 }
 
 // pollExitSnapshot polls rpcGetExitSnapshot until the exit snapshot of impl's

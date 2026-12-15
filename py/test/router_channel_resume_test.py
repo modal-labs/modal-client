@@ -63,6 +63,11 @@ class OffsetStdioServicer(MockTaskCommandRouterServicer):
     def offsets(self, fd=STDOUT) -> list[int]:
         return self.requested_offsets[fd]
 
+    async def TaskExecStdinStatus(self, stream) -> None:
+        request: sr_pb2.TaskExecStdinStatusRequest = await stream.recv_message()
+        assert request.exec_id == "exec-1"
+        await stream.send_message(sr_pb2.TaskExecStdinStatusResponse())
+
     async def TaskExecStdioRead(self, stream) -> None:
         request: sr_pb2.TaskExecStdioReadRequest = await stream.recv_message()
         fd = _WIRE_TO_FD[request.file_descriptor]

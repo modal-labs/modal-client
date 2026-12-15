@@ -37,7 +37,8 @@ var skipMethods = map[string]string{
 	"EnvironmentAppsService.List":      "the Environment fixes the listing scope, with no configuration options",
 	"FunctionService.FromID":           "looks up a Function by ID with no configuration options",
 	// Simple value accessors.
-	"Function.GetWebURL": "returns cached URL string",
+	"Function.GetWebURL":         "returns cached URL string",
+	"ContainerProcess.ProcessID": "returns the opaque ID",
 
 	// Returns a copy with straightforward mount options.
 	"Volume.WithMountOptions": "creates a copy with mount options, no config options needed",
@@ -101,6 +102,7 @@ var typeRegistry = []typeEntry{
 	{name: "FunctionService", typ: reflect.TypeOf((*FunctionService)(nil)).Elem(), isInterface: true},
 	{name: "FunctionCallService", typ: reflect.TypeOf((*FunctionCallService)(nil)).Elem(), isInterface: true},
 	{name: "ImageService", typ: reflect.TypeOf((*ImageService)(nil)).Elem(), isInterface: true},
+	{name: "ProcessService", typ: reflect.TypeOf((*ProcessService)(nil)).Elem(), isInterface: true},
 	{name: "ProxyService", typ: reflect.TypeOf((*ProxyService)(nil)).Elem(), isInterface: true},
 	{name: "QueueService", typ: reflect.TypeOf((*QueueService)(nil)).Elem(), isInterface: true},
 	{name: "SandboxService", typ: reflect.TypeOf((*SandboxService)(nil)).Elem(), isInterface: true},

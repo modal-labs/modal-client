@@ -1223,8 +1223,8 @@ async def exec_via_tcr(
     # scheduled before we can create a router client.
     command_router_client = await impl.get_command_router_client(task_id)
 
-    # Generate a random process ID to use as a combination of idempotency key/process identifier.
-    process_id = str(uuid.uuid4())
+    # The exec ID also serves as the idempotency key.
+    exec_id = uuid.uuid4().hex
     if stdout == StreamType.PIPE:
         stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
     elif stdout == StreamType.DEVNULL:
@@ -1248,7 +1248,7 @@ async def exec_via_tcr(
     # Start the process.
     start_req = sr_pb2.TaskExecStartRequest(
         task_id=task_id,
-        exec_id=process_id,
+        exec_id=exec_id,
         command_args=args,
         stdout_config=stdout_config,
         stderr_config=stderr_config,
@@ -1262,7 +1262,7 @@ async def exec_via_tcr(
     _ = await command_router_client.exec_start(start_req)
 
     return _ContainerProcess(
-        process_id,
+        exec_id,
         task_id,
         client,
         command_router_client=command_router_client,

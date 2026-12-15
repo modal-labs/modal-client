@@ -1,9 +1,16 @@
 // Copyright Modal Labs 2026
-import { createServer } from "nice-grpc";
+import { createServer, ServerError, Status } from "nice-grpc";
 
+import type { SandboxGetCommandRouterAccessRequest } from "../proto/modal_proto/api";
 import {
   TaskCommandRouterDefinition,
   TaskExecStartResponse,
+  type TaskExecStartRequest,
+  type TaskExecStdinStatusRequest,
+  TaskExecStdinStatusResponse,
+  type TaskExecStdinWriteRequest,
+  TaskExecStdinWriteResponse,
+  TaskExecWaitResponse,
   TaskExecStdioFileDescriptor,
   TaskExecStdioReadResponse,
   type TaskExecStdioReadRequest,
@@ -30,7 +37,9 @@ function mockJwt(): string {
 /** Records which descriptors were read, and serves `chunks` when they are. */
 function fakeWorker(
   reads: TaskExecStdioFileDescriptor[],
-  chunks: Uint8Array[],
+  chunks: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+  execs: Map<string, { bytes: number[]; closed: boolean }>,
+  calls: { starts: number; stdinStatuses: number },
 ) {
   const unimplemented: Record<string, unknown> = {};
   for (const methodName of Object.keys(TaskCommandRouterDefinition.methods)) {
@@ -40,13 +49,50 @@ function fakeWorker(
   }
   return {
     ...unimplemented,
-    async taskExecStart() {
+    async taskExecStart(req: TaskExecStartRequest) {
+      calls.starts++;
+      execs.set(req.execId, { bytes: [], closed: false });
       return TaskExecStartResponse.create({});
+    },
+    async taskExecStdinStatus(req: TaskExecStdinStatusRequest) {
+      calls.stdinStatuses++;
+      const state = execs.get(req.execId);
+      if (req.taskId !== TASK_ID || !state) {
+        throw new ServerError(
+          Status.FAILED_PRECONDITION,
+          "Exec already completed",
+        );
+      }
+      return TaskExecStdinStatusResponse.create({
+        numBytesWritten: state.bytes.length,
+        closed: state.closed,
+      });
+    },
+    async taskExecStdinWrite(req: TaskExecStdinWriteRequest) {
+      const state = execs.get(req.execId);
+      if (!state || state.closed || req.offset !== state.bytes.length) {
+        throw new ServerError(
+          Status.FAILED_PRECONDITION,
+          "Unexpected stdin write",
+        );
+      }
+      state.bytes.push(...req.data);
+      state.closed = req.eof;
+      return TaskExecStdinWriteResponse.create({});
+    },
+    async taskExecWait() {
+      return TaskExecWaitResponse.create({ code: 7 });
     },
     async *taskExecStdioRead(request: TaskExecStdioReadRequest) {
       reads.push(request.fileDescriptor);
-      for (const chunk of chunks) {
-        yield TaskExecStdioReadResponse.create({ data: chunk });
+      let offset = request.offset;
+      for await (const chunk of chunks) {
+        if (offset < chunk.length) {
+          yield TaskExecStdioReadResponse.create({
+            data: chunk.subarray(offset),
+          });
+        }
+        offset = Math.max(0, offset - chunk.length);
       }
     },
   };
@@ -58,14 +104,21 @@ function fakeWorker(
  * Each chunk is sent as its own stdio response, so a caller reading the stream
  * sees them as separate chunks.
  */
-export async function startFakeWorker(chunks?: Uint8Array[]) {
+export async function startFakeWorker(
+  chunks?: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+) {
   const reads: TaskExecStdioFileDescriptor[] = [];
+  const execs = new Map<string, { bytes: number[]; closed: boolean }>();
+  const calls = { starts: 0, stdinStatuses: 0 };
+  const routerAccessTaskIds: (string | undefined)[] = [];
   const server = createServer();
   server.add(
     TaskCommandRouterDefinition,
     fakeWorker(
       reads,
       chunks ?? [new TextEncoder().encode(DEFAULT_OUTPUT)],
+      execs,
+      calls,
     ) as any,
   );
   const port = await server.listen("127.0.0.1:0");
@@ -75,17 +128,22 @@ export async function startFakeWorker(chunks?: Uint8Array[]) {
   // A localhost server URL is what makes the SDK dial the worker without TLS.
   mockClient.profile.serverUrl = "http://127.0.0.1:1";
   // Handlers are consumed as they are used, so register enough for any test here.
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     mockCpClient.handleUnary("SandboxGetTaskIdV2", () => ({ taskId: TASK_ID }));
-    mockCpClient.handleUnary("SandboxGetCommandRouterAccess", () => ({
-      url: `https://127.0.0.1:${port}`,
-      jwt: mockJwt(),
-    }));
+    mockCpClient.handleUnary("SandboxGetCommandRouterAccess", (req) => {
+      routerAccessTaskIds.push(
+        (req as SandboxGetCommandRouterAccessRequest).taskId,
+      );
+      return { url: `https://127.0.0.1:${port}`, jwt: mockJwt() };
+    });
   }
 
   return {
     mockClient,
     reads,
+    execs,
+    calls,
+    routerAccessTaskIds,
     shutdown: async () => {
       server.forceShutdown();
     },

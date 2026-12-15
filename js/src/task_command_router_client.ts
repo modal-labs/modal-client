@@ -496,7 +496,7 @@ export class TaskCommandRouterClientImpl {
    * freshly created sandbox connect without a round-trip. Pass undefined to look
    * it up — a re-attached sandbox, or the server could not mint a token.
    */
-  static async tryInit(
+  static async connect(
     serverClient: ModalGrpcClient,
     taskId: string,
     sandboxId: string,
@@ -504,33 +504,10 @@ export class TaskCommandRouterClientImpl {
     access: CommandRouterAccess | undefined,
     logger: Logger,
     profile: Profile,
-  ): Promise<TaskCommandRouterClientImpl | null> {
-    let resp: CommandRouterAccess;
-    if (access !== undefined) {
-      resp = access;
-    } else {
-      try {
-        resp = await getCommandRouterAccess(
-          serverClient,
-          taskId,
-          sandboxId,
-          isV2,
-        );
-      } catch (err) {
-        if (
-          err instanceof ClientError &&
-          err.code === Status.FAILED_PRECONDITION
-        ) {
-          logger.debug(
-            "Command router access is not enabled for task",
-            "task_id",
-            taskId,
-          );
-          return null;
-        }
-        throw err;
-      }
-    }
+  ): Promise<TaskCommandRouterClientImpl> {
+    const resp =
+      access ??
+      (await getCommandRouterAccess(serverClient, taskId, sandboxId, isV2));
 
     logger.debug(
       "Using command router access for task",
@@ -596,7 +573,7 @@ export class TaskCommandRouterClientImpl {
 
   /**
    * Builds a client around an already-resolved connection. Public so a test can
-   * construct one without the control-plane round trip `tryInit` makes; the
+   * construct one without the control-plane round trip `connect` makes; the
    * class is not exported from the package, so this is not API surface.
    */
   constructor(

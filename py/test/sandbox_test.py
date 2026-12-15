@@ -37,7 +37,14 @@ from modal import (
 from modal._serialization import deserialize, serialize
 from modal._utils.async_utils import synchronize_api, synchronizer
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
-from modal.exception import AlreadyExistsError, ConflictError, DeprecationError, InvalidError, TimeoutError
+from modal.exception import (
+    AlreadyExistsError,
+    ConflictError,
+    DeprecationError,
+    InvalidError,
+    NotFoundError,
+    TimeoutError,
+)
 from modal.sandbox import SidecarContainer
 from modal.sandbox._common import SandboxCreateArgs, SandboxVersion, _get_sandbox_version
 from modal.sandbox._impl_v1 import SandboxImplV1
@@ -1047,6 +1054,82 @@ def test_app_sandbox(client, servicer, sandbox_subprocess):
         assert sb.stdout.read() == "hi\n"
 
 
+@pytest.mark.asyncio
+async def test_container_process_recovery_with_expired_router_access(app, client, servicer):
+    sandbox = await Sandbox.create.aio(app=app)
+    resumed = Sandbox.from_id(sandbox.object_id, client=client)
+    try:
+        with servicer.intercept() as ctx, servicer.task_command_router.intercept() as router:
+            ctx.add_response(
+                "SandboxGetCommandRouterAccess", GRPCError(Status.FAILED_PRECONDITION, "sandbox has already finished")
+            )
+            with pytest.raises(NotFoundError, match="not found in this Sandbox or has expired"):
+                await resumed.processes.get.aio(f"ex-{uuid.uuid4()}")
+            assert len(ctx.get_requests("SandboxGetCommandRouterAccess")) == 1
+            assert not router.get_requests("TaskExecStdinStatus")
+    finally:
+        await resumed.detach.aio()
+        await sandbox.detach.aio()
+
+
+@skip_non_subprocess
+def test_container_process_recovery(app, client, servicer):
+    sandbox = Sandbox.create(app=app)
+    process = sandbox.exec("bash", "-c", "printf started:; cat; exit 7")
+    process.stdin.write("first ")
+    process.stdin.drain()
+
+    resumed = Sandbox.from_id(sandbox.object_id, client=client)
+    assert re.fullmatch(r"ex-[0-9a-f]{32}", process.object_id)
+    router = servicer.task_command_router
+    with router.intercept() as ctx:
+        recovered = resumed.processes.get(process.object_id, text=False)
+        assert recovered.object_id == process.object_id
+        recovered.stdin.write("second")
+        recovered.stdin.write_eof()
+        recovered.stdin.drain()
+        assert not ctx.get_requests("TaskExecStart")
+        (status,) = ctx.get_requests("TaskExecStdinStatus")
+        (write,) = ctx.get_requests("TaskExecStdinWrite")
+        assert write.offset == len(b"first ")
+    assert recovered.stdout.read() == b"started:first second"
+    assert recovered.wait() == 7
+
+    closed = sandbox.processes.get(process.object_id)
+    with pytest.raises(ValueError, match=r"^Stdin is closed\. Cannot write to it\.$"):
+        closed.stdin.write("ignored")
+    with router.intercept() as ctx:
+        closed.stdin.drain()
+        (eof,) = ctx.get_requests("TaskExecStdinWrite")
+        assert eof.offset == len(b"first second")
+        assert eof.data == b""
+        assert eof.eof
+    assert closed.wait() == 7
+
+    with pytest.raises(InvalidError, match=r"^Expected an object ID starting with 'ex-'\.$"):
+        sandbox.processes.get("my-process")
+    with pytest.raises(TypeError):
+        sandbox.processes.get(process_id=process.object_id)  # type: ignore[call-overload]
+    with pytest.raises(InvalidError, match="^Invalid container process object ID$"):
+        sandbox.processes.get("ex-")
+    with pytest.raises(NotFoundError, match="not found in this Sandbox or has expired"):
+        sandbox.processes.get(f"ex-{uuid.uuid4()}")
+    other = Sandbox.from_id(sandbox.object_id, client=client)
+    with servicer.intercept() as ctx:
+        ctx.add_response("SandboxGetTaskIdV2", api_pb2.SandboxGetTaskIdResponse(task_id="ta-other"))
+        with pytest.raises(NotFoundError, match="not found in this Sandbox or has expired"):
+            other.processes.get(process.object_id)
+    del router._task_state(status.task_id).procs[process.object_id.removeprefix("ex-")]
+    with pytest.raises(NotFoundError, match="not found in this Sandbox or has expired"):
+        sandbox.processes.get(process.object_id)
+    other.detach()
+    resumed.detach()
+    processes = sandbox.processes
+    sandbox.detach()
+    with pytest.raises(modal.exception.ClientClosed):
+        processes.get(process.object_id)
+
+
 @skip_non_subprocess
 def test_sandbox_exec(app, servicer):
     sb = Sandbox.create("sleep", "infinity", app=app)
@@ -1054,7 +1137,7 @@ def test_sandbox_exec(app, servicer):
     cp = sb.exec("bash", "-c", "while read line; do echo $line; done")
     # Accept either wrapper repr or impl repr depending on backend
     s = str(cp)
-    assert s.startswith("ContainerProcess(process_id=")
+    assert s.startswith("ContainerProcess(object_id=")
 
     cp.stdin.write(b"foo\n")
     cp.stdin.write(b"bar\n")
@@ -4251,6 +4334,7 @@ detach_error_funcs = {
     "_experimental_pause": None,  # Only supported for persistent Sandboxes.
     "_experimental_resume": None,
     "exec": lambda sb: sb.exec("echo", "hello"),
+    "processes": lambda sb: sb.processes,
     "mount_image": lambda sb: sb.mount_image("/mnt", modal._image._Image.from_scratch()),
     "unmount_image": lambda sb: sb.unmount_image("/mnt"),
     "_experimental_snapshot": lambda sb: sb._experimental_snapshot(),

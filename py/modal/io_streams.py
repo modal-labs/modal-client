@@ -18,7 +18,7 @@ from typing import (
 from grpclib.exceptions import StreamTerminatedError
 
 from modal.exception import ExecTimeoutError, InvalidError
-from modal_proto import api_pb2
+from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
 from ._utils.async_utils import aclosing, synchronize_api, synchronizer
 from .client import _Client
@@ -259,7 +259,7 @@ class _StreamReaderThroughSandboxExecCommandRouterParams:
 
     file_descriptor: "api_pb2.FileDescriptor.ValueType"
     task_id: str
-    object_id: str
+    exec_id: str
     command_router_client: TaskCommandRouterClient
     deadline: float | None
 
@@ -317,7 +317,7 @@ async def _stdio_stream_from_sandbox_exec_command_router(
     offset = start_offset
     async with aclosing(
         params.command_router_client.exec_stdio_read(
-            params.task_id, params.object_id, params.file_descriptor, params.deadline, start_offset=start_offset
+            params.task_id, params.exec_id, params.file_descriptor, params.deadline, start_offset=start_offset
         )
     ) as stream:
         try:
@@ -327,7 +327,7 @@ async def _stdio_stream_from_sandbox_exec_command_router(
                 offset += len(item.data)
                 yield item.data, offset
         except ExecTimeoutError:
-            logger.debug(f"Deadline exceeded while streaming stdio for exec {params.object_id}")
+            logger.debug(f"Deadline exceeded while streaming stdio for exec {params.exec_id}")
             # TODO(saltzm): This is a weird API, but customers currently may rely on it. We
             # should probably raise this error rather than just ending the stream.
             return
@@ -650,8 +650,9 @@ class _StreamWriterThroughCommandRouterSandboxExecParams:
     router."""
 
     task_id: str
-    object_id: str
+    exec_id: str
     command_router_client: TaskCommandRouterClient
+    initial_status: sr_pb2.TaskExecStdinStatusResponse | None = None
 
 
 @dataclass(frozen=True)
@@ -775,13 +776,16 @@ class _StreamWriterThroughCommandRouterBuffer(ABC):
 class _StreamWriterThroughCommandRouterSandboxExec(_StreamWriterThroughCommandRouterBuffer):
     def __init__(self, params: _StreamWriterThroughCommandRouterSandboxExecParams) -> None:
         super().__init__()
-        self._object_id = params.object_id
+        self._exec_id = params.exec_id
         self._command_router_client = params.command_router_client
         self._task_id = params.task_id
+        if params.initial_status is not None:
+            self._offset = params.initial_status.num_bytes_written
+            self._is_closed = params.initial_status.closed
 
     async def stdin_write(self, data: bytes, eof: bool) -> None:
         await self._command_router_client.exec_stdin_write(
-            task_id=self._task_id, exec_id=self._object_id, offset=self._offset, data=data, eof=eof
+            task_id=self._task_id, exec_id=self._exec_id, offset=self._offset, data=data, eof=eof
         )
 
 

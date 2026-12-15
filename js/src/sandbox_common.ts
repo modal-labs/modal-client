@@ -532,7 +532,7 @@ export async function connectCommandRouter(
   isV2: boolean,
   access: CommandRouterAccess | undefined,
 ): Promise<TaskCommandRouterClientImpl> {
-  const routerClient = await TaskCommandRouterClientImpl.tryInit(
+  return TaskCommandRouterClientImpl.connect(
     client.cpClient,
     taskId,
     sandboxId,
@@ -541,10 +541,6 @@ export async function connectCommandRouter(
     client.logger,
     client.profile,
   );
-  if (!routerClient) {
-    throw new Error("Command router access is not available for this sandbox");
-  }
-  return routerClient;
 }
 
 /**
@@ -1163,7 +1159,7 @@ export async function execViaTcr(
 
   const [taskId, commandRouterClient] = await impl.getCommandRouter();
 
-  const execId = uuidv4();
+  const execId = uuidv4().replace(/-/g, "");
   const request = buildTaskExecStartRequestProto(
     taskId,
     execId,

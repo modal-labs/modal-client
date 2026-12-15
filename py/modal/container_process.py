@@ -3,7 +3,7 @@ import asyncio
 import platform
 from typing import BinaryIO, Generic, TypeVar
 
-from modal_proto import api_pb2
+from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
 from ._utils.async_utils import TaskContext, synchronize_api
 from ._utils.shell_utils import stream_from_stdin, write_to_fd
@@ -40,7 +40,7 @@ class _ContainerProcess(Generic[T]):
 
     def __init__(
         self,
-        process_id: str,
+        exec_id: str,
         task_id: str,
         client: _Client,
         command_router_client: TaskCommandRouterClient,
@@ -49,19 +49,20 @@ class _ContainerProcess(Generic[T]):
         exec_deadline: float | None = None,
         text: bool = True,
         by_line: bool = False,
+        *,
+        _stdin_status: sr_pb2.TaskExecStdinStatusResponse | None = None,
     ) -> None:
         self._client = client
         self._command_router_client = command_router_client
-        self._process_id = process_id
-        self._exec_deadline = exec_deadline
-        self._text = text
+        self._exec_id = exec_id
         self._by_line = by_line
+        self._exec_deadline = exec_deadline
         self._task_id = task_id
         self._stdout = _StreamReader[T](
             _StreamReaderThroughSandboxExecCommandRouterParams(
                 file_descriptor=api_pb2.FILE_DESCRIPTOR_STDOUT,
                 task_id=self._task_id,
-                object_id=process_id,
+                exec_id=exec_id,
                 command_router_client=self._command_router_client,
                 deadline=exec_deadline,
             ),
@@ -73,7 +74,7 @@ class _ContainerProcess(Generic[T]):
             _StreamReaderThroughSandboxExecCommandRouterParams(
                 file_descriptor=api_pb2.FILE_DESCRIPTOR_STDERR,
                 task_id=self._task_id,
-                object_id=process_id,
+                exec_id=exec_id,
                 command_router_client=self._command_router_client,
                 deadline=exec_deadline,
             ),
@@ -84,14 +85,23 @@ class _ContainerProcess(Generic[T]):
         self._stdin = _StreamWriter(
             _StreamWriterThroughCommandRouterSandboxExecParams(
                 task_id=self._task_id,
-                object_id=process_id,
+                exec_id=exec_id,
                 command_router_client=self._command_router_client,
+                initial_status=_stdin_status,
             )
         )
         self._returncode = None
 
+    @property
+    def object_id(self) -> str:
+        """Process id to pass to `sandbox.processes.get(process_id)`.
+
+        Note that this is not the same as the process's os pid from the guest os.
+        """
+        return f"ex-{self._exec_id}"
+
     def __repr__(self) -> str:
-        return f"ContainerProcess(process_id={self._process_id!r})"
+        return f"ContainerProcess(object_id={self.object_id!r})"
 
     @property
     def stdout(self) -> _StreamReader[T]:
@@ -125,7 +135,7 @@ class _ContainerProcess(Generic[T]):
         """
         return await self._command_router_client.exec_stdin_write_stream(
             task_id=self._task_id,
-            exec_id=self._process_id,
+            exec_id=self._exec_id,
             source=source,
         )
 
@@ -137,7 +147,7 @@ class _ContainerProcess(Generic[T]):
         if self._returncode is not None:
             return self._returncode
         try:
-            resp = await self._command_router_client.exec_poll(self._task_id, self._process_id, self._exec_deadline)
+            resp = await self._command_router_client.exec_poll(self._task_id, self._exec_id, self._exec_deadline)
             which = resp.WhichOneof("exit_status")
             if which is None:
                 return None
@@ -149,17 +159,17 @@ class _ContainerProcess(Generic[T]):
                 self._returncode = 128 + int(resp.signal)
                 return self._returncode
             else:
-                logger.debug(f"ContainerProcess {self._process_id} exited with unexpected status: {which}")
+                logger.debug(f"Exec {self._exec_id} exited with unexpected status: {which}")
                 raise InvalidError("Unexpected exit status")
         except ExecTimeoutError:
-            logger.debug(f"ContainerProcess poll for {self._process_id} did not complete within deadline")
+            logger.debug(f"Poll for exec {self._exec_id} did not complete within deadline")
             # TODO(saltzm): This is a weird API, but customers currently may rely on it. This
             # should probably raise an ExecTimeoutError instead.
             self._returncode = -1
             return self._returncode
         except Exception as e:
             # Re-raise non-transient errors or errors resulting from exceeding retries on transient errors.
-            logger.warning(f"ContainerProcess poll for {self._process_id} failed: {e}")
+            logger.warning(f"Poll for exec {self._exec_id} failed: {e}")
             raise
 
     async def wait(self) -> int:
@@ -168,18 +178,18 @@ class _ContainerProcess(Generic[T]):
             return self._returncode
 
         try:
-            resp = await self._command_router_client.exec_wait(self._task_id, self._process_id, self._exec_deadline)
+            resp = await self._command_router_client.exec_wait(self._task_id, self._exec_id, self._exec_deadline)
             which = resp.WhichOneof("exit_status")
             if which == "code":
                 self._returncode = int(resp.code)
             elif which == "signal":
                 self._returncode = 128 + int(resp.signal)
             else:
-                logger.debug(f"ContainerProcess {self._process_id} exited with unexpected status: {which}")
+                logger.debug(f"Exec {self._exec_id} exited with unexpected status: {which}")
                 self._returncode = -1
                 raise InvalidError("Unexpected exit status")
         except ExecTimeoutError:
-            logger.debug(f"ContainerProcess {self._process_id} did not complete within deadline")
+            logger.debug(f"Exec {self._exec_id} did not complete within deadline")
             # TODO(saltzm): This is a weird API, but customers currently may rely on it. This
             # should be a ExecTimeoutError.
             self._returncode = -1

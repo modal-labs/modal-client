@@ -22,6 +22,7 @@ import {
 } from "../proto/modal_proto/api";
 import {
   TaskExecStartRequest,
+  type TaskExecStdinStatusResponse,
   TaskExecStdoutConfig,
   TaskExecStderrConfig,
   TaskMountDirectoryRequest,
@@ -49,7 +50,12 @@ import {
   toModalWriteStream,
 } from "./streams";
 import { type Secret, hydrateSecrets, secretSources } from "./secret";
-import { InvalidError, NotFoundError, ClientClosedError } from "./errors";
+import {
+  InvalidError,
+  NotFoundError,
+  ClientClosedError,
+  ConflictError,
+} from "./errors";
 import { Image } from "./image";
 import { SandboxSnapshot } from "./sandbox_snapshot";
 import { checkObjectName } from "./name_utils";
@@ -1164,6 +1170,12 @@ export type SandboxExecParams = {
   pty?: boolean;
 };
 
+/** Options for {@link ProcessService#get ProcessService.get()}. */
+export type ProcessGetParams = {
+  /** Output and input mode; defaults to text, as for Sandbox.exec(). */
+  mode?: StreamMode;
+};
+
 /** Optional parameters for {@link Sandbox#terminate Sandbox.terminate()}. */
 export type SandboxTerminateParams = {
   /** If true, wait for the Sandbox to finish and return the exit code. */
@@ -1657,6 +1669,7 @@ export class Sandbox {
   #attached: boolean = true;
   #filesystem?: SandboxFilesystem;
   #sidecars?: SidecarService;
+  #processes?: ProcessService;
 
   /**
    * Wraps a backend implementation; use the {@link SandboxService} factory
@@ -1812,6 +1825,14 @@ export class Sandbox {
     params?: SandboxExecParams,
   ): Promise<ContainerProcess> {
     return this.#execInternal(command, params);
+  }
+
+  /** Access processes started with {@link Sandbox.exec}. */
+  get processes(): ProcessService {
+    this.#ensureAttached();
+    return (this.#processes ??= new ProcessService(() =>
+      this.#getCommandRouter(),
+    ));
   }
 
   async #execInternal(
@@ -2238,6 +2259,75 @@ export class Sandbox {
   }
 }
 
+/** Looks up processes started with {@link Sandbox.exec} in this Sandbox. */
+export class ProcessService {
+  readonly #commandRouter: () => Promise<[string, TaskCommandRouterClientImpl]>;
+
+  /** @internal @hidden */
+  constructor(
+    commandRouter: () => Promise<[string, TaskCommandRouterClientImpl]>,
+  ) {
+    this.#commandRouter = commandRouter;
+  }
+
+  /**
+   * Recover a process started with {@link Sandbox.exec} in this Sandbox.
+   *
+   * You can recover a process for up to 600 seconds after it exits, as long as
+   * the Sandbox is still running.
+   *
+   * Save the Sandbox's `sandboxId` and the process ID from
+   * {@link ContainerProcess.processId} when you start the process.
+   * In another program, use the saved IDs:
+   *
+   * ```ts
+   * const sandbox = await client.sandboxes.fromId(savedSandboxId);
+   * const process = await sandbox.processes.get(savedProcessId);
+   * ```
+   */
+  get(
+    idOrName: string,
+    params?: ProcessGetParams & { mode?: "text" },
+  ): Promise<ContainerProcess<string>>;
+  get(
+    idOrName: string,
+    params: ProcessGetParams & { mode: "binary" },
+  ): Promise<ContainerProcess<Uint8Array>>;
+  get(idOrName: string, params?: ProcessGetParams): Promise<ContainerProcess>;
+  async get(
+    idOrName: string,
+    params?: ProcessGetParams,
+  ): Promise<ContainerProcess> {
+    if (!idOrName.startsWith("ex-")) {
+      throw new InvalidError("Expected a process ID starting with 'ex-'.");
+    }
+    if (idOrName.length === 3) {
+      throw new InvalidError("Invalid container process ID");
+    }
+    const execId = idOrName.slice(3);
+    try {
+      const [taskId, router] = await this.#commandRouter();
+      const stdin = await router.execStdinStatus(taskId, execId);
+      return new ContainerProcess(taskId, execId, router, params, null, stdin);
+    } catch (error) {
+      if (
+        error instanceof NotFoundError ||
+        error instanceof ConflictError ||
+        (error instanceof ClientError &&
+          (error.code === Status.FAILED_PRECONDITION ||
+            error.code === Status.NOT_FOUND))
+      ) {
+        throw new NotFoundError(
+          "Container process not found in this Sandbox or has expired",
+        );
+      }
+      throw error;
+    }
+  }
+}
+
+type ProcessStdinState = { offset: number; closed: boolean };
+
 export class ContainerProcess<R extends string | Uint8Array = any> {
   stdin: ModalWriteStream<R>;
   stdout: ModalReadStream<R>;
@@ -2247,6 +2337,7 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
   readonly #execId: string;
   readonly #commandRouterClient: TaskCommandRouterClientImpl;
   readonly #deadline: number | null;
+  readonly #stdinState: ProcessStdinState;
 
   /** @ignore */
   constructor(
@@ -2255,18 +2346,23 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
     commandRouterClient: TaskCommandRouterClientImpl,
     params?: SandboxExecParams,
     deadline?: number | null,
+    stdinStatus?: TaskExecStdinStatusResponse,
   ) {
     this.#taskId = taskId;
     this.#execId = execId;
     this.#commandRouterClient = commandRouterClient;
     this.#deadline = deadline ?? null;
+    this.#stdinState = {
+      offset: stdinStatus?.numBytesWritten ?? 0,
+      closed: stdinStatus?.closed ?? false,
+    };
 
     const mode = params?.mode ?? "text";
     const stdout = params?.stdout ?? "pipe";
     const stderr = params?.stderr ?? "pipe";
 
     this.stdin = toModalWriteStream(
-      inputStreamCp<R>(commandRouterClient, taskId, execId),
+      inputStreamCp<R>(commandRouterClient, taskId, execId, this.#stdinState),
     );
 
     // Nothing here reads: the first read is what opens the request. Decoding
@@ -2305,14 +2401,32 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
   }
 
   /**
+   * Process ID to pass to {@link ProcessService#get sandbox.processes.get(processId)}.
+   * This is not the process's PID in the guest OS.
+   */
+  get processId(): string {
+    return `ex-${this.#execId}`;
+  }
+
+  /**
    * @ignore
    * Send stdin EOF directly, bypassing the WritableStream state machine.
    *
    * Useful for when an stdin write has failed.
    */
   async closeStdin(): Promise<void> {
+    if (this.#stdinState.closed) return;
     await this.#commandRouterClient
-      .execStdinWrite(this.#taskId, this.#execId, 0, new Uint8Array(0), true)
+      .execStdinWrite(
+        this.#taskId,
+        this.#execId,
+        this.#stdinState.offset,
+        new Uint8Array(0),
+        true,
+      )
+      .then(() => {
+        this.#stdinState.closed = true;
+      })
       .catch(() => {});
   }
 
@@ -2404,28 +2518,31 @@ function inputStreamCp<R extends string | Uint8Array>(
   commandRouterClient: TaskCommandRouterClientImpl,
   taskId: string,
   execId: string,
+  state: ProcessStdinState,
 ): WritableStream<R> {
-  let offset = 0;
   return new WritableStream<R>({
     async write(chunk) {
+      if (state.closed) throw new InvalidError("stdin already closed");
       const data = encodeIfString(chunk);
       await commandRouterClient.execStdinWrite(
         taskId,
         execId,
-        offset,
+        state.offset,
         data,
         false, // eof
       );
-      offset += data.length;
+      state.offset += data.length;
     },
     async close() {
+      if (state.closed) return;
       await commandRouterClient.execStdinWrite(
         taskId,
         execId,
-        offset,
+        state.offset,
         new Uint8Array(0),
         true, // eof
       );
+      state.closed = true;
     },
   });
 }

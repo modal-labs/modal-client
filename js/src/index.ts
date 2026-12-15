@@ -135,13 +135,20 @@ export type {
   SandboxExperimentalFromSnapshotParams,
   SandboxCreateParams,
   SandboxExperimentalPauseParams,
+  ProcessGetParams,
   SandboxRuntime,
   SandboxState,
   SandboxStatus,
   SandboxTerminationReason,
   SandboxUpdateNetworkPolicyParams,
 } from "./sandbox";
-export { ContainerProcess, Probe, Sandbox, SandboxService } from "./sandbox";
+export {
+  ContainerProcess,
+  Probe,
+  ProcessService,
+  Sandbox,
+  SandboxService,
+} from "./sandbox";
 export { SandboxSnapshot, SandboxSnapshotService } from "./sandbox_snapshot";
 export { SidecarService, SidecarContainer } from "./sandbox_sidecar";
 export type {

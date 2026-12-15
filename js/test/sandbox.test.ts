@@ -84,13 +84,13 @@ const V1_SANDBOX_ID = "sb-nGEijt9WbBMlGrsPH9FOaC";
 const V2_SANDBOX_ID = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 function mockCommandRouter(methods: Record<string, unknown>): void {
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       close: vi.fn(),
       ...methods,
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 }
 
 test("CreateOneSandbox", async () => {
@@ -2063,13 +2063,13 @@ test("V2 Create uses command router access from the create response", async () =
 
   const setNetworkAccess = vi.fn().mockResolvedValue(undefined);
   // Mock out the task command router so the test doesn't touch real infra.
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       setNetworkAccess,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   const app = await mc.apps.fromName("libmodal-test", {
     createIfMissing: true,
@@ -2083,11 +2083,11 @@ test("V2 Create uses command router access from the create response", async () =
     outboundDomainAllowlist: [],
   });
 
-  // tryInit is mocked out here, so this covers the plumbing only: the access from
+  // connect is mocked out here, so this covers the plumbing only: the access from
   // the create response is threaded through to it. The Python tests cover that a
   // seeded access actually suppresses the SandboxGetCommandRouterAccess call.
-  expect(tryInit).toHaveBeenCalledTimes(1);
-  expect(tryInit).toHaveBeenCalledWith(
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connect).toHaveBeenCalledWith(
     expect.anything(),
     "ta-v2-123",
     V2_SANDBOX_ID,
@@ -2115,13 +2115,13 @@ test("experimentalFromSnapshot uses command router access from the restore respo
   });
 
   const setNetworkAccess = vi.fn().mockResolvedValue(undefined);
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       setNetworkAccess,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   const snapshot = new SandboxSnapshot(mc, "sn-01BX5ZZKBKACTAV9WEVGEMMVRY", {
     isV2: true,
@@ -2134,8 +2134,8 @@ test("experimentalFromSnapshot uses command router access from the restore respo
     outboundDomainAllowlist: [],
   });
 
-  expect(tryInit).toHaveBeenCalledTimes(1);
-  expect(tryInit).toHaveBeenCalledWith(
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(connect).toHaveBeenCalledWith(
     expect.anything(),
     "ta-restored-v2-123",
     V2_SANDBOX_ID,
@@ -3566,13 +3566,13 @@ test("updateNetworkPolicy sends correct request via mocked command router", asyn
 
   const setNetworkAccess = vi.fn().mockResolvedValue(undefined);
   // Mock out the task command router so the test doesn't touch real infra.
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       setNetworkAccess,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- tests the deprecated method
   await sb.updateNetworkPolicy({
@@ -3663,13 +3663,13 @@ test("experimentalSnapshot takes a memory snapshot via the command router for V2
   const snapshotMemory = vi
     .fn()
     .mockResolvedValue({ snapshotId: "sn-01BX5ZZKBKACTAV9WEVGEMMVRY" });
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       snapshotMemory,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   const snapshot = await sb.experimentalSnapshot();
 
@@ -4564,13 +4564,13 @@ test("experimentalUpdateOutboundPolicy sends correct request via mocked command 
   );
 
   const setExperimentalOutboundPolicy = vi.fn().mockResolvedValue(undefined);
-  const tryInit = vi
-    .spyOn(TaskCommandRouterClientImpl, "tryInit")
+  const connect = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
     .mockResolvedValue({
       setExperimentalOutboundPolicy,
       close: vi.fn(),
     } as unknown as TaskCommandRouterClientImpl);
-  onTestFinished(() => tryInit.mockRestore());
+  onTestFinished(() => connect.mockRestore());
 
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- tests the deprecated method
   await sb.experimentalUpdateOutboundPolicy(

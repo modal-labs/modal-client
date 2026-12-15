@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"sync"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"github.com/onsi/gomega"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -29,6 +32,104 @@ const (
 
 var fakeWorkerOutput = []byte("line-0\nline-1\nline-2\nline-3\nline-4\n")
 
+func TestRecoveredOutputReturnsRawBytes(t *testing.T) {
+	g := gomega.NewWithT(t)
+	output := "🙂\xff"
+	_, _, sandbox, _ := startFakeWorkerWithClient(t, fakeWorkerOpts{output: []byte(output), outputEOF: true})
+	t.Cleanup(func() { g.Expect(sandbox.Detach()).To(gomega.Succeed()) })
+	original, err := sandbox.Exec(t.Context(), []string{"echo"}, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+
+	recovered, err := sandbox.Processes.Get(t.Context(), original.ProcessID(), nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	t.Cleanup(func() { g.Expect(recovered.Stdout.Close()).To(gomega.Succeed()) })
+	first := make([]byte, 1)
+	_, err = io.ReadFull(recovered.Stdout, first)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	got, err := io.ReadAll(recovered.Stdout)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(string(append(first, got...))).To(gomega.Equal(output))
+}
+
+func TestContainerProcessRecoveryWithExpiredRouterAccess(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	t.Cleanup(mock.Close)
+	grpcmock.HandleUnary(mock, "SandboxGetTaskIdV2",
+		func(*pb.SandboxGetTaskIdRequest) (*pb.SandboxGetTaskIdResponse, error) {
+			return pb.SandboxGetTaskIdResponse_builder{TaskId: proto.String(fakeWorkerTaskID)}.Build(), nil
+		})
+	grpcmock.HandleUnary(mock, "SandboxGetCommandRouterAccess",
+		func(*pb.SandboxGetCommandRouterAccessRequest) (*pb.SandboxGetCommandRouterAccessResponse, error) {
+			return nil, status.Error(codes.FailedPrecondition, "sandbox has already finished")
+		})
+	sandbox, err := mock.Sandboxes.FromID(t.Context(), fakeWorkerSandboxID, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	t.Cleanup(func() { g.Expect(sandbox.Detach()).To(gomega.Succeed()) })
+	_, err = sandbox.Processes.Get(t.Context(), "ex-00000000-0000-0000-0000-000000000000", nil)
+	g.Expect(err).To(gomega.Equal(modal.NotFoundError{
+		Exception: "container process not found in this Sandbox or has expired",
+	}))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+}
+
+func TestContainerProcessRecovery(t *testing.T) {
+	g := gomega.NewWithT(t)
+	router, _, sandbox, mock := startFakeWorkerWithClient(t, fakeWorkerOpts{outputEOF: true, channelIdleTimeout: "0"})
+	t.Cleanup(func() { g.Expect(sandbox.Detach()).To(gomega.Succeed()) })
+	original, err := sandbox.Exec(t.Context(), []string{"cat"}, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	_, err = original.Stdin.Write([]byte("first "))
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+
+	resumed, err := mock.Sandboxes.FromID(t.Context(), sandbox.SandboxID, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	t.Cleanup(func() { g.Expect(resumed.Detach()).To(gomega.Succeed()) })
+	recovered, err := resumed.Processes.Get(t.Context(), original.ProcessID(), nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(recovered.ProcessID()).To(gomega.Equal(original.ProcessID()))
+	_, err = recovered.Stdin.Write([]byte("second"))
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(recovered.Stdin.Close()).To(gomega.Succeed())
+	exitCode, err := recovered.Wait(t.Context(), nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(exitCode).To(gomega.Equal(7))
+	t.Cleanup(func() { g.Expect(recovered.Stdout.Close()).To(gomega.Succeed()) })
+	suffix, err := io.ReadAll(recovered.Stdout)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(suffix).To(gomega.Equal(fakeWorkerOutput))
+	g.Expect(resumed.Detach()).To(gomega.Succeed())
+	_, err = recovered.Wait(t.Context(), nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(modal.ClientClosedError{}))
+
+	closed, err := sandbox.Processes.Get(t.Context(), original.ProcessID(), nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	_, err = closed.Stdin.Write([]byte("ignored"))
+	g.Expect(err).To(gomega.MatchError("stdin already closed"))
+	exitCode, err = closed.Wait(t.Context(), nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(exitCode).To(gomega.Equal(7))
+
+	g.Expect(original.ProcessID()).To(gomega.MatchRegexp("^ex-[0-9a-f]{32}$"))
+	_, err = sandbox.Processes.Get(t.Context(), "my-process", nil)
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("expected a process ID starting with 'ex-'")))
+	_, err = sandbox.Processes.Get(t.Context(), "ex-00000000-0000-0000-0000-000000000000", nil)
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("not found in this Sandbox or has expired")))
+	router.mu.Lock()
+	g.Expect(router.starts).To(gomega.Equal(1))
+	g.Expect(router.stdinStatuses).To(gomega.Equal(3))
+	g.Expect(router.accessTaskIDs).To(gomega.Equal([]string{"", ""}))
+	for _, state := range router.execs {
+		g.Expect(string(state.data)).To(gomega.Equal("first second"))
+		g.Expect(state.closed).To(gomega.BeTrue())
+	}
+	clear(router.execs)
+	router.mu.Unlock()
+	_, err = sandbox.Processes.Get(t.Context(), original.ProcessID(), nil)
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("not found in this Sandbox or has expired")))
+}
+
 // fakeWorkerRouter serves exec stdio from a byte offset, the way a worker seeks
 // its stdio file, and records the offset each read asked for.
 type fakeWorkerRouter struct {
@@ -41,16 +142,57 @@ type fakeWorkerRouter struct {
 	// makes resuming at an offset observable.
 	chunksPerStream int
 	outputGate      <-chan struct{}
+	outputEOF       bool
 	mu              sync.Mutex
 	offsets         []uint64
 	sandboxOffsets  []uint64
+	accessTaskIDs   []string
+	execs           map[string]*fakeExecInput
+	starts          int
+	stdinStatuses   int
+}
+
+type fakeExecInput struct {
+	data   []byte
+	closed bool
 }
 
 func (s *fakeWorkerRouter) TaskExecStart(
 	ctx context.Context,
 	req *pb.TaskExecStartRequest,
 ) (*pb.TaskExecStartResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.starts++
+	s.execs[req.GetExecId()] = &fakeExecInput{}
 	return pb.TaskExecStartResponse_builder{}.Build(), nil
+}
+
+func (s *fakeWorkerRouter) TaskExecStdinStatus(_ context.Context, req *pb.TaskExecStdinStatusRequest) (*pb.TaskExecStdinStatusResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stdinStatuses++
+	state := s.execs[req.GetExecId()]
+	if req.GetTaskId() != fakeWorkerTaskID || state == nil {
+		return nil, status.Error(codes.FailedPrecondition, "Exec already completed")
+	}
+	return pb.TaskExecStdinStatusResponse_builder{NumBytesWritten: uint64(len(state.data)), Closed: state.closed}.Build(), nil
+}
+
+func (s *fakeWorkerRouter) TaskExecStdinWrite(_ context.Context, req *pb.TaskExecStdinWriteRequest) (*pb.TaskExecStdinWriteResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.execs[req.GetExecId()]
+	if state == nil || state.closed || req.GetOffset() != uint64(len(state.data)) {
+		return nil, status.Error(codes.FailedPrecondition, "unexpected stdin write")
+	}
+	state.data = append(state.data, req.GetData()...)
+	state.closed = req.GetEof()
+	return pb.TaskExecStdinWriteResponse_builder{}.Build(), nil
+}
+
+func (s *fakeWorkerRouter) TaskExecWait(context.Context, *pb.TaskExecWaitRequest) (*pb.TaskExecWaitResponse, error) {
+	return pb.TaskExecWaitResponse_builder{Code: proto.Int32(7)}.Build(), nil
 }
 
 func (s *fakeWorkerRouter) TaskExecStdioRead(
@@ -82,6 +224,9 @@ func (s *fakeWorkerRouter) TaskExecStdioRead(
 			return err
 		}
 		offset = end
+	}
+	if s.outputEOF {
+		return nil
 	}
 	// Hold the stream open, as a worker does for an exec still running.
 	<-stream.Context().Done()
@@ -204,6 +349,7 @@ func startFakeWorkerPrinting(t *testing.T, output []byte) (*fakeWorkerRouter, *c
 type fakeWorkerOpts struct {
 	output     []byte
 	outputGate <-chan struct{}
+	outputEOF  bool
 	// Written to the environment as the SDK reads it, so "0" is meaningfully
 	// different from unset.
 	channelIdleTimeout string
@@ -212,6 +358,12 @@ type fakeWorkerOpts struct {
 }
 
 func startFakeWorkerWith(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRouter, *countingListener, *modal.Sandbox) {
+	t.Helper()
+	router, listener, sandbox, _ := startFakeWorkerWithClient(t, opts)
+	return router, listener, sandbox
+}
+
+func startFakeWorkerWithClient(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRouter, *countingListener, *modal.Sandbox, *grpcmock.MockClient) {
 	t.Helper()
 	g := gomega.NewWithT(t)
 
@@ -228,7 +380,10 @@ func startFakeWorkerWith(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRouter, 
 	// localhost server URL is what makes the SDK dial the router without TLS.
 	t.Setenv("MODAL_SERVER_URL", "http://127.0.0.1:1")
 
-	router := &fakeWorkerRouter{output: output, chunksPerStream: opts.chunksPerStream, outputGate: opts.outputGate}
+	router := &fakeWorkerRouter{
+		output: output, chunksPerStream: opts.chunksPerStream, outputGate: opts.outputGate, outputEOF: opts.outputEOF,
+		execs: make(map[string]*fakeExecInput),
+	}
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	listener := &countingListener{Listener: raw}
@@ -240,26 +395,33 @@ func startFakeWorkerWith(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRouter, 
 
 	routerURL := "https://" + raw.Addr().String()
 	mock := newGRPCMockClient(t)
-	grpcmock.HandleUnary(mock, "SandboxGetTaskIdV2",
-		func(req *pb.SandboxGetTaskIdRequest) (*pb.SandboxGetTaskIdResponse, error) {
-			return pb.SandboxGetTaskIdResponse_builder{TaskId: proto.String(fakeWorkerTaskID)}.Build(), nil
-		})
+	for range 2 {
+		grpcmock.HandleUnary(mock, "SandboxGetTaskIdV2",
+			func(req *pb.SandboxGetTaskIdRequest) (*pb.SandboxGetTaskIdResponse, error) {
+				return pb.SandboxGetTaskIdResponse_builder{TaskId: proto.String(fakeWorkerTaskID)}.Build(), nil
+			})
+	}
 	grpcmock.HandleUnary(mock, "SandboxTerminateV2",
 		func(req *pb.SandboxTerminateRequest) (*pb.SandboxTerminateResponse, error) {
 			return pb.SandboxTerminateResponse_builder{}.Build(), nil
 		})
-	grpcmock.HandleUnary(mock, "SandboxGetCommandRouterAccess",
-		func(req *pb.SandboxGetCommandRouterAccessRequest) (*pb.SandboxGetCommandRouterAccessResponse, error) {
-			return pb.SandboxGetCommandRouterAccessResponse_builder{
-				Url: routerURL,
-				Jwt: mockRouterJWT(),
-			}.Build(), nil
-		})
+	for range 6 {
+		grpcmock.HandleUnary(mock, "SandboxGetCommandRouterAccess",
+			func(req *pb.SandboxGetCommandRouterAccessRequest) (*pb.SandboxGetCommandRouterAccessResponse, error) {
+				router.mu.Lock()
+				router.accessTaskIDs = append(router.accessTaskIDs, req.GetTaskId())
+				router.mu.Unlock()
+				return pb.SandboxGetCommandRouterAccessResponse_builder{
+					Url: routerURL,
+					Jwt: mockRouterJWT(),
+				}.Build(), nil
+			})
+	}
 
 	sandbox, err := mock.Sandboxes.FromID(t.Context(), fakeWorkerSandboxID, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	// Closing the client gives back the connection the Sandbox opened, which the
 	// package's goroutine-leak check would otherwise flag.
 	t.Cleanup(mock.Close)
-	return router, listener, sandbox
+	return router, listener, sandbox, mock
 }

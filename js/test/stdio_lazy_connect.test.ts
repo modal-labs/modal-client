@@ -1,3 +1,5 @@
+import { ClientError, Status } from "nice-grpc";
+import { NotFoundError } from "modal";
 import { expect, test } from "vitest";
 import { FileDescriptor } from "../proto/modal_proto/api";
 import { createMockModalClients } from "../test-support/grpc_mock";
@@ -64,6 +66,88 @@ test("reading stdout reads that descriptor only, and returns the output", async 
     ]);
   } finally {
     await w.shutdown();
+  }
+});
+
+test("recovering an exec resumes stdin without starting another command", async () => {
+  const w = await startFakeWorker();
+  w.mockClient.profile.sandboxChannelIdleTimeoutMs = 0;
+  try {
+    const sandbox = await w.mockClient.sandboxes.fromId(SANDBOX_ID);
+    const original = await sandbox.exec(["cat"]);
+    await original.stdin.writeText("first ");
+    const resumed = await w.mockClient.sandboxes.fromId(SANDBOX_ID);
+    try {
+      const recovered = await resumed.processes.get(original.processId, {
+        mode: "binary",
+      });
+      expect(recovered.processId).toBe(original.processId);
+      expect(w.calls).toEqual({ starts: 1, stdinStatuses: 1 });
+      expect(original.processId).toMatch(/^ex-[0-9a-f]{32}$/);
+
+      await recovered.stdin.writeBytes(new TextEncoder().encode("second"));
+      await recovered.stdin.close();
+      const [input] = w.execs.values();
+      expect(Buffer.from(input.bytes).toString()).toBe("first second");
+      expect(input.closed).toBe(true);
+      expect(await recovered.wait()).toBe(7);
+      expect(await recovered.stdout.readText()).toBe(OUTPUT);
+    } finally {
+      resumed.detach();
+    }
+    expect(w.routerAccessTaskIds).toEqual([undefined, undefined]);
+
+    const closed = await sandbox.processes.get(original.processId);
+    await expect(closed.stdin.writeText("ignored")).rejects.toThrow(
+      "stdin already closed",
+    );
+    expect(await closed.wait()).toBe(7);
+    await expect(sandbox.processes.get("my-process")).rejects.toThrow(
+      "Expected a process ID starting with 'ex-'.",
+    );
+    await expect(
+      sandbox.processes.get("ex-00000000-0000-0000-0000-000000000000"),
+    ).rejects.toThrow("not found in this Sandbox or has expired");
+    w.execs.delete(original.processId.slice(3));
+    await expect(sandbox.processes.get(original.processId)).rejects.toThrow(
+      "not found in this Sandbox or has expired",
+    );
+    const processes = sandbox.processes;
+    sandbox.detach();
+    expect(() => sandbox.processes).toThrow(/closed|detached/i);
+    await expect(processes.get(original.processId)).rejects.toThrow(
+      /closed|detached/i,
+    );
+    expect(w.calls).toEqual({ starts: 1, stdinStatuses: 4 });
+  } finally {
+    await w.shutdown();
+  }
+});
+
+test("recovering an exec with expired router access throws NotFoundError", async () => {
+  const { mockClient, mockCpClient } = createMockModalClients();
+  mockCpClient.handleUnary("SandboxGetTaskIdV2", () => ({
+    taskId: "ta-finished",
+  }));
+  mockCpClient.handleUnary("SandboxGetCommandRouterAccess", () => {
+    throw new ClientError(
+      "/SandboxGetCommandRouterAccess",
+      Status.FAILED_PRECONDITION,
+      "sandbox has already finished",
+    );
+  });
+  const sandbox = await mockClient.sandboxes.fromId(SANDBOX_ID);
+  try {
+    const recovery = sandbox.processes.get(
+      "ex-00000000-0000-0000-0000-000000000000",
+    );
+    await expect(recovery).rejects.toBeInstanceOf(NotFoundError);
+    await expect(recovery).rejects.toThrow(
+      "Container process not found in this Sandbox or has expired",
+    );
+    mockCpClient.assertExhausted();
+  } finally {
+    sandbox.detach();
   }
 });
 

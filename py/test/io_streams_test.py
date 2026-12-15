@@ -69,7 +69,7 @@ def _build_stream_reader_params(
         return _StreamReaderThroughSandboxExecCommandRouterParams(
             file_descriptor=file_descriptor,
             task_id=task_id,
-            object_id=object_id,
+            exec_id=object_id,
             command_router_client=command_router_client,
             deadline=deadline,
         )
@@ -816,7 +816,7 @@ async def test_stream_writer_drain_calls_exec_stdin_with_eof_when_closed_and_no_
     writer = _StreamWriter(
         _StreamWriterThroughCommandRouterSandboxExecParams(
             task_id="task-1",
-            object_id="tp-123",
+            exec_id="tp-123",
             command_router_client=router,  # type: ignore[arg-type]
         )
     )
@@ -839,7 +839,7 @@ async def test_stream_writer_drain_writes_all_written_data_since_last_drain():
     writer = _StreamWriter(
         _StreamWriterThroughCommandRouterSandboxExecParams(
             task_id="task-1",
-            object_id="tp-123",
+            exec_id="tp-123",
             command_router_client=router,  # type: ignore[arg-type]
         )
     )
@@ -861,7 +861,7 @@ async def test_stream_writer_drain_does_not_rewrite_data_written_prior_to_last_d
     writer = _StreamWriter(
         _StreamWriterThroughCommandRouterSandboxExecParams(
             task_id="task-1",
-            object_id="tp-123",
+            exec_id="tp-123",
             command_router_client=router,  # type: ignore[arg-type]
         )
     )
@@ -889,7 +889,7 @@ async def test_stream_writer_drain_with_data_and_eof_calls_exec_stdin_write_with
     writer = _StreamWriter(
         _StreamWriterThroughCommandRouterSandboxExecParams(
             task_id="task-1",
-            object_id="tp-123",
+            exec_id="tp-123",
             command_router_client=router,  # type: ignore[arg-type]
         )
     )
