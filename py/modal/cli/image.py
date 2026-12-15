@@ -527,5 +527,5 @@ async def delete(
             "This also deletes the associated publishing history."
         )
 
-    await client.stub.ImageNameDelete(api_pb2.ImageNameDeleteRequest(tag=upgraded_image_name))
+    await client._stub.ImageNameDelete(api_pb2.ImageNameDeleteRequest(tag=upgraded_image_name))
     rich.print(f"[green]✓[/green] Deleted named Image {upgraded_image_name!r}")
