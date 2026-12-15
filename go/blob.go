@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
@@ -25,7 +26,7 @@ const (
 )
 
 func blobHTTPClient(ctx context.Context, logger *slog.Logger, profile Profile) *http.Client {
-	if profile.ExtraCACertFile == "" && profile.ExtraCACertDir == "" {
+	if profile.ExtraCACertFile == "" && profile.ExtraCACertDir == "" && os.Getenv(sandboxEgressCAFileEnv) == "" {
 		return http.DefaultClient
 	}
 	client := *http.DefaultClient

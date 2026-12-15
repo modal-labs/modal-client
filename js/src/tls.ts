@@ -12,6 +12,9 @@ const defaultLogger = new DefaultLogger();
 const warnedPaths = new Set<string>();
 let grpcRoots: Buffer | undefined;
 
+/** @internal */
+export const sandboxEgressCAFileEnv = "MODAL_SANDBOX_EGRESS_CA_CERT_FILE";
+
 function warnInvalidPath(
   logger: Logger,
   source: string,
@@ -54,6 +57,8 @@ function extraCertificates(profile: Profile, logger: Logger): string[] {
     }
   };
   if (file) add(file, "MODAL_EXTRA_CA_CERT_FILE");
+  const sandboxEgressCAFile = process.env[sandboxEgressCAFileEnv];
+  if (sandboxEgressCAFile) add(sandboxEgressCAFile, sandboxEgressCAFileEnv);
   if (dir) {
     try {
       for (const name of readdirSync(dir)) {

@@ -12,9 +12,9 @@ from aiohttp import ClientConnectorCertificateError, web
 
 from modal._utils.async_utils import _shutdown_tasks
 from modal._utils.http_utils import ClientSessionRegistry, _http_client_with_tls
-from modal._utils.ssl_utils import create_client_ssl_context
+from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV, create_client_ssl_context
 
-from .supports.tls import make_tls_server_context
+from .supports.tls import _make_tls_server_context, make_tls_server_context
 
 
 @pytest.mark.asyncio
@@ -24,6 +24,7 @@ from .supports.tls import make_tls_server_context
         (None, "bundled"),
         ("MODAL_EXTRA_CA_CERT_FILE", "override"),
         ("MODAL_EXTRA_CA_CERT_DIR", "override"),
+        (SANDBOX_EGRESS_CA_CERT_FILE_ENV, "override"),
         ("MODAL_EXTRA_CA_CERT_FILE", "bundled"),
         ("MODAL_EXTRA_CA_CERT_DIR", "bundled"),
         ("MODAL_EXTRA_CA_CERT_FILE", "both"),
@@ -31,12 +32,16 @@ from .supports.tls import make_tls_server_context
         ("SSL_CERT_FILE", "untrusted"),
         ("SSL_CERT_DIR", "untrusted"),
         ("extra_ca_cert_file", "profile"),
+        ("extra_ca_cert_file", "profile_with_egress"),
         ("extra_ca_cert_dir", "profile"),
     ],
 )
 async def test_http_session_ca_trust(tmp_path, monkeypatch, modal_config, ca_env, trust_source):
-    if trust_source == "profile":
+    if trust_source in ("profile", "profile_with_egress"):
         context = make_tls_server_context(tmp_path, monkeypatch, None, "override")
+        if trust_source == "profile_with_egress":
+            _, egress_ca_file, _ = _make_tls_server_context(tmp_path / "egress")
+            monkeypatch.setenv(SANDBOX_EGRESS_CA_CERT_FILE_ENV, str(egress_ca_file))
         ca_path = tmp_path / "server" / ("ca.pem" if ca_env.endswith("_file") else "certs")
         profile = modal_config(f'[custom]\nactive = true\n{ca_env} = "{ca_path.as_posix()}"')
     else:

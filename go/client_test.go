@@ -47,6 +47,7 @@ func TestExtraCATrust(t *testing.T) {
 	g := gomega.NewWithT(t)
 	t.Setenv("MODAL_EXTRA_CA_CERT_FILE", "")
 	t.Setenv("MODAL_EXTRA_CA_CERT_DIR", "")
+	t.Setenv(sandboxEgressCAFileEnv, "")
 
 	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
@@ -71,9 +72,9 @@ func TestExtraCATrust(t *testing.T) {
 	g.Expect(os.WriteFile(filepath.Join(dir, "1234abcd.0"), cert, 0o600)).To(gomega.Succeed())
 
 	for _, tc := range []struct {
-		name, file, dir string
-		trusted         bool
-		fromProfile     bool
+		name, file, dir, egressFile string
+		trusted                     bool
+		fromProfile                 bool
 	}{
 		{name: "defaults"},
 		{name: "missing", file: filepath.Join(dir, "missing")},
@@ -81,9 +82,11 @@ func TestExtraCATrust(t *testing.T) {
 		{name: "directory", dir: dir, trusted: true},
 		{name: "both", file: certFile, dir: dir, trusted: true},
 		{name: "profile", file: certFile, dir: dir, trusted: true, fromProfile: true},
+		{name: "sandbox egress", egressFile: certFile, trusted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := gomega.NewWithT(t)
+			t.Setenv(sandboxEgressCAFileEnv, tc.egressFile)
 			raw := rawProfile{ServerURL: "https://" + listener.Addr().String()}
 			if tc.fromProfile {
 				for _, key := range []string{"MODAL_EXTRA_CA_CERT_FILE", "MODAL_EXTRA_CA_CERT_DIR"} {

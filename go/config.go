@@ -25,6 +25,8 @@ import (
 var hashedCACertName = regexp.MustCompile(`^[0-9a-f]{8}\.[0-9]+$`)
 var warnedCAPaths sync.Map
 
+const sandboxEgressCAFileEnv = "MODAL_SANDBOX_EGRESS_CA_CERT_FILE"
+
 func warnInvalidCAPath(ctx context.Context, logger *slog.Logger, source, path string, err error) {
 	if _, loaded := warnedCAPaths.LoadOrStore([2]string{source, path}, true); !loaded {
 		logger.WarnContext(ctx, "Ignoring "+source, "path", path, "error", err)
@@ -33,7 +35,8 @@ func warnInvalidCAPath(ctx context.Context, logger *slog.Logger, source, path st
 
 func (p Profile) extraCARoots(ctx context.Context, logger *slog.Logger, base *x509.CertPool) *x509.CertPool {
 	file, dir := p.ExtraCACertFile, p.ExtraCACertDir
-	if file == "" && dir == "" {
+	egressFile := os.Getenv(sandboxEgressCAFileEnv)
+	if file == "" && dir == "" && egressFile == "" {
 		return nil
 	}
 
@@ -70,6 +73,11 @@ func (p Profile) extraCARoots(ctx context.Context, logger *slog.Logger, base *x5
 	if file != "" {
 		if err := add(file); err != nil {
 			warnInvalidCAPath(ctx, logger, "MODAL_EXTRA_CA_CERT_FILE", file, err)
+		}
+	}
+	if egressFile != "" {
+		if err := add(egressFile); err != nil {
+			warnInvalidCAPath(ctx, logger, sandboxEgressCAFileEnv, egressFile, err)
 		}
 	}
 	if dir != "" {

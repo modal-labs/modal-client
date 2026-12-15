@@ -10,6 +10,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV
+
 
 def _make_tls_server_context(tmp_path):
     tmp_path.mkdir()
@@ -55,6 +57,7 @@ def make_tls_server_context(tmp_path, monkeypatch, ca_env, trust_source):
     monkeypatch.setenv("MODAL_DISABLE_API_PROXY", "1")
     monkeypatch.delenv("MODAL_EXTRA_CA_CERT_FILE", raising=False)
     monkeypatch.delenv("MODAL_EXTRA_CA_CERT_DIR", raising=False)
+    monkeypatch.delenv(SANDBOX_EGRESS_CA_CERT_FILE_ENV, raising=False)
     monkeypatch.delenv("SSL_CERT_FILE", raising=False)
     monkeypatch.delenv("SSL_CERT_DIR", raising=False)
     if trust_source in ("bundled", "both"):

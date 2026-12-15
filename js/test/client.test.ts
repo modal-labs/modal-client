@@ -19,6 +19,7 @@ import { Any } from "../proto/google/protobuf/any";
 import { connectivityState, ServerCredentials } from "@grpc/grpc-js";
 import { connectFirst } from "../src/client";
 import { blobDownload, blobUpload } from "../src/blob";
+import { sandboxEgressCAFileEnv } from "../src/tls";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
@@ -124,6 +125,7 @@ test("adds extra CA file and directory trust for gRPC and blobs", async () => {
     });
   vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", "");
   vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", "");
+  vi.stubEnv(sandboxEgressCAFileEnv, "");
   await expect(
     connect().cpClient.blobGet({ blobId: "bl-local" }),
   ).rejects.toThrow(/self.signed certificate/i);
@@ -161,6 +163,21 @@ test("adds extra CA file and directory trust for gRPC and blobs", async () => {
       client.close();
     }
   }
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", "");
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", "");
+  vi.stubEnv(sandboxEgressCAFileEnv, certPath);
+  const sandboxClient = connect();
+  try {
+    const data = await blobDownload(
+      sandboxClient.cpClient,
+      sandboxClient.profile,
+      "bl-local",
+    );
+    expect(Buffer.from(data).toString()).toBe("blob contents");
+  } finally {
+    sandboxClient.close();
+  }
+  vi.stubEnv(sandboxEgressCAFileEnv, "");
   const configPath = join(dir, "modal.toml");
   writeFileSync(
     configPath,

@@ -42,7 +42,7 @@ from .._traceback import print_server_warning, suppress_tb_frame
 from ..config import config
 from .async_utils import TaskContext, retry
 from .logger import logger
-from .ssl_utils import load_extra_ca_certs
+from .ssl_utils import extra_ca_paths, load_extra_ca_certs
 
 RequestType = TypeVar("RequestType", bound=Message)
 ResponseType = TypeVar("ResponseType", bound=Message)
@@ -117,11 +117,11 @@ class ModalChannel(grpclib.client.Channel):
     ``ClientClosed`` on new connection attempts after ``close()``.
     """
 
-    _ssl_context_cache: OrderedDict[tuple[str | None, str | None], ssl_module.SSLContext] = OrderedDict()
+    _ssl_context_cache: OrderedDict[tuple[str | None, str | None, str | None], ssl_module.SSLContext] = OrderedDict()
     _ssl_context_cache_lock = threading.Lock()
 
     def _get_client_ssl_context(self) -> ssl_module.SSLContext:
-        paths = (config.get("extra_ca_cert_file"), config.get("extra_ca_cert_dir"))
+        paths = extra_ca_paths()
         with self._ssl_context_cache_lock:
             if (context := self._ssl_context_cache.get(paths)) is not None:
                 self._ssl_context_cache.move_to_end(paths)

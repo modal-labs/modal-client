@@ -43,6 +43,7 @@ from modal._utils.grpc_utils import (
     create_channel_with_fallbacks,
     get_server_retry_policy,
 )
+from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV
 from modal.exception import ClientClosed, ConnectionError, InvalidError, ServiceError, TimeoutError
 from modal_proto import api_grpc, api_pb2, task_command_router_pb2
 
@@ -63,6 +64,7 @@ def isolated_grpc_ssl_context_cache(monkeypatch):
         (None, "bundled"),
         ("MODAL_EXTRA_CA_CERT_FILE", "override"),
         ("MODAL_EXTRA_CA_CERT_DIR", "override"),
+        (SANDBOX_EGRESS_CA_CERT_FILE_ENV, "override"),
         ("MODAL_EXTRA_CA_CERT_FILE", "bundled"),
         ("MODAL_EXTRA_CA_CERT_DIR", "bundled"),
         ("MODAL_EXTRA_CA_CERT_FILE", "both"),
