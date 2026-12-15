@@ -1307,7 +1307,11 @@ export class Function_ {
         invocationType,
       )
     ) {
-      argsBlobId = await blobUpload(this.#client.cpClient, payload);
+      argsBlobId = await blobUpload(
+        this.#client.cpClient,
+        this.#client.profile,
+        payload,
+      );
     }
 
     return {

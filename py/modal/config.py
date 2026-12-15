@@ -102,6 +102,22 @@ Other possible configuration options are:
   error, since those are always pickled. Operations that only store or look up
   keys and values (e.g. `Dict.put`, `Dict.contains`, `Queue.put`) still work.
 
+TLS certificate trust
+---------------------
+
+The Python SDK and CLI use the bundled certifi roots for Modal API and HTTPS
+data transfer requests. If your network uses a TLS-inspecting proxy, set one
+or both of these environment variables before starting the SDK or CLI:
+
+* `MODAL_EXTRA_CA_CERT_FILE`: path to a PEM file containing one or more
+  additional CA certificates.
+* `MODAL_EXTRA_CA_CERT_DIR`: path to a directory of PEM CA certificates
+  indexed by OpenSSL subject hash (run `openssl rehash /path/to/certs`).
+
+You can also set `extra_ca_cert_file` and `extra_ca_cert_dir` in your
+`.modal.toml` profile. Environment variables take precedence. These settings
+add to the bundled certifi roots.
+
 Meta-configuration
 ------------------
 
@@ -510,6 +526,8 @@ _SETTINGS = {
     "force_build": _Setting(False, transform=_to_boolean),
     "ignore_cache": _Setting(False, transform=_to_boolean),
     "disable_api_proxy": _Setting(False, transform=_to_boolean),
+    "extra_ca_cert_file": _Setting(),
+    "extra_ca_cert_dir": _Setting(),
     "default_cloud": _Setting(None, transform=lambda x: x if x else None, deprecated=(2026, 9, 12)),
     # --- User-facing time controls -----------------------------------------------
     "max_throttle_wait": _Setting(None, transform=lambda x: int(x) if x else None),

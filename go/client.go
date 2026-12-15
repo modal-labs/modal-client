@@ -415,7 +415,7 @@ func newClient(ctx context.Context, profile Profile, c *Client, customUnaryInter
 	var scheme string
 	if after, ok := strings.CutPrefix(profile.ServerURL, "https://"); ok {
 		target = after
-		creds = credentials.NewTLS(&tls.Config{})
+		creds = credentials.NewTLS(&tls.Config{RootCAs: profile.extraCARoots(ctx, c.logger, nil)})
 		scheme = "https"
 	} else if after, ok := strings.CutPrefix(profile.ServerURL, "http://"); ok {
 		target = after

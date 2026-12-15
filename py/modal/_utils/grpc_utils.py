@@ -5,11 +5,13 @@ import os
 import platform
 import socket
 import ssl as ssl_module
+import threading
 import time
 import typing
 import urllib.parse
 import uuid
 import warnings
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -40,6 +42,7 @@ from .._traceback import print_server_warning, suppress_tb_frame
 from ..config import config
 from .async_utils import TaskContext, retry
 from .logger import logger
+from .ssl_utils import load_extra_ca_certs
 
 RequestType = TypeVar("RequestType", bound=Message)
 ResponseType = TypeVar("ResponseType", bound=Message)
@@ -114,6 +117,26 @@ class ModalChannel(grpclib.client.Channel):
     ``ClientClosed`` on new connection attempts after ``close()``.
     """
 
+    _ssl_context_cache: OrderedDict[tuple[str | None, str | None], ssl_module.SSLContext] = OrderedDict()
+    _ssl_context_cache_lock = threading.Lock()
+
+    def _get_client_ssl_context(self) -> ssl_module.SSLContext:
+        paths = (config.get("extra_ca_cert_file"), config.get("extra_ca_cert_dir"))
+        with self._ssl_context_cache_lock:
+            if (context := self._ssl_context_cache.get(paths)) is not None:
+                self._ssl_context_cache.move_to_end(paths)
+                return context
+
+        context = self._get_default_ssl_context()
+        load_extra_ca_certs(context, *paths)
+
+        with self._ssl_context_cache_lock:
+            context = self._ssl_context_cache.setdefault(paths, context)
+            self._ssl_context_cache.move_to_end(paths)
+            if len(self._ssl_context_cache) > 16:
+                self._ssl_context_cache.popitem(last=False)
+            return context
+
     def __init__(
         self,
         host: Optional[str] = None,
@@ -134,7 +157,7 @@ class ModalChannel(grpclib.client.Channel):
 
         ssl_context: ssl_module.SSLContext | None
         if ssl is True:
-            ssl_context = self._get_default_ssl_context()
+            ssl_context = self._get_client_ssl_context()
         elif isinstance(ssl, ssl_module.DefaultVerifyPaths):
             ssl_context = self._get_default_ssl_context(verify_paths=ssl)
         elif ssl is False:
@@ -525,7 +548,8 @@ async def create_channel_with_fallbacks(
             raise
         return channel
 
-    first_exc: BaseException | None = None
+    first_exc: Exception | None = None
+    tls_exc: ssl_module.SSLCertVerificationError | None = None
     async with TaskContext() as tc:
         tasks = [tc.create_task(connect(i, url)) for i, url in enumerate(urls)]
         for attempt in asyncio.as_completed(tasks):
@@ -534,7 +558,16 @@ async def create_channel_with_fallbacks(
             except Exception as exc:
                 if first_exc is None:
                     first_exc = exc
+                if tls_exc is None and isinstance(exc, ssl_module.SSLCertVerificationError):
+                    tls_exc = exc
 
+    if tls_exc is not None:
+        reason = getattr(tls_exc, "verify_message", None) or str(tls_exc)
+        raise ConnectionError(
+            f"Could not connect to the Modal server. TLS certificate verification failed: {reason}. "
+            "If you're behind a TLS-intercepting proxy, set MODAL_EXTRA_CA_CERT_FILE to a PEM file containing "
+            "your proxy's CA certificate."
+        ) from tls_exc
     raise ConnectionError("Could not connect to the Modal server.") from first_exc
 
 

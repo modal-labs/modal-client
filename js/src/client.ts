@@ -43,6 +43,7 @@ import {
   type AnonymousConnection,
 } from "./oidc";
 import { serverWarningMiddleware } from "./server_warnings";
+import { grpcTLSCredentials } from "./tls";
 import type { KeyObject } from "node:crypto";
 
 export interface ModalClientParams {
@@ -325,7 +326,9 @@ export class ModalClient {
     if (urls.length === 1) return this.createClient(urls[0]);
     let connected: ModalGrpcClient | undefined;
     const connect = async () => {
-      const channels = urls.map(newChannel);
+      const channels = urls.map((url) =>
+        newChannel(url, this.profile, this.logger),
+      );
       const i = await connectFirst(channels);
       this.logger.debug("Connected to Modal server", "server_url", urls[i]);
       return (connected = this.createClient(urls[i], channels[i]));
@@ -359,7 +362,10 @@ export class ModalClient {
     return client as ModalGrpcClient;
   }
 
-  private createClient(serverUrl: string, channel = newChannel(serverUrl)) {
+  private createClient(
+    serverUrl: string,
+    channel = newChannel(serverUrl, this.profile, this.logger),
+  ) {
     const profile = { ...this.profile, serverUrl };
     let factory = createClientFactory()
       .use(this.authMiddleware(profile))
@@ -686,7 +692,9 @@ export class ModalClient {
     timeoutMs: number,
   ): Promise<AnonymousConnection> {
     const urls = this.profile.serverUrl.split(",").map((url) => url.trim());
-    const channels = urls.map(newChannel);
+    const channels = urls.map((url) =>
+      newChannel(url, this.profile, this.logger),
+    );
     const i = urls.length === 1 ? 0 : await connectFirst(channels, timeoutMs);
     const channel = channels[i];
     const host = new URL(urls[i]).hostname;
@@ -739,8 +747,16 @@ function checkSingleCredentialType(
   }
 }
 
-function newChannel(serverUrl: string): Channel {
-  return createChannel(serverUrl, undefined, {
+function newChannel(
+  serverUrl: string,
+  profile: Profile,
+  logger: Logger,
+): Channel {
+  const protocol = /^([^:]+):\/\//.exec(serverUrl)?.[1];
+  const creds = protocol?.includes("https")
+    ? grpcTLSCredentials(profile, logger)
+    : undefined;
+  return createChannel(serverUrl, creds, {
     "grpc.max_receive_message_length": 100 * 1024 * 1024,
     "grpc.max_send_message_length": 100 * 1024 * 1024,
     "grpc-node.flow_control_window": 64 * 1024 * 1024,

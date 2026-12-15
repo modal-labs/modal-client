@@ -88,7 +88,7 @@ func (fc *FunctionCall) Get(ctx context.Context, params *FunctionCallGetParams) 
 	if params == nil {
 		params = &FunctionCallGetParams{}
 	}
-	invocation := controlPlaneInvocationFromFunctionCallID(fc.client.cpClient, fc.client.logger, fc.FunctionCallID)
+	invocation := controlPlaneInvocationFromFunctionCallID(fc.client.cpClient, fc.client.logger, fc.client.profile, fc.FunctionCallID)
 	return invocation.pollOutput(ctx, params.Timeout)
 }
 

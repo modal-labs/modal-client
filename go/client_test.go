@@ -3,12 +3,16 @@ package modal
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,11 +23,104 @@ import (
 	"github.com/onsi/gomega"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 )
+
+type tlsBlobServer struct {
+	pb.UnimplementedModalClientServer
+	blobURL string
+}
+
+func (s tlsBlobServer) BlobGet(context.Context, *pb.BlobGetRequest) (*pb.BlobGetResponse, error) {
+	return pb.BlobGetResponse_builder{DownloadUrl: s.blobURL}.Build(), nil
+}
+
+func (s tlsBlobServer) BlobCreate(context.Context, *pb.BlobCreateRequest) (*pb.BlobCreateResponse, error) {
+	return pb.BlobCreateResponse_builder{BlobId: "bl-local", UploadUrl: &s.blobURL}.Build(), nil
+}
+
+func TestExtraCATrust(t *testing.T) {
+	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_EXTRA_CA_CERT_FILE", "")
+	t.Setenv("MODAL_EXTRA_CA_CERT_DIR", "")
+
+	httpServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_, _ = io.WriteString(w, "blob contents")
+	}))
+	t.Cleanup(httpServer.Close)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	t.Setenv("MODAL_SERVER_URL", "https://"+listener.Addr().String())
+	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewServerTLSFromCert(&httpServer.TLS.Certificates[0])))
+	pb.RegisterModalClientServer(grpcServer, tlsBlobServer{blobURL: httpServer.URL})
+	go func() { _ = grpcServer.Serve(listener) }()
+	t.Cleanup(grpcServer.Stop)
+
+	dir := t.TempDir()
+	certFile := filepath.Join(dir, "ca.pem")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: httpServer.Certificate().Raw})
+	g.Expect(os.WriteFile(certFile, cert, 0o600)).To(gomega.Succeed())
+	g.Expect(os.WriteFile(filepath.Join(dir, "1234abcd.0"), cert, 0o600)).To(gomega.Succeed())
+
+	for _, tc := range []struct {
+		name, file, dir string
+		trusted         bool
+		fromProfile     bool
+	}{
+		{name: "defaults"},
+		{name: "missing", file: filepath.Join(dir, "missing")},
+		{name: "file", file: certFile, trusted: true},
+		{name: "directory", dir: dir, trusted: true},
+		{name: "both", file: certFile, dir: dir, trusted: true},
+		{name: "profile", file: certFile, dir: dir, trusted: true, fromProfile: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := gomega.NewWithT(t)
+			raw := rawProfile{ServerURL: "https://" + listener.Addr().String()}
+			if tc.fromProfile {
+				for _, key := range []string{"MODAL_EXTRA_CA_CERT_FILE", "MODAL_EXTRA_CA_CERT_DIR"} {
+					t.Setenv(key, "")
+					g.Expect(os.Unsetenv(key)).To(gomega.Succeed())
+				}
+				raw.ExtraCACertFile, raw.ExtraCACertDir = tc.file, tc.dir
+			} else {
+				t.Setenv("MODAL_EXTRA_CA_CERT_FILE", tc.file)
+				t.Setenv("MODAL_EXTRA_CA_CERT_DIR", tc.dir)
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, nil))
+			profile := getProfile("test", config{"test": raw})
+			client := &Client{anonymous: true, logger: logger, serverWarningLogger: newServerWarningLogger(logger)}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			conn, stub, err := newClient(ctx, profile, client, nil, nil)
+			g.Expect(err).NotTo(gomega.HaveOccurred())
+			defer func() { _ = conn.Close() }()
+			if !tc.trusted {
+				g.Expect(conn.Invoke(ctx, pb.ModalClient_BlobGet_FullMethodName, &pb.BlobGetRequest{}, &pb.BlobGetResponse{})).
+					To(gomega.MatchError(gomega.ContainSubstring("certificate signed by unknown authority")))
+				if tc.file != "" {
+					g.Expect(logs.String()).To(gomega.ContainSubstring("Ignoring MODAL_EXTRA_CA_CERT_FILE"))
+				}
+				return
+			}
+			data, err := blobDownload(ctx, stub, logger, profile, "bl-local")
+			g.Expect(err).NotTo(gomega.HaveOccurred())
+			g.Expect(string(data)).To(gomega.Equal("blob contents"))
+			blobID, err := blobUpload(ctx, stub, logger, profile, data)
+			g.Expect(err).NotTo(gomega.HaveOccurred())
+			g.Expect(blobID).To(gomega.Equal("bl-local"))
+		})
+	}
+}
 
 func TestClientWithLogger(t *testing.T) {
 	g := gomega.NewWithT(t)

@@ -281,7 +281,7 @@ func (f *Function) createInput(ctx context.Context, args []any, kwargs map[strin
 	}
 	var argsBlobID *string
 	if shouldUpload(len(argsBytes), maxObjectSize, maxAsyncObjectSize, invocationType) {
-		blobID, err := blobUpload(ctx, f.client.cpClient, f.client.logger, argsBytes)
+		blobID, err := blobUpload(ctx, f.client.cpClient, f.client.logger, f.client.profile, argsBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -799,9 +799,9 @@ func (f *Function) createRemoteInvocation(ctx context.Context, input *pb.Functio
 		if err != nil {
 			return nil, err
 		}
-		return createInputPlaneInvocation(ctx, ipClient, f.client.logger, f.FunctionID, input)
+		return createInputPlaneInvocation(ctx, ipClient, f.client.logger, f.client.profile, f.FunctionID, input)
 	}
-	return createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.FunctionID, input, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_SYNC)
+	return createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.client.profile, f.FunctionID, input, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_SYNC)
 }
 
 // Spawn starts running a single input on a remote Function.
@@ -814,7 +814,7 @@ func (f *Function) Spawn(ctx context.Context, args []any, kwargs map[string]any)
 	if err != nil {
 		return nil, err
 	}
-	invocation, err := createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.FunctionID, input, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_ASYNC)
+	invocation, err := createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.client.profile, f.FunctionID, input, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_ASYNC)
 	if err != nil {
 		return nil, err
 	}

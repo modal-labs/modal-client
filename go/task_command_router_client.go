@@ -323,8 +323,7 @@ func initTaskCommandRouterClient(
 		logger.WarnContext(ctx, "Using insecure TLS (skip certificate verification) for task command router")
 		creds = insecure.NewCredentials()
 	} else {
-		creds = credentials.NewTLS(&tls.Config{})
-
+		creds = credentials.NewTLS(&tls.Config{RootCAs: profile.extraCARoots(ctx, logger, nil)})
 	}
 
 	client, err := newTaskCommandRouterClient(commandRouterParams{

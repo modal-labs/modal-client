@@ -19,6 +19,8 @@ interface Config {
     environment?: string;
     image_builder_version?: string;
     loglevel?: string;
+    extra_ca_cert_file?: string;
+    extra_ca_cert_dir?: string;
     sandbox_v2?: boolean | string;
     active?: boolean;
   };
@@ -39,6 +41,8 @@ export interface Profile {
   environment?: string;
   imageBuilderVersion?: string;
   logLevel?: string;
+  extraCACertFile?: string;
+  extraCACertDir?: string;
   /** Parsed from MODAL_MAX_THROTTLE_WAIT. null means unlimited. */
   maxThrottleWaitSecs?: number;
   /**
@@ -150,6 +154,10 @@ export function getProfile(profileName?: string): Profile {
       process.env["MODAL_IMAGE_BUILDER_VERSION"] ||
       profileData.image_builder_version,
     logLevel: process.env["MODAL_LOGLEVEL"] || profileData.loglevel,
+    extraCACertFile:
+      process.env["MODAL_EXTRA_CA_CERT_FILE"] ?? profileData.extra_ca_cert_file,
+    extraCACertDir:
+      process.env["MODAL_EXTRA_CA_CERT_DIR"] ?? profileData.extra_ca_cert_dir,
     maxThrottleWaitSecs: (() => {
       const val = process.env["MODAL_MAX_THROTTLE_WAIT"];
       if (!val) return undefined;

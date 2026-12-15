@@ -4,10 +4,14 @@ import builtins
 import datetime
 import ipaddress
 import pytest
+import socket
 import ssl
+import threading
 import time
 import urllib.parse
 import warnings
+from collections import OrderedDict
+from contextlib import closing, nullcontext
 from unittest import mock
 
 import grpclib.client
@@ -20,6 +24,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from google.protobuf.any_pb2 import Any
 from grpclib import GRPCError, Status
+from grpclib.health.service import Health
+from grpclib.health.v1.health_grpc import HealthStub
+from grpclib.health.v1.health_pb2 import HealthCheckRequest, HealthCheckResponse
+from grpclib.server import Server
 
 import modal
 from modal import __version__
@@ -39,6 +47,104 @@ from modal.exception import ClientClosed, ConnectionError, InvalidError, Service
 from modal_proto import api_grpc, api_pb2, task_command_router_pb2
 
 from .supports.skip import skip_windows_unix_socket
+from .supports.tls import make_tls_server_context
+
+
+@pytest.fixture
+def isolated_grpc_ssl_context_cache(monkeypatch):
+    monkeypatch.setattr(ModalChannel, "_ssl_context_cache", OrderedDict())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_grpc_ssl_context_cache")
+@pytest.mark.parametrize(
+    ("ca_env", "trust_source"),
+    [
+        (None, "bundled"),
+        ("MODAL_EXTRA_CA_CERT_FILE", "override"),
+        ("MODAL_EXTRA_CA_CERT_DIR", "override"),
+        ("MODAL_EXTRA_CA_CERT_FILE", "bundled"),
+        ("MODAL_EXTRA_CA_CERT_DIR", "bundled"),
+        ("MODAL_EXTRA_CA_CERT_FILE", "both"),
+        ("MODAL_EXTRA_CA_CERT_FILE", "untrusted"),
+        ("SSL_CERT_FILE", "untrusted"),
+        ("SSL_CERT_DIR", "untrusted"),
+    ],
+)
+async def test_https_channel_ca_trust(tmp_path, monkeypatch, ca_env, trust_source):
+    context = make_tls_server_context(tmp_path, monkeypatch, ca_env, trust_source)
+    context.set_alpn_protocols(["h2"])
+    server = Server([Health()])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        await server.start(sock=sock, ssl=context)
+        server_url = f"https://127.0.0.1:{port}"
+        channel = create_channel(server_url)
+        try:
+            with pytest.raises(ssl.SSLCertVerificationError) if trust_source == "untrusted" else nullcontext():
+                response = await HealthStub(channel).Check(HealthCheckRequest(), timeout=5)
+                assert response.status == HealthCheckResponse.SERVING
+            if trust_source == "untrusted":
+                monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
+                with pytest.raises(
+                    ConnectionError, match="TLS certificate verification failed: .*MODAL_EXTRA_CA_CERT_FILE"
+                ) as exc:
+                    await create_channel_with_fallbacks(server_url)
+                assert isinstance(exc.value.__cause__, ssl.SSLCertVerificationError)
+                assert exc.value.__cause__.verify_message in str(exc.value)
+        finally:
+            channel.close()
+            server.close()
+            await server.wait_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_grpc_ssl_context_cache")
+async def test_https_channel_reuses_ca_trust_for_same_paths(tmp_path, monkeypatch):
+    context = make_tls_server_context(tmp_path, monkeypatch, "MODAL_EXTRA_CA_CERT_FILE", "override")
+    context.set_alpn_protocols(["h2"])
+    server = Server([Health()])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        await server.start(sock=sock, ssl=context)
+        try:
+            server_url = f"https://127.0.0.1:{port}"
+            with closing(create_channel(server_url)) as channel:
+                response = await HealthStub(channel).Check(HealthCheckRequest(), timeout=5)
+                assert response.status == HealthCheckResponse.SERVING
+
+            (tmp_path / "server" / "ca.pem").unlink()
+            with closing(create_channel(server_url)) as channel:
+                response = await HealthStub(channel).Check(HealthCheckRequest(), timeout=5)
+                assert response.status == HealthCheckResponse.SERVING
+
+            monkeypatch.delenv("MODAL_EXTRA_CA_CERT_FILE")
+            with closing(create_channel(server_url)) as channel, pytest.raises(ssl.SSLCertVerificationError):
+                await HealthStub(channel).Check(HealthCheckRequest(), timeout=5)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("isolated_grpc_ssl_context_cache")
+async def test_https_channel_ca_trust_cache_allows_concurrent_loads(monkeypatch):
+    barrier = threading.Barrier(2, timeout=5)
+
+    def load_extra_ca_certs(*args):
+        barrier.wait()
+
+    load_certs = mock.Mock(side_effect=load_extra_ca_certs)
+    monkeypatch.setattr("modal._utils.grpc_utils.load_extra_ca_certs", load_certs)
+
+    async def create_https_channel():
+        create_channel("https://localhost").close()
+
+    await asyncio.gather(*(asyncio.to_thread(asyncio.run, create_https_channel()) for _ in range(2)))
+    await create_https_channel()
+    assert load_certs.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -741,7 +847,7 @@ async def test_create_channel_with_fallbacks_all_unreachable(monkeypatch):
     from modal.exception import ConnectionError as ModalConnectionError
 
     monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
-    with pytest.raises(ModalConnectionError):
+    with pytest.raises(ModalConnectionError, match=r"^Could not connect to the Modal server\.$"):
         await create_channel_with_fallbacks("https://xyz.invalid,https://abc.invalid", stagger_delay=0)
 
 

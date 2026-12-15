@@ -4,21 +4,99 @@ package modal
 // from ~/.modal.toml or environment variables.
 
 import (
+	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
 
+var hashedCACertName = regexp.MustCompile(`^[0-9a-f]{8}\.[0-9]+$`)
+var warnedCAPaths sync.Map
+
+func warnInvalidCAPath(ctx context.Context, logger *slog.Logger, source, path string, err error) {
+	if _, loaded := warnedCAPaths.LoadOrStore([2]string{source, path}, true); !loaded {
+		logger.WarnContext(ctx, "Ignoring "+source, "path", path, "error", err)
+	}
+}
+
+func (p Profile) extraCARoots(ctx context.Context, logger *slog.Logger, base *x509.CertPool) *x509.CertPool {
+	file, dir := p.ExtraCACertFile, p.ExtraCACertDir
+	if file == "" && dir == "" {
+		return nil
+	}
+
+	var roots *x509.CertPool
+	added := false
+	add := func(path string) error {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("not a regular file")
+		}
+		pem, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if roots == nil {
+			if base != nil {
+				roots = base.Clone()
+			} else {
+				roots, err = x509.SystemCertPool()
+				if err != nil {
+					return err
+				}
+			}
+		}
+		if !roots.AppendCertsFromPEM(pem) {
+			return fmt.Errorf("no PEM certificates found")
+		}
+		added = true
+		return nil
+	}
+	if file != "" {
+		if err := add(file); err != nil {
+			warnInvalidCAPath(ctx, logger, "MODAL_EXTRA_CA_CERT_FILE", file, err)
+		}
+	}
+	if dir != "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			warnInvalidCAPath(ctx, logger, "MODAL_EXTRA_CA_CERT_DIR", dir, err)
+		} else {
+			for _, entry := range entries {
+				if name := entry.Name(); hashedCACertName.MatchString(name) {
+					path := filepath.Join(dir, name)
+					if err := add(path); err != nil {
+						warnInvalidCAPath(ctx, logger, "certificate in MODAL_EXTRA_CA_CERT_DIR", path, err)
+					}
+				}
+			}
+		}
+	}
+	if !added {
+		return nil
+	}
+	return roots
+}
+
 // Profile holds a fully-resolved configuration ready for use by the client.
 type Profile struct {
+	ExtraCACertFile   string
+	ExtraCACertDir    string
 	ServerURL         string
 	TokenID           string
 	TokenSecret       string
@@ -85,6 +163,8 @@ func (p Profile) isLocalhost() bool {
 
 // rawProfile mirrors the TOML structure on disk.
 type rawProfile struct {
+	ExtraCACertFile     string `toml:"extra_ca_cert_file"`
+	ExtraCACertDir      string `toml:"extra_ca_cert_dir"`
 	ServerURL           string `toml:"server_url"`
 	TokenID             string `toml:"token_id"`
 	TokenSecret         string `toml:"token_secret"`
@@ -194,6 +274,8 @@ func getProfile(name string, cfg config) Profile {
 	}
 
 	return Profile{
+		ExtraCACertFile:     envOrProfile("MODAL_EXTRA_CA_CERT_FILE", raw.ExtraCACertFile),
+		ExtraCACertDir:      envOrProfile("MODAL_EXTRA_CA_CERT_DIR", raw.ExtraCACertDir),
 		ServerURL:           serverURL,
 		TokenID:             tokenID,
 		TokenSecret:         tokenSecret,
@@ -220,6 +302,13 @@ func parseBooleanFlag(s string) bool {
 	default:
 		return true
 	}
+}
+
+func envOrProfile(key, profileValue string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	return profileValue
 }
 
 func firstNonEmpty(values ...string) string {

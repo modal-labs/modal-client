@@ -16,13 +16,226 @@ import {
   RPCStatus,
 } from "../proto/modal_proto/api";
 import { Any } from "../proto/google/protobuf/any";
-import { connectivityState } from "@grpc/grpc-js";
+import { connectivityState, ServerCredentials } from "@grpc/grpc-js";
 import { connectFirst } from "../src/client";
+import { blobDownload, blobUpload } from "../src/blob";
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import {
+  createServer as createHttpsServer,
+  globalAgent as globalHttpsAgent,
+} from "node:https";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import jwt from "jsonwebtoken";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+
+test("adds extra CA file and directory trust for gRPC and blobs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "modal-extra-ca-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const certPath = join(dir, "ca.pem");
+  const keyPath = join(dir, "key.pem");
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-new",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "1",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=IP:127.0.0.1",
+      "-keyout",
+      keyPath,
+      "-out",
+      certPath,
+    ],
+    { stdio: "ignore" },
+  );
+  const hash = execFileSync(
+    "openssl",
+    ["x509", "-in", certPath, "-subject_hash", "-noout"],
+    { encoding: "utf8" },
+  ).trim();
+  symlinkSync("ca.pem", join(dir, `${hash}.0`));
+  const cert = readFileSync(certPath);
+  const key = readFileSync(keyPath);
+  const http = createHttpsServer({ cert, key }, async (req, res) => {
+    if (req.method === "PUT") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const uploaded = Buffer.concat(chunks).toString();
+      res.writeHead(uploaded === "blob contents" ? 204 : 400).end();
+    } else {
+      res.end("blob contents");
+    }
+  });
+  await once(http.listen(0, "127.0.0.1"), "listening");
+  onTestFinished(() => {
+    http.closeAllConnections();
+    http.close();
+  });
+  const httpPort = (http.address() as net.AddressInfo).port;
+  let httpURL = `https://127.0.0.1:${httpPort}`;
+  const server = createServer();
+  server.add(
+    {
+      ...ModalClientDefinition,
+      methods: {
+        authTokenGet: ModalClientDefinition.methods.authTokenGet,
+        blobGet: ModalClientDefinition.methods.blobGet,
+        blobCreate: ModalClientDefinition.methods.blobCreate,
+      },
+    },
+    {
+      authTokenGet: async () => ({ token: "token" }),
+      blobGet: async () => ({ downloadUrl: httpURL }),
+      blobCreate: async () => ({ uploadUrl: httpURL, blobId: "bl-local" }),
+    },
+  );
+  const port = await server.listen(
+    "127.0.0.1:0",
+    ServerCredentials.createSsl(null, [{ private_key: key, cert_chain: cert }]),
+  );
+  onTestFinished(() => server.forceShutdown());
+
+  const logger = { ...noopLogger, warn: vi.fn() };
+  vi.stubEnv("MODAL_SERVER_URL", `https://127.0.0.1:${port}`);
+  const connect = (Client = ModalClient) =>
+    new Client({
+      accessToken: "test-token",
+      logger,
+      maxRetries: 0,
+    });
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", "");
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", "");
+  await expect(
+    connect().cpClient.blobGet({ blobId: "bl-local" }),
+  ).rejects.toThrow(/self.signed certificate/i);
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", join(dir, "missing"));
+  await expect(
+    connect().cpClient.blobGet({ blobId: "bl-local" }),
+  ).rejects.toThrow(/self.signed certificate/i);
+  expect(logger.warn).toHaveBeenCalledWith(
+    "Ignoring MODAL_EXTRA_CA_CERT_FILE",
+    "path",
+    join(dir, "missing"),
+    "error",
+    expect.any(Error),
+  );
+
+  for (const [file, directory] of [
+    [certPath, ""],
+    ["", dir],
+    [certPath, dir],
+  ]) {
+    vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", file);
+    vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", directory);
+    const client = connect();
+    try {
+      const data = await blobDownload(
+        client.cpClient,
+        client.profile,
+        "bl-local",
+      );
+      expect(Buffer.from(data).toString()).toBe("blob contents");
+      await expect(
+        blobUpload(client.cpClient, client.profile, data),
+      ).resolves.toBe("bl-local");
+    } finally {
+      client.close();
+    }
+  }
+  const configPath = join(dir, "modal.toml");
+  writeFileSync(
+    configPath,
+    `[trusted]\nextra_ca_cert_file = ${JSON.stringify(certPath)}\nextra_ca_cert_dir = ${JSON.stringify(dir)}\n`,
+  );
+  vi.stubEnv("MODAL_CONFIG_PATH", configPath);
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", undefined);
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", undefined);
+  vi.resetModules();
+  const { ModalClient: ProfileClient } = await import("../src/client");
+  vi.stubEnv("MODAL_PROFILE", "trusted");
+  const trustedClient = connect(ProfileClient);
+  vi.stubEnv("MODAL_PROFILE", "other");
+  const otherClient = connect(ProfileClient);
+  try {
+    const data = await blobDownload(
+      trustedClient.cpClient,
+      trustedClient.profile,
+      "bl-local",
+    );
+    expect(Buffer.from(data).toString()).toBe("blob contents");
+    await expect(
+      blobUpload(trustedClient.cpClient, trustedClient.profile, data),
+    ).resolves.toBe("bl-local");
+    await expect(
+      otherClient.cpClient.blobGet({ blobId: "bl-local" }),
+    ).rejects.toThrow(/self.signed certificate/i);
+  } finally {
+    trustedClient.close();
+    otherClient.close();
+    vi.resetModules();
+  }
+
+  if (!process.versions.deno && !process.versions.bun) {
+    const proxy = createHttpServer();
+    const connectTargets: string[] = [];
+    const sockets = new Set<net.Socket>();
+    proxy.on("connect", (req, socket) => {
+      connectTargets.push(req.url!);
+      const upstream = net.connect(httpPort, "127.0.0.1", () => {
+        socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        upstream.pipe(socket).pipe(upstream);
+      });
+      sockets.add(upstream);
+      socket.on("close", () => upstream.destroy());
+    });
+    await once(proxy.listen(0, "127.0.0.1"), "listening");
+    const proxyPort = (proxy.address() as net.AddressInfo).port;
+    const proxyOptions = globalHttpsAgent.options as {
+      proxyEnv?: NodeJS.ProcessEnv;
+    };
+    const savedProxyEnv = proxyOptions.proxyEnv;
+    proxyOptions.proxyEnv = { HTTPS_PROXY: `http://127.0.0.1:${proxyPort}` };
+    httpURL = "https://127.0.0.1:1";
+    vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", certPath);
+    const client = connect();
+    try {
+      const data = await blobDownload(
+        client.cpClient,
+        client.profile,
+        "bl-local",
+      );
+      expect(Buffer.from(data).toString()).toBe("blob contents");
+      await expect(
+        blobUpload(client.cpClient, client.profile, data),
+      ).resolves.toBe("bl-local");
+      expect(connectTargets).toEqual(["127.0.0.1:1", "127.0.0.1:1"]);
+    } finally {
+      client.close();
+      proxyOptions.proxyEnv = savedProxyEnv;
+      for (const socket of sockets) socket.destroy();
+      proxy.close();
+    }
+  }
+}, 20_000);
 
 // --- helpers for RPCRetryPolicy tests ---
 

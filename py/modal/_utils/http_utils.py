@@ -13,23 +13,13 @@ from .async_utils import on_shutdown
 
 
 def _http_client_with_tls(timeout: float | None) -> "ClientSession":
-    """Create a new HTTP client session with standard, bundled TLS certificates.
-
-    This is necessary to prevent client issues on some system where Python does
-    not come pre-installed with specific TLS certificates that are necessary to
-    connect to AWS S3 bucket URLs.
-
-    Specifically: the error "unable to get local issuer certificate" when making
-    an aiohttp request.
-    """
-    import ssl
-
-    import certifi
+    """Create an HTTP session using the SDK's TLS trust settings."""
     from aiohttp import ClientSession, ClientTimeout, TCPConnector
 
     from .proxy_support import get_proxy_url
+    from .ssl_utils import create_client_ssl_context
 
-    ssl_context = ssl.create_default_context(cafile=certifi.where())
+    ssl_context = create_client_ssl_context()
 
     connector: TCPConnector
     proxy_url = get_proxy_url(None, use_ssl=True)

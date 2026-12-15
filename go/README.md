@@ -63,6 +63,15 @@ OpenTelemetry, DataDog, and others. See the
 
 Go 1.25 or later.
 
+## TLS certificate trust
+
+To trust a private CA for the Modal API and HTTPS data transfers, set
+`MODAL_EXTRA_CA_CERT_FILE` to a PEM bundle or `MODAL_EXTRA_CA_CERT_DIR` to an
+OpenSSL-hashed certificate directory (`openssl rehash /path/to/certs`).
+You can also set `extra_ca_cert_file` or `extra_ca_cert_dir` in your
+`.modal.toml` profile. Environment variables take precedence. Either or both
+settings add trust without replacing the Go client's default roots.
+
 ## Documentation
 
 See the main [Modal documentation](https://modal.com/docs) and

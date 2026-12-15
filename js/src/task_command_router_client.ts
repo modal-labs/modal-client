@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout } from "timers/promises";
+import { grpcTLSCredentials } from "./tls";
 import {
   CallOptions,
   Client,
@@ -567,7 +568,7 @@ export class TaskCommandRouterClientImpl {
         serverUrl,
         insecure
           ? ChannelCredentials.createInsecure()
-          : ChannelCredentials.createSsl(),
+          : grpcTLSCredentials(profile, logger),
         channelConfig,
       );
 

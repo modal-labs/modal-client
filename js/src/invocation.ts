@@ -19,6 +19,7 @@ import {
 import { cborDecode } from "./serialization";
 import { blobDownload } from "./blob";
 import type { Logger } from "./logger";
+import type { Profile } from "./config";
 
 // From: modal-client/modal/_utils/function_utils.py
 const outputsTimeoutMs = 55 * 1000;
@@ -42,15 +43,18 @@ export interface Invocation {
 export class ControlPlaneInvocation implements Invocation {
   private readonly cpClient: ModalGrpcClient;
   private readonly logger: Logger;
+  private readonly profile: Profile;
   readonly functionCallId: string;
 
   private constructor(
     cpClient: ModalGrpcClient,
     logger: Logger,
+    profile: Profile,
     functionCallId: string,
   ) {
     this.cpClient = cpClient;
     this.logger = logger;
+    this.profile = profile;
     this.functionCallId = functionCallId;
   }
 
@@ -75,6 +79,7 @@ export class ControlPlaneInvocation implements Invocation {
     return new ControlPlaneInvocation(
       client.cpClient,
       client.logger,
+      client.profile,
       functionMapResponse.functionCallId,
     );
   }
@@ -83,6 +88,7 @@ export class ControlPlaneInvocation implements Invocation {
     return new ControlPlaneInvocation(
       client.cpClient,
       client.logger,
+      client.profile,
       functionCallId,
     );
   }
@@ -94,6 +100,7 @@ export class ControlPlaneInvocation implements Invocation {
     return await pollFunctionOutput(
       this.cpClient,
       this.logger,
+      this.profile,
       (timeoutMs: number) => this.#getOutput(timeoutMs, clearOnSuccess),
       timeoutMs,
     );
@@ -122,6 +129,7 @@ export class InputPlaneInvocation implements Invocation {
   private readonly cpClient: ModalGrpcClient;
   private readonly ipClient: ModalGrpcClient;
   private readonly logger: Logger;
+  private readonly profile: Profile;
   private readonly functionId: string;
   private readonly input: FunctionPutInputsItem;
   private attemptToken: string;
@@ -130,6 +138,7 @@ export class InputPlaneInvocation implements Invocation {
     cpClient: ModalGrpcClient,
     ipClient: ModalGrpcClient,
     logger: Logger,
+    profile: Profile,
     functionId: string,
     input: FunctionPutInputsItem,
     attemptToken: string,
@@ -137,6 +146,7 @@ export class InputPlaneInvocation implements Invocation {
     this.cpClient = cpClient;
     this.ipClient = ipClient;
     this.logger = logger;
+    this.profile = profile;
     this.functionId = functionId;
     this.input = input;
     this.attemptToken = attemptToken;
@@ -162,6 +172,7 @@ export class InputPlaneInvocation implements Invocation {
       client.cpClient,
       ipClient,
       client.logger,
+      client.profile,
       functionId,
       functionPutInputsItem,
       attemptStartResponse.attemptToken,
@@ -174,6 +185,7 @@ export class InputPlaneInvocation implements Invocation {
         return await pollFunctionOutput(
           this.cpClient,
           this.logger,
+          this.profile,
           (timeoutMs: number) => this.#getOutput(timeoutMs),
           timeoutMs,
         );
@@ -237,6 +249,7 @@ type GetOutput = (
 async function pollFunctionOutput(
   cpClient: ModalGrpcClient,
   logger: Logger,
+  profile: Profile,
   getOutput: GetOutput,
   timeoutMs?: number,
 ): Promise<any> {
@@ -249,7 +262,12 @@ async function pollFunctionOutput(
   while (true) {
     const output = await getOutput(pollTimeoutMs);
     if (output) {
-      return await processResult(cpClient, output.result, output.dataFormat);
+      return await processResult(
+        cpClient,
+        profile,
+        output.result,
+        output.dataFormat,
+      );
     }
 
     if (timeoutMs !== undefined) {
@@ -265,6 +283,7 @@ async function pollFunctionOutput(
 
 async function processResult(
   cpClient: ModalGrpcClient,
+  profile: Profile,
   result: GenericResult | undefined,
   dataFormat: DataFormat,
 ): Promise<unknown> {
@@ -276,7 +295,7 @@ async function processResult(
   if (result.data !== undefined) {
     data = result.data;
   } else if (result.dataBlobId) {
-    data = await blobDownload(cpClient, result.dataBlobId);
+    data = await blobDownload(cpClient, profile, result.dataBlobId);
   }
 
   switch (result.status) {
