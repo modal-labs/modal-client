@@ -9,6 +9,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - Adds `tell()` and `seek()` to Sandbox.exec stdout and stderr readers to get and set the current byte offset of the reader
 - It's now possible to reattach to a previously started `Sandbox.exec()` using `sandbox.processes.get(process_id)`, where process_id is the identifier returned by `exec_process.object_id`.
 - The Python SDK and Modal CLI support additional CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, and through the corresponding `.modal.toml` settings.
+- `modal shell` and Sandbox commands such as `Sandbox.exec()` now verify certificates using the same trusted CAs as the rest of the client, including any added with `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`. They previously used the system CA store.
 - `modal server deploy` accepts `--compute-region` to restrict the regions where the Server's containers can run, and `--routing-region` as the name of the option for the region that requests are routed through. `--region` still works as an alias of `--routing-region`.
 - Use `encryption_key` when creating or mounting a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. The old `_experimental_encryption_key` argument still works but emits a deprecation warning.
 - Added `Sandbox.events.fetch()` and `Sandbox.events.tail()` to inspect exec, TCP, and HTTP activity in a Sandbox.

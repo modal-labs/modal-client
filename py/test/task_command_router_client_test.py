@@ -5,14 +5,19 @@ Unit tests for task command router client.
 
 import asyncio
 import pytest
+import socket
 import time
 from unittest.mock import AsyncMock, Mock
 
 import pytest_asyncio
 from grpclib import GRPCError, Status
 from grpclib.exceptions import StreamTerminatedError
+from grpclib.health.service import Health
+from grpclib.server import Server
 
+from modal._utils import async_utils
 from modal._utils.grpc_utils import ModalChannel
+from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV
 from modal.client import _Client
 from modal.exception import (
     AuthError,
@@ -24,8 +29,11 @@ from modal.exception import (
     ServiceError,
     TimeoutError as ModalTimeoutError,
 )
+from modal.sandbox import _task_command_router_client
 from modal.sandbox._task_command_router_client import TaskCommandRouterClient, call_with_retries_on_transient_errors
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
+
+from .supports.tls import make_tls_server_context
 
 
 async def _unexpected_fetch_access():
@@ -203,6 +211,32 @@ async def test_connect_rejects_http_for_non_localhost_server_client():
         await TaskCommandRouterClient._connect(
             server_client, "ta-123", "http://router.example:4321", "jwt", fetch_access=_unexpected_fetch_access
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("ca_env", "trust_source"), [(None, "bundled"), (SANDBOX_EGRESS_CA_CERT_FILE_ENV, "override")])
+async def test_connect_trusts_certifi_and_configured_cas(tmp_path, monkeypatch, ca_env, trust_source):
+    monkeypatch.setattr(_task_command_router_client, "_shared_verifying_ssl_context_instance", None)
+    monkeypatch.setattr(async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
+    context = make_tls_server_context(tmp_path, monkeypatch, ca_env, trust_source)
+    context.set_alpn_protocols(["h2"])
+    server = Server([Health()])
+    server_client = _Client("https://api.modal.com", api_pb2.CLIENT_TYPE_CLIENT, credentials=None)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        url = f"https://127.0.0.1:{sock.getsockname()[1]}"
+        await server.start(sock=sock, ssl=context)
+        try:
+            router = await TaskCommandRouterClient.connect(
+                server_client,
+                "ta-123",
+                _unexpected_fetch_access,
+                access=api_pb2.CommandRouterAccess(url=url, jwt="jwt"),
+            )
+            await router.close()
+        finally:
+            server.close()
+            await server.wait_closed()
 
 
 @pytest.mark.asyncio

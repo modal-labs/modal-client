@@ -43,6 +43,7 @@ from .._utils.grpc_utils import (
     listen_for_server_warnings,
 )
 from .._utils.idle_countdown import IdleCountdown
+from .._utils.ssl_utils import create_client_ssl_context
 
 STREAMING_STDIN_CHUNK_SIZE = 256 * 1024
 
@@ -60,16 +61,16 @@ _shared_verifying_ssl_context_instance: ssl.SSLContext | None = None
 
 
 def _shared_verifying_ssl_context() -> ssl.SSLContext:
-    """Process-wide TLS context that verifies certificates against the system CAs.
+    """Process-wide TLS context that verifies certificates against certifi and Modal's configured CAs.
 
-    Creating a context parses the system CA bundle while holding the GIL, so one
+    Creating a context parses the CA bundle while holding the GIL, so one
     per channel blocks the event loop when many Sandboxes connect at once. Every
     Sandbox's command router channel shares this context, so it must never be
     modified; a change would apply to every connection in the process.
     """
     global _shared_verifying_ssl_context_instance
     if _shared_verifying_ssl_context_instance is None:
-        _shared_verifying_ssl_context_instance = ssl.create_default_context()
+        _shared_verifying_ssl_context_instance = create_client_ssl_context()
     return _shared_verifying_ssl_context_instance
 
 
