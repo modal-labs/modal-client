@@ -595,6 +595,7 @@ async def _map_invocation_inputplane(
     assert function._input_plane_url, "_map_invocation_inputplane should only be used for input-plane backed functions"
 
     input_plane_stub = await client._get_stub(function._input_plane_url)
+    blob_target = function._function_blob_target()
 
     # Required for _create_input.
     assert client._stub, "Client must be hydrated with a stub for _map_invocation_inputplane"
@@ -674,6 +675,7 @@ async def _map_invocation_inputplane(
             client._stub,
             idx=idx,
             function=function,
+            blob_target=blob_target,
         )
         return api_pb2.MapStartOrContinueItem(input=put_item)
 
@@ -883,7 +885,13 @@ async def _map_invocation_inputplane(
 
     async def fetch_output(item: api_pb2.FunctionGetOutputsItem) -> tuple[int, Any]:
         try:
-            output = await _process_result(item.result, item.data_format, client._stub, client)
+            output = await _process_result(
+                item.result,
+                item.data_format,
+                client._stub,
+                client,
+                blob_target=blob_target,
+            )
         except Exception as e:
             if return_exceptions:
                 output = e

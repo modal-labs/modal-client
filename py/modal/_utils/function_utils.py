@@ -42,6 +42,7 @@ from ..retries import Retries
 from .blob_utils import (
     MAX_ASYNC_OBJECT_SIZE_BYTES,
     MAX_OBJECT_SIZE_BYTES,
+    FunctionBlobTarget,
     blob_download,
     blob_upload_with_results,
 )
@@ -448,6 +449,7 @@ async def _stream_function_call_data(
     function_call_id: str | None,
     variant: Literal["data_in", "data_out"],
     attempt_token: str | None = None,
+    blob_target: FunctionBlobTarget | None = None,
 ) -> AsyncGenerator[Any, None]:
     """Read from the `data_in` or `data_out` stream of a function call."""
     if not function_call_id and not attempt_token:
@@ -481,7 +483,7 @@ async def _stream_function_call_data(
                 if chunk.index <= last_index:
                     continue
                 if chunk.data_blob_id:
-                    message_bytes = await blob_download(chunk.data_blob_id, client._stub)
+                    message_bytes = await blob_download(chunk.data_blob_id, blob_target or client._stub)
                 else:
                     message_bytes = chunk.data
                 if variant == "data_out" and chunk.data_format == api_pb2.DATA_FORMAT_PICKLE and not pickle_allowed():
@@ -540,9 +542,15 @@ _PICKLED_RESULT_DISABLED_MESSAGE = (
 )
 
 
-async def _process_result(result: api_pb2.GenericResult, data_format: int, stub, client=None):
+async def _process_result(
+    result: api_pb2.GenericResult,
+    data_format: int,
+    stub,
+    client=None,
+    blob_target: FunctionBlobTarget | None = None,
+):
     if result.WhichOneof("data_oneof") == "data_blob_id":
-        data = await blob_download(result.data_blob_id, stub)
+        data = await blob_download(result.data_blob_id, blob_target or stub)
     else:
         data = result.data
 
@@ -633,6 +641,7 @@ async def _create_input(
     function: "modal._functions._Function",
     idx: int | None = None,
     function_call_invocation_type: "api_pb2.FunctionCallInvocationType.ValueType | None" = None,
+    blob_target: FunctionBlobTarget | None = None,
 ) -> api_pb2.FunctionPutInputsItem:
     """Serialize function arguments and create a FunctionInput protobuf,
     uploading to blob storage if needed.
@@ -663,7 +672,7 @@ async def _create_input(
     if should_upload(
         len(args_serialized), max_object_size_bytes, max_async_object_size_bytes, function_call_invocation_type
     ):
-        args_blob_id, blob_upload_results = await blob_upload_with_results(args_serialized, stub)
+        args_blob_id, blob_upload_results = await blob_upload_with_results(args_serialized, blob_target or stub)
         return api_pb2.FunctionPutInputsItem(
             input=api_pb2.FunctionInput(
                 args_blob_id=args_blob_id,

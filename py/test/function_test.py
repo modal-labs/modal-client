@@ -21,6 +21,7 @@ from modal import App, Image, Proxy, asgi_app, batched, fastapi_endpoint
 from modal._function_variants import _FunctionOptionsInfo, _list_function_variants
 from modal._functions import MAX_INTERNAL_FAILURE_COUNT
 from modal._partial_function import MAX_MAX_BATCH_SIZE
+from modal._serialization import deserialize, serialize, serialize_data_format
 from modal._utils.async_utils import synchronize_api, synchronizer
 from modal._vendor import cloudpickle
 from modal.client import Client
@@ -39,7 +40,7 @@ from modal.functions import Function, FunctionCall
 from modal.runner import deploy_app
 from modal.types import CloudBucketMountInfo, FunctionInfo, VolumeMountInfo
 from modal_proto import api_pb2
-from test.conftest import GrpcErrorAndCount, MockClientServicer
+from test.conftest import GrpcErrorAndCount, MockClientServicer, servicer_factory
 from test.helpers import deploy_app_externally
 
 app = App(include_source=False)
@@ -642,6 +643,48 @@ def test_map_input_plane(client, servicer, slow_put_inputs):
         assert set(dummy_modal.map([5, 2], [4, 3], order_outputs=False)) == {13, 41}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "call, upload_enabled, regional_outputs, rpcs",
+    [
+        ("remote", True, False, [["FunctionBlobCreate"], ["BlobGet"]]),
+        ("deserialized", True, True, [["FunctionBlobCreate", "FunctionBlobGet"], []]),
+        ("error", False, True, [["FunctionBlobGet"], ["BlobCreate"]]),
+        ("map", True, False, [["FunctionBlobCreate"], ["BlobGet"]]),
+        ("map", True, True, [["FunctionBlobCreate", "FunctionBlobGet"], []]),
+        ("map", False, True, [["FunctionBlobGet"], ["BlobCreate"]]),
+        ("spawn", True, False, [[], ["BlobCreate", "BlobGet"]]),
+    ],
+)
+async def test_input_plane_function_blobs(
+    client, servicer, blob_server, credentials, monkeypatch, call, upload_enabled, regional_outputs, rpcs
+):
+    servicer.regional_blobs_enabled = upload_enabled
+    servicer.max_object_size_bytes = 1
+    app = App(include_source=False)
+    dummy_modal = app.function(routing_region="us-east")(_pow2)
+    async with servicer_factory(blob_server, credentials) as input_plane:
+        monkeypatch.setattr(servicer, "client_addr", input_plane.client_addr)  # Advertised in function metadata.
+        servicer.use_blob_outputs = input_plane.use_blob_outputs = True
+        input_plane.regional_blob_outputs = regional_outputs
+        async with app.run.aio(client=client):
+            with servicer.intercept() as control_plane_ctx, input_plane.intercept() as input_plane_ctx:
+                if call == "map":
+                    assert [result async for result in dummy_modal.map.aio([3])] == [9]
+                elif call == "spawn":
+                    assert await (await dummy_modal.spawn.aio(3)).get.aio() == 9
+                elif call == "error":
+                    input_plane.function_body(lambda x: 1 / 0)
+                    with pytest.raises(ZeroDivisionError):
+                        await dummy_modal.remote.aio(3)
+                else:
+                    function = deserialize(serialize(dummy_modal), client) if call == "deserialized" else dummy_modal
+                    assert await function.remote.aio(3) == 9
+
+    names = ["FunctionBlobCreate", "FunctionBlobGet", "BlobCreate", "BlobGet"]
+    assert [[n for n in names for _ in c.get_requests(n)] for c in (input_plane_ctx, control_plane_ctx)] == rpcs
+
+
 def test_nested_map(client):
     app = App(include_source=False)
     dummy_modal = app.function()(dummy)
@@ -1128,6 +1171,23 @@ def test_generator_map_invalid_input_plane(client, servicer):
 
         with pytest.raises(InvalidError, match="A generator function cannot be called with"):
             later_gen_modal.for_each([1, 2, 3])
+
+
+def test_generator_input_plane_function_blob_chunk(client, servicer):
+    app = App(include_source=False)
+    later_gen_modal = app.function(routing_region="us-east")(later_gen)
+    servicer.blobs["fp-chunk:0"] = serialize_data_format("foo", api_pb2.DATA_FORMAT_PICKLE)
+    servicer.fc_data_out["bogus_attempt_token"].put_nowait(
+        api_pb2.DataChunk(data_format=api_pb2.DATA_FORMAT_PICKLE, data_blob_id="fp-chunk:0", index=1)
+    )
+    done = serialize_data_format(api_pb2.GeneratorDone(items_total=1), api_pb2.DATA_FORMAT_GENERATOR_DONE)
+    result = api_pb2.GenericResult(status=api_pb2.GenericResult.GENERIC_STATUS_SUCCESS, data=done)
+    output = api_pb2.FunctionGetOutputsItem(result=result, data_format=api_pb2.DATA_FORMAT_GENERATOR_DONE)
+    servicer.attempt_await_responses = [api_pb2.AttemptAwaitResponse(output=output)]
+
+    with app.run(client=client), servicer.intercept() as ctx:
+        assert list(later_gen_modal.remote_gen()) == ["foo"]
+        assert [req.function_id for req in ctx.get_requests("FunctionBlobGet")] == [later_gen_modal.object_id]
 
 
 @pytest.mark.asyncio

@@ -50,7 +50,11 @@ from ._utils.async_utils import (
     warn_if_generator_is_not_consumed,
 )
 from ._utils.auth_token_manager import _AuthTokenManager
-from ._utils.blob_utils import MAX_ASYNC_OBJECT_SIZE_BYTES, MAX_OBJECT_SIZE_BYTES
+from ._utils.blob_utils import (
+    MAX_ASYNC_OBJECT_SIZE_BYTES,
+    MAX_OBJECT_SIZE_BYTES,
+    FunctionBlobTarget,
+)
 from ._utils.deprecation import deprecation_warning
 from ._utils.function_utils import (
     ATTEMPT_TIMEOUT_GRACE_PERIOD,
@@ -359,6 +363,7 @@ class _InputPlaneInvocation:
         function_id: str,
         retry_policy: api_pb2.FunctionRetryPolicy,
         input_plane_region: str,
+        blob_target: FunctionBlobTarget,
     ):
         self.stub = stub
         self.client = client  # Used by the deserializer.
@@ -367,6 +372,7 @@ class _InputPlaneInvocation:
         self.function_id = function_id
         self.retry_policy = retry_policy
         self.input_plane_region = input_plane_region
+        self.blob_target = blob_target
 
     @staticmethod
     async def create(
@@ -383,13 +389,15 @@ class _InputPlaneInvocation:
 
         function_id = function.object_id
         control_plane_stub = client._stub
-        # Note: Blob upload is done on the control plane stub, not the input plane stub!
+        blob_target = function._function_blob_target()
+        # Uploads still need the control plane stub when regional uploads are disabled or unavailable.
         input_item = await _create_input(
             args,
             kwargs,
             control_plane_stub,
             function=function,
             function_call_invocation_type=function_call_invocation_type,
+            blob_target=blob_target,
         )
 
         request = api_pb2.AttemptStartRequest(
@@ -403,7 +411,14 @@ class _InputPlaneInvocation:
         attempt_token = response.attempt_token
 
         return _InputPlaneInvocation(
-            stub, attempt_token, client, input_item, function_id, response.retry_policy, input_plane_region
+            stub,
+            attempt_token,
+            client,
+            input_item,
+            function_id,
+            response.retry_policy,
+            input_plane_region,
+            blob_target,
         )
 
     async def run_function(self) -> Any:
@@ -432,7 +447,11 @@ class _InputPlaneInvocation:
             # If we have a final output, return.
             if await_response.output.result.status in TERMINAL_STATUSES:
                 return await _process_result(
-                    await_response.output.result, await_response.output.data_format, self.client._stub, self.client
+                    await_response.output.result,
+                    await_response.output.data_format,
+                    self.client._stub,
+                    self.client,
+                    blob_target=self.blob_target,
                 )
 
             # We have a failure (internal or application), so see if there are any retries left, and if so, retry.
@@ -454,7 +473,11 @@ class _InputPlaneInvocation:
 
             # No more retries left.
             return await _process_result(
-                await_response.output.result, await_response.output.data_format, self.client._stub, self.client
+                await_response.output.result,
+                await_response.output.data_format,
+                self.client._stub,
+                self.client,
+                blob_target=self.blob_target,
             )
 
     async def _retry_input(self, metadata: list[tuple[str, str]]) -> str:
@@ -479,6 +502,7 @@ class _InputPlaneInvocation:
                     function_call_id=None,
                     variant="data_out",
                     attempt_token=self.attempt_token,
+                    blob_target=self.blob_target,
                 ),
                 callable_to_agen(self.run_function),
             )
@@ -1698,6 +1722,7 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
         self._definition_id = metadata.definition_id
         self._input_plane_url = metadata.input_plane_url
         self._input_plane_region = metadata.input_plane_region
+        self._regional_blobs_enabled = metadata.regional_blobs_enabled
         # The server may pass back a larger max object size for some input plane users. This applies to input plane
         # users only - anyone using the control plane will get the standard limit.
         # There are some cases like FunctionPrecreate where this value is not set at all. We expect that this field
@@ -1740,6 +1765,16 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             _experimental_flash_urls=self._experimental_flash_urls,
             supported_input_formats=self._metadata.supported_input_formats if self._metadata else [],
             supported_output_formats=self._metadata.supported_output_formats if self._metadata else [],
+            regional_blobs_enabled=self._regional_blobs_enabled,
+        )
+
+    def _function_blob_target(self) -> FunctionBlobTarget:
+        return FunctionBlobTarget(
+            self.object_id,
+            self.client,
+            self._input_plane_url,
+            self._input_plane_region,
+            upload_enabled=self._regional_blobs_enabled,
         )
 
     def _check_no_web_url(self, fn_name: str):

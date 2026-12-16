@@ -960,6 +960,8 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.app_tags: dict[str, dict[str, str]] = {}
         self.app_unindexed_objects = {}
         self.max_object_size_bytes = MAX_OBJECT_SIZE_BYTES
+        self.regional_blobs_enabled = False
+        self.regional_blob_outputs = False
         self.n_inputs = 0
         self.n_entry_ids = 0
         self.n_queues = 0
@@ -1387,6 +1389,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
                     function_schema=method_definition.function_schema,
                     input_plane_url=self.client_addr if function_proto.routing_region else None,
                     input_plane_region=function_proto.routing_region,
+                    regional_blobs_enabled=self.regional_blobs_enabled,
                     supported_input_formats=method_definition.supported_input_formats,
                     supported_output_formats=method_definition.supported_output_formats,
                     app_id=self.function_id_to_app_id.get(function_id, ""),
@@ -1396,6 +1399,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
             function_schema=function_proto.function_schema,
             input_plane_url=self.client_addr if function_proto.routing_region else None,
             input_plane_region=function_proto.routing_region,
+            regional_blobs_enabled=self.regional_blobs_enabled,
             max_object_size_bytes=self.max_object_size_bytes,
             definition_id=definition_id,
             supported_input_formats=function_proto.supported_input_formats,
@@ -1921,6 +1925,10 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.n_blobs += 1
         blob_id = f"bl-{self.n_blobs}"
         return blob_id
+
+    async def next_output_blob_id(self):
+        blob_id = await self.next_blob_id()
+        return blob_id.replace("bl-", "fp-") + ":0" if self.regional_blob_outputs else blob_id
 
     def next_entry_id(self) -> str:
         entry_id = f"1738286390000-{self.n_entry_ids}"
@@ -3192,7 +3200,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
             raise GRPCError(status_code, "foobar")
 
         while True:
-            chunk = await self.fc_data_out[req.function_call_id].get()
+            chunk = await self.fc_data_out[req.attempt_token or req.function_call_id].get()
             await stream.send_message(chunk)
 
     async def FunctionCallPutDataOut(self, stream):
@@ -5290,15 +5298,17 @@ class MockClientServicer(api_grpc.ModalClientBase):
             idx = 0
             retry_count = 0
 
+        data = serialize_data_format(self.function_call_result, api_pb2.DATA_FORMAT_PICKLE)
+        data_kwargs: dict[str, Any] = {"data": data}
+        if self.use_blob_outputs:
+            data_kwargs = {"data_blob_id": await self.next_output_blob_id()}
+            self.blobs[data_kwargs["data_blob_id"]] = data
         await stream.send_message(
             api_pb2.AttemptAwaitResponse(
                 output=api_pb2.FunctionGetOutputsItem(
                     input_id=input_id,
                     idx=idx,
-                    result=api_pb2.GenericResult(
-                        status=status,
-                        data=serialize_data_format(self.function_call_result, api_pb2.DATA_FORMAT_PICKLE),
-                    ),
+                    result=api_pb2.GenericResult(status=status, **data_kwargs),
                     data_format=api_pb2.DATA_FORMAT_PICKLE,
                     retry_count=retry_count,
                 )
@@ -5412,7 +5422,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
             else:
                 serialized_data = serialize_data_format(result, result_data_format)
                 if self.use_blob_outputs:
-                    blob_id = await self.next_blob_id()
+                    blob_id = await self.next_output_blob_id()
                     self.blobs[blob_id] = serialized_data
                     data_kwargs = {
                         "data_blob_id": blob_id,
