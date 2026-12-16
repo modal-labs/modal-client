@@ -1,7 +1,6 @@
 package test
 
 import (
-	"io"
 	"strings"
 	"testing"
 
@@ -9,26 +8,59 @@ import (
 	"github.com/modal-labs/modal-client/go/internal/grpcmock"
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"github.com/onsi/gomega"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+func handleImageLayer(g *gomega.WithT, mock *grpcmock.MockClient, baseImageID, imageID string, secretIDs []string, commands ...string) {
+	grpcmock.HandleUnary(mock, "ImageGetOrCreate",
+		func(req *pb.ImageGetOrCreateRequest) (*pb.ImageGetOrCreateResponse, error) {
+			image := req.GetImage()
+			g.Expect(image.GetDockerfileCommands()).To(gomega.Equal(commands))
+			if baseImageID == "" {
+				g.Expect(image.GetBaseImages()).To(gomega.BeEmpty())
+			} else {
+				g.Expect(image.GetBaseImages()).To(gomega.HaveLen(1))
+				g.Expect(image.GetBaseImages()[0].GetImageId()).To(gomega.Equal(baseImageID))
+			}
+			if secretIDs == nil {
+				g.Expect(image.GetSecretIds()).To(gomega.BeEmpty())
+			} else {
+				g.Expect(image.GetSecretIds()).To(gomega.Equal(secretIDs))
+			}
+			return pb.ImageGetOrCreateResponse_builder{
+				ImageId: imageID,
+				Result:  pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
+			}.Build(), nil
+		})
+}
 
 func TestImageFromId(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	grpcmock.HandleUnary(mock, "ImageFromId",
+		func(req *pb.ImageFromIdRequest) (*pb.ImageFromIdResponse, error) {
+			g.Expect(req.GetImageId()).To(gomega.Equal("im-123"))
+			return pb.ImageFromIdResponse_builder{ImageId: "im-123"}.Build(), nil
+		})
+	grpcmock.HandleUnary(mock, "ImageFromId",
+		func(req *pb.ImageFromIdRequest) (*pb.ImageFromIdResponse, error) {
+			g.Expect(req.GetImageId()).To(gomega.Equal("im-nonexistent"))
+			return nil, status.Error(codes.NotFound, "not found")
+		})
+
+	imageFromID, err := mock.Images.FromID(ctx, "im-123", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(imageFromID.ImageID).Should(gomega.Equal("im-123"))
 
-	image, err := tc.Images.FromRegistry("alpine:3.21", nil).Build(ctx, app, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	_, err = mock.Images.FromID(ctx, "im-nonexistent", nil)
+	g.Expect(err).Should(gomega.MatchError(gomega.MatchRegexp("Image .+ not found")))
 
-	imageFromID, err := tc.Images.FromID(ctx, image.ImageID, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(imageFromID.ImageID).Should(gomega.Equal(image.ImageID))
-
-	_, err = tc.Images.FromID(ctx, "im-nonexistent", nil)
-	g.Expect(err).Should(gomega.HaveOccurred())
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestImageFromName(t *testing.T) {
@@ -73,17 +105,18 @@ func TestImageNamedRefsRejectImageIDNames(t *testing.T) {
 }
 
 func TestImageFromRegistry(t *testing.T) {
-	t.Parallel()
+	t.Setenv("MODAL_IMAGE_BUILDER_VERSION", "2026.10")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	handleImageLayer(g, mock, "", "im-123", nil, "FROM alpine:3.21")
 
-	image, err := tc.Images.FromRegistry("alpine:3.21", nil).Build(ctx, app, nil)
+	image, err := mock.Images.FromRegistry("alpine:3.21", nil).Build(ctx, &modal.App{AppID: "ap-test"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(image.ImageID).Should(gomega.HavePrefix("im-"))
+	g.Expect(image.ImageID).Should(gomega.Equal("im-123"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestImagePublish(t *testing.T) {
@@ -267,86 +300,87 @@ func TestImageFromGcpArtifactRegistry(t *testing.T) {
 }
 
 func TestCreateSandboxWithImage(t *testing.T) {
-	t.Parallel()
+	t.Setenv("MODAL_IMAGE_BUILDER_VERSION", "2026.10")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	handleImageLayer(g, mock, "", "im-123", nil, "FROM alpine:3.21")
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetImageId()).To(gomega.Equal("im-123"))
+			return pb.SandboxCreateV2Response_builder{SandboxId: validV2SandboxID}.Build(), nil
+		})
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
+	image := mock.Images.FromRegistry("alpine:3.21", nil)
 	g.Expect(image.ImageID).Should(gomega.BeEmpty())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
+	_, err := mock.Sandboxes.Create(ctx, &modal.App{AppID: "ap-test"}, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	g.Expect(image.ImageID).Should(gomega.HavePrefix("im-"))
+	g.Expect(image.ImageID).Should(gomega.Equal("im-123"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestImageDelete(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	grpcmock.HandleUnary(mock, "ImageDelete",
+		func(req *pb.ImageDeleteRequest) (*emptypb.Empty, error) {
+			g.Expect(req.GetImageId()).To(gomega.Equal("im-123"))
+			return &emptypb.Empty{}, nil
+		})
+	grpcmock.HandleUnary(mock, "ImageDelete",
+		func(req *pb.ImageDeleteRequest) (*emptypb.Empty, error) {
+			g.Expect(req.GetImageId()).To(gomega.Equal("im-nonexistent"))
+			return nil, status.Error(codes.NotFound, "not found")
+		})
+
+	err := mock.Images.Delete(ctx, "im-123", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image, err := tc.Images.FromRegistry("alpine:3.13", nil).Build(ctx, app, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(image.ImageID).Should(gomega.HavePrefix("im-"))
-
-	imageFromID, err := tc.Images.FromID(ctx, image.ImageID, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(imageFromID.ImageID).Should(gomega.Equal(image.ImageID))
-
-	err = tc.Images.Delete(ctx, image.ImageID, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	_, err = tc.Images.FromID(ctx, image.ImageID, nil)
+	err = mock.Images.Delete(ctx, "im-nonexistent", nil)
 	g.Expect(err).Should(gomega.MatchError(gomega.MatchRegexp("Image .+ not found")))
 
-	newImage, err := tc.Images.FromRegistry("alpine:3.13", nil).Build(ctx, app, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(newImage.ImageID).ShouldNot(gomega.Equal(image.ImageID))
-
-	_, err = tc.Images.FromID(ctx, "im-nonexistent", nil)
-	g.Expect(err).Should(gomega.MatchError(gomega.MatchRegexp("Image .+ not found")))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestDockerfileCommands(t *testing.T) {
-	t.Parallel()
+	t.Setenv("MODAL_IMAGE_BUILDER_VERSION", "2026.10")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	handleImageLayer(g, mock, "", "im-base", nil, "FROM alpine:3.21")
+	handleImageLayer(g, mock, "im-base", "im-layer", nil, "FROM base", "RUN echo hey > /root/hello.txt")
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetImageId()).To(gomega.Equal("im-layer"))
+			g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"cat", "/root/hello.txt"}))
+			return pb.SandboxCreateV2Response_builder{SandboxId: validV2SandboxID}.Build(), nil
+		})
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil).DockerfileCommands(
+	image := mock.Images.FromRegistry("alpine:3.21", nil).DockerfileCommands(
 		[]string{"RUN echo hey > /root/hello.txt"},
 		nil,
 	)
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	_, err := mock.Sandboxes.Create(ctx, &modal.App{AppID: "ap-test"}, image, &modal.SandboxCreateParams{
 		Command: []string{"cat", "/root/hello.txt"},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	stdout, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(stdout)).Should(gomega.Equal("hey\n"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestDockerfileCommandsEmptyArrayNoOp(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	image1 := tc.Images.FromRegistry("alpine:3.21", nil)
+	image1 := mock.Images.FromRegistry("alpine:3.21", nil)
 	image2 := image1.DockerfileCommands([]string{}, nil)
 	g.Expect(image2).Should(gomega.BeIdenticalTo(image1))
 }
@@ -620,18 +654,31 @@ func TestImageBuildHydratesLayerSecret(t *testing.T) {
 }
 
 func TestDockerfileCommandsChaining(t *testing.T) {
-	t.Parallel()
+	t.Setenv("MODAL_IMAGE_BUILDER_VERSION", "2026.10")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleImageLayer(g, mock, "", "im-base", nil, "FROM alpine:3.21")
+	handleImageLayer(g, mock, "im-base", "im-layer1", nil, "FROM base", "RUN echo ${SECRET:-unset} > /root/layer1.txt")
+	grpcmock.HandleUnary(mock, "SecretGetOrCreate",
+		func(req *pb.SecretGetOrCreateRequest) (*pb.SecretGetOrCreateResponse, error) {
+			g.Expect(req.GetEnvDict()).To(gomega.Equal(map[string]string{"SECRET": "hello"}))
+			return pb.SecretGetOrCreateResponse_builder{SecretId: "st-secret"}.Build(), nil
+		})
+	handleImageLayer(g, mock, "im-layer1", "im-layer2", []string{"st-secret"}, "FROM base", "RUN echo ${SECRET:-unset} > /root/layer2.txt")
+	handleImageLayer(g, mock, "im-layer2", "im-layer3", nil, "FROM base", "RUN echo ${SECRET:-unset} > /root/layer3.txt")
+	grpcmock.HandleUnary(mock, "SecretGetOrCreate",
+		func(req *pb.SecretGetOrCreateRequest) (*pb.SecretGetOrCreateResponse, error) {
+			g.Expect(req.GetEnvDict()).To(gomega.Equal(map[string]string{"SECRET": "hello again"}))
+			return pb.SecretGetOrCreateResponse_builder{SecretId: "st-env"}.Build(), nil
+		})
+	handleImageLayer(g, mock, "im-layer3", "im-layer4", []string{"st-env"}, "FROM base", "RUN echo ${SECRET:-unset} > /root/layer4.txt")
+
+	secret, err := mock.Secrets.FromMap(ctx, map[string]string{"SECRET": "hello"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	secret, err := tc.Secrets.FromMap(ctx, map[string]string{"SECRET": "hello"}, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil).
+	image, err := mock.Images.FromRegistry("alpine:3.21", nil).
 		DockerfileCommands([]string{"RUN echo ${SECRET:-unset} > /root/layer1.txt"}, nil).
 		DockerfileCommands([]string{"RUN echo ${SECRET:-unset} > /root/layer2.txt"}, &modal.ImageDockerfileCommandsParams{
 			Secrets: []*modal.Secret{secret},
@@ -639,41 +686,30 @@ func TestDockerfileCommandsChaining(t *testing.T) {
 		DockerfileCommands([]string{"RUN echo ${SECRET:-unset} > /root/layer3.txt"}, nil).
 		DockerfileCommands([]string{"RUN echo ${SECRET:-unset} > /root/layer4.txt"}, &modal.ImageDockerfileCommandsParams{
 			Env: map[string]string{"SECRET": "hello again"},
-		})
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command: []string{
-			"cat",
-			"/root/layer1.txt",
-			"/root/layer2.txt",
-			"/root/layer3.txt",
-			"/root/layer4.txt",
-		},
-	})
+		}).
+		Build(ctx, &modal.App{AppID: "ap-test"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	g.Expect(image.ImageID).Should(gomega.Equal("im-layer4"))
 
-	stdout, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(stdout)).Should(gomega.Equal("unset\nhello\nunset\nhello again\n"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestDockerfileCommandsCopyCommandValidation(t *testing.T) {
-	t.Parallel()
+	t.Setenv("MODAL_IMAGE_BUILDER_VERSION", "2026.10")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app := &modal.App{AppID: "ap-test"}
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	image := mock.Images.FromRegistry("alpine:3.21", nil)
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
+	handleImageLayer(g, mock, "", "im-base", nil, "FROM alpine:3.21")
+	handleImageLayer(g, mock, "im-base", "im-copy", nil, "FROM base", "COPY --from=alpine:latest /etc/os-release /tmp/os-release")
 	validImage := image.DockerfileCommands(
 		[]string{"COPY --from=alpine:latest /etc/os-release /tmp/os-release"},
 		nil,
 	)
-	_, err = validImage.Build(ctx, app, nil)
+	_, err := validImage.Build(ctx, app, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
 	invalidImage := image.DockerfileCommands(
@@ -684,6 +720,8 @@ func TestDockerfileCommandsCopyCommandValidation(t *testing.T) {
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("COPY commands that copy from local context are not yet supported"))
 
+	handleImageLayer(g, mock, "", "im-base", nil, "FROM alpine:3.21")
+	handleImageLayer(g, mock, "im-base", "im-run", nil, "FROM base", "RUN echo 'COPY ./file.txt /root/'")
 	runImage := image.DockerfileCommands(
 		[]string{"RUN echo 'COPY ./file.txt /root/'"},
 		nil,
@@ -702,6 +740,8 @@ func TestDockerfileCommandsCopyCommandValidation(t *testing.T) {
 	_, err = multiInvalidImage.Build(ctx, app, nil)
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("COPY commands that copy from local context are not yet supported"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestDockerfileCommandsWithOptions(t *testing.T) {
