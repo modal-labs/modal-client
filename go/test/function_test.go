@@ -3,8 +3,12 @@ package test
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,24 +19,36 @@ import (
 	"github.com/onsi/gomega"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestFunctionCall(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockFunctionGetSupportingCbor(tc, "fu-echo")
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
+	echoString := func(args []any, kwargs map[any]any) any {
+		if s, ok := kwargs["s"]; ok {
+			return fmt.Sprintf("output: %s", s)
+		}
+		return fmt.Sprintf("output: %s", args[0])
+	}
+
+	mockFunctionCall(tc, g, echoString)
 	result, err := function.Remote(ctx, nil, map[string]any{"s": "hello"})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(result).Should(gomega.Equal("output: hello"))
 
+	mockFunctionCall(tc, g, echoString)
 	result, err = function.Remote(ctx, []any{"hello"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(result).Should(gomega.Equal("output: hello"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestFunctionCallPreCborVersionError(t *testing.T) {
@@ -40,7 +56,17 @@ func TestFunctionCallPreCborVersionError(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	grpcmock.HandleUnary(tc, "/FunctionGet",
+		func(req *pb.FunctionGetRequest) (*pb.FunctionGetResponse, error) {
+			return pb.FunctionGetResponse_builder{
+				FunctionId: "fu-identity",
+				HandleMetadata: pb.FunctionHandleMetadata_builder{
+					SupportedInputFormats: []pb.DataFormat{pb.DataFormat_DATA_FORMAT_PICKLE},
+				}.Build(),
+			}.Build(), nil
+		},
+	)
 
 	function, err := tc.Functions.FromName(ctx, "test-support-1-1", "identity_with_repr", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -48,17 +74,22 @@ func TestFunctionCallPreCborVersionError(t *testing.T) {
 	_, err = function.Remote(ctx, nil, map[string]any{"s": "hello"})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("Redeploy with Modal Python SDK >= 1.2"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestFunctionCallGoMap(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockFunctionGetSupportingCbor(tc, "fu-identity")
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "identity_with_repr", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
+	mockFunctionCall(tc, g, func(args []any, _ map[any]any) any {
+		return []any{args[0], `{'s': 'hello'}`}
+	})
 	inputArg := map[string]any{"s": "hello"}
 	result, err := function.Remote(ctx, []any{inputArg}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -77,11 +108,22 @@ func TestFunctionCallDateTimeRoundtrip(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockFunctionGetSupportingCbor(tc, "fu-identity")
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "identity_with_repr", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
+	// Echo the input back with microsecond precision, as a Python datetime would.
+	mockFunctionCall(tc, g, func(args []any, _ map[any]any) any {
+		received, ok := args[0].(time.Time)
+		g.Expect(ok).Should(gomega.BeTrue())
+		received = received.Truncate(time.Microsecond)
+		repr := fmt.Sprintf("datetime.datetime(%d, %d, %d, %d, %d, %d, %d, tzinfo=datetime.timezone.utc)",
+			received.Year(), received.Month(), received.Day(),
+			received.Hour(), received.Minute(), received.Second(), received.Nanosecond()/1000)
+		return []any{received, repr}
+	})
 	testTime := time.Date(2024, 1, 15, 10, 30, 45, 123456789, time.UTC)
 	result, err := function.Remote(ctx, []any{testTime}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -123,40 +165,72 @@ func TestFunctionCallLargeInput(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockFunctionGetSupportingCbor(tc, "fu-bytelength")
+
+	var uploaded atomic.Pointer[[]byte]
+	blobServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.Expect(r.Method).To(gomega.Equal(http.MethodPut))
+		body, err := io.ReadAll(r.Body)
+		g.Expect(err).ShouldNot(gomega.HaveOccurred())
+		uploaded.Store(&body)
+	}))
+	defer blobServer.Close()
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "bytelength", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	grpcmock.HandleUnary(tc, "/BlobCreate",
+		func(req *pb.BlobCreateRequest) (*pb.BlobCreateResponse, error) {
+			return pb.BlobCreateResponse_builder{BlobId: "bl-input", UploadUrl: proto.String(blobServer.URL)}.Build(), nil
+		},
+	)
+	var output []byte
+	grpcmock.HandleUnary(tc, "/FunctionMap",
+		func(req *pb.FunctionMapRequest) (*pb.FunctionMapResponse, error) {
+			input := req.GetPipelinedInputs()[0].GetInput()
+			g.Expect(input.GetArgs()).To(gomega.BeEmpty())
+			g.Expect(input.GetArgsBlobId()).To(gomega.Equal("bl-input"))
+			var payload []any
+			g.Expect(cbor.Unmarshal(*uploaded.Load(), &payload)).To(gomega.Succeed())
+			args, ok := payload[0].([]any)
+			g.Expect(ok).To(gomega.BeTrue())
+			data, ok := args[0].([]byte)
+			g.Expect(ok).To(gomega.BeTrue())
+			var err error
+			output, err = cbor.Marshal(uint64(len(data)))
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+			return pb.FunctionMapResponse_builder{FunctionCallId: "fc-bytelength"}.Build(), nil
+		},
+	)
+	grpcmock.HandleUnary(tc, "/FunctionGetOutputs",
+		func(req *pb.FunctionGetOutputsRequest) (*pb.FunctionGetOutputsResponse, error) {
+			return functionOutputs(output), nil
+		},
+	)
 
 	len := 3 * 1000 * 1000 // More than 2 MiB, offload to blob storage
 	input := make([]byte, len)
 	result, err := function.Remote(ctx, []any{input}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(result).Should(gomega.Equal(uint64(len)))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestFunctionNotFound(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	grpcmock.HandleUnary(tc, "/FunctionGet",
+		func(req *pb.FunctionGetRequest) (*pb.FunctionGetResponse, error) {
+			return nil, status.Errorf(codes.NotFound, "Function not found")
+		},
+	)
 
 	_, err := tc.Functions.FromName(ctx, "libmodal-test-support", "not_a_real_function", nil)
 	g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.NotFoundError{}))
-}
-
-func TestFunctionCallInputPlane(t *testing.T) {
-	t.Parallel()
-	g := gomega.NewWithT(t)
-	ctx := t.Context()
-	tc := newTestClient(t)
-
-	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "input_plane", nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	result, err := function.Remote(ctx, []any{"hello"}, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(result).Should(gomega.Equal("output: hello"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestFunctionGetCurrentStats(t *testing.T) {
@@ -356,18 +430,20 @@ func TestFunctionFromNameWithDotNotation(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
 
 	_, err := tc.Functions.FromName(ctx, "libmodal-test-support", "MyClass.myMethod", nil)
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.Equal("cannot retrieve Cls methods using Functions.FromName(). Use:\n  cls, _ := client.Cls.FromName(ctx, \"libmodal-test-support\", \"MyClass\", nil)\n  instance, _ := cls.Instance(ctx, nil)\n  m, _ := instance.Method(\"myMethod\")"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestWebEndpointRemoteCallError(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockWebEndpointFunctionGet(tc)
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "web_endpoint_echo", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -376,13 +452,15 @@ func TestWebEndpointRemoteCallError(t *testing.T) {
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("A webhook Function cannot be invoked for remote execution with 'Remote'"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestWebEndpointSpawnCallError(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+	mockWebEndpointFunctionGet(tc)
 
 	function, err := tc.Functions.FromName(ctx, "libmodal-test-support", "web_endpoint_echo", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -391,6 +469,70 @@ func TestWebEndpointSpawnCallError(t *testing.T) {
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("A webhook Function cannot be invoked for remote execution with 'Spawn'"))
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func mockWebEndpointFunctionGet(mock *grpcmock.MockClient) {
+	grpcmock.HandleUnary(mock, "/FunctionGet",
+		func(req *pb.FunctionGetRequest) (*pb.FunctionGetResponse, error) {
+			return pb.FunctionGetResponse_builder{
+				FunctionId: "fu-web",
+				HandleMetadata: pb.FunctionHandleMetadata_builder{
+					SupportedInputFormats: []pb.DataFormat{pb.DataFormat_DATA_FORMAT_CBOR},
+					WebUrl:                "https://libmodal-test-support--web-endpoint-echo.modal.run",
+				}.Build(),
+			}.Build(), nil
+		},
+	)
+}
+
+func mockFunctionCall(mock *grpcmock.MockClient, g *gomega.WithT, fn func(args []any, kwargs map[any]any) any) {
+	var output []byte
+	grpcmock.HandleUnary(mock, "/FunctionMap",
+		func(req *pb.FunctionMapRequest) (*pb.FunctionMapResponse, error) {
+			// when using the control plane, .Remote() calls FunctionMap with 1 input
+			g.Expect(req.GetPipelinedInputs()).To(gomega.HaveLen(1))
+
+			input := req.GetPipelinedInputs()[0].GetInput()
+			g.Expect(input.GetDataFormat()).To(gomega.Equal(pb.DataFormat_DATA_FORMAT_CBOR))
+
+			var payload []any
+			g.Expect(cbor.Unmarshal(input.GetArgs(), &payload)).To(gomega.Succeed())
+			g.Expect(payload).To(gomega.HaveLen(2))
+
+			args, ok := payload[0].([]any)
+			g.Expect(ok).To(gomega.BeTrue())
+
+			kwargs, ok := payload[1].(map[any]any)
+			g.Expect(ok).To(gomega.BeTrue())
+
+			var err error
+			output, err = functionOutputEncoder.Marshal(fn(args, kwargs))
+			g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+			return pb.FunctionMapResponse_builder{FunctionCallId: "fc-remote"}.Build(), nil
+		},
+	)
+	grpcmock.HandleUnary(mock, "/FunctionGetOutputs",
+		func(req *pb.FunctionGetOutputsRequest) (*pb.FunctionGetOutputsResponse, error) {
+			g.Expect(req.GetFunctionCallId()).To(gomega.Equal("fc-remote"))
+			return functionOutputs(output), nil
+		},
+	)
+}
+
+// functionOutputEncoder encodes time.Time values as tagged datetimes, like the Python SDK.
+var functionOutputEncoder, _ = cbor.EncOptions{Time: cbor.TimeRFC3339Nano, TimeTag: cbor.EncTagRequired}.EncMode()
+
+func functionOutputs(data []byte) *pb.FunctionGetOutputsResponse {
+	return pb.FunctionGetOutputsResponse_builder{
+		Outputs: []*pb.FunctionGetOutputsItem{
+			pb.FunctionGetOutputsItem_builder{
+				Result:     pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS, Data: data}.Build(),
+				DataFormat: pb.DataFormat_DATA_FORMAT_CBOR,
+			}.Build(),
+		},
+	}.Build()
 }
 
 func mockFunctionGetSupportingCbor(mock *grpcmock.MockClient, functionID string) {
@@ -768,10 +910,59 @@ func TestFunctionInfoClsMethod(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	tc := newGRPCMockClient(t)
+
+	methods := func() map[string]*pb.FunctionHandleMetadata {
+		return map[string]*pb.FunctionHandleMetadata{
+			"echo_string": pb.FunctionHandleMetadata_builder{UseMethodName: "echo_string"}.Build(),
+			"echo_bytes":  pb.FunctionHandleMetadata_builder{UseMethodName: "echo_bytes"}.Build(),
+		}
+	}
+	grpcmock.HandleUnary(tc, "/FunctionGet",
+		func(req *pb.FunctionGetRequest) (*pb.FunctionGetResponse, error) {
+			g.Expect(req.GetObjectTag()).To(gomega.Equal("EchoCls.*"))
+			return pb.FunctionGetResponse_builder{
+				FunctionId:     "fu-cls",
+				HandleMetadata: pb.FunctionHandleMetadata_builder{MethodHandleMetadata: methods()}.Build(),
+			}.Build(), nil
+		},
+	)
 
 	cls, err := tc.Cls.FromName(ctx, "libmodal-test-support", "EchoCls", nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	clsFunctionData := pb.FunctionData_builder{
+		IsClass: true,
+		RankedFunctions: []*pb.FunctionData_RankedFunction{
+			pb.FunctionData_RankedFunction_builder{Function: pb.Function_builder{ImageId: "im-cls"}.Build()}.Build(),
+		},
+		MethodDefinitions: map[string]*pb.MethodDefinition{
+			"echo_string": pb.MethodDefinition_builder{}.Build(),
+			"echo_bytes":  pb.MethodDefinition_builder{}.Build(),
+		},
+	}.Build()
+	grpcmock.HandleUnary(tc, "/FunctionGetById",
+		func(req *pb.FunctionGetByIdRequest) (*pb.FunctionGetByIdResponse, error) {
+			g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-cls"))
+			return pb.FunctionGetByIdResponse_builder{Function: clsFunctionData}.Build(), nil
+		},
+	)
+	grpcmock.HandleUnary(tc, "/FunctionBindParams",
+		func(req *pb.FunctionBindParamsRequest) (*pb.FunctionBindParamsResponse, error) {
+			g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-cls"))
+			g.Expect(req.GetFunctionOptions().GetResources().GetMilliCpu()).To(gomega.Equal(uint32(4000)))
+			return pb.FunctionBindParamsResponse_builder{
+				BoundFunctionId: "fu-cls-bound",
+				HandleMetadata:  pb.FunctionHandleMetadata_builder{MethodHandleMetadata: methods()}.Build(),
+			}.Build(), nil
+		},
+	)
+	grpcmock.HandleUnary(tc, "/FunctionGetById",
+		func(req *pb.FunctionGetByIdRequest) (*pb.FunctionGetByIdResponse, error) {
+			g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-cls-bound"))
+			return pb.FunctionGetByIdResponse_builder{Function: clsFunctionData}.Build(), nil
+		},
+	)
 
 	cpu := 4.0
 	for _, c := range []*modal.Cls{cls, cls.WithOptions(&modal.ClsWithOptionsParams{CPU: &cpu})} {
@@ -785,6 +976,7 @@ func TestFunctionInfoClsMethod(t *testing.T) {
 		g.Expect(info.MethodNames).To(gomega.ContainElement("echo_string"))
 		g.Expect(slices.IsSorted(info.MethodNames)).To(gomega.BeTrue())
 	}
+	g.Expect(tc.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 // mockFunctionInfo returns a Function with two GPU fallbacks whose Info calls

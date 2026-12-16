@@ -3,10 +3,12 @@ package modal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/fxamacker/cbor/v2"
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"github.com/onsi/gomega"
 	"google.golang.org/grpc"
@@ -39,10 +41,7 @@ func TestFunctionWithOptions(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -70,10 +69,7 @@ func TestFunctionWithConcurrency(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -95,10 +91,7 @@ func TestFunctionWithBatching(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -122,10 +115,7 @@ func TestFunctionWithOptionsSuccessive(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -149,10 +139,7 @@ func TestDynamicFunctionConfigurationE2E(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -197,10 +184,7 @@ func TestInstance(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
-	}
+	mc := newEnvironmentServiceTestClient(t, &echoFunctionMockClient{g: g})
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	if err != nil {
@@ -217,6 +201,113 @@ func TestInstance(t *testing.T) {
 
 	g.Expect(err).To(gomega.BeNil())
 	g.Expect(configuredEcho.FunctionID).To(gomega.Not(gomega.BeEquivalentTo(echo.FunctionID)))
+}
+
+// echoFunctionMockClient serves the control-plane RPCs used to look up,
+// configure and call libmodal-test-support/echo_string.
+type echoFunctionMockClient struct {
+	pb.ModalClientClient
+	g             *gomega.WithT
+	inputPlaneURL *string
+	// boundFunction is returned by FunctionGetById for the Function bound by FunctionBindParams.
+	boundFunction *pb.Function
+	bindRequest   *pb.FunctionBindParamsRequest
+	input         *pb.FunctionInput
+}
+
+func (m *echoFunctionMockClient) FunctionGet(_ context.Context, req *pb.FunctionGetRequest, _ ...grpc.CallOption) (*pb.FunctionGetResponse, error) {
+	m.g.Expect(req.GetAppName()).To(gomega.Equal("libmodal-test-support"))
+	m.g.Expect(req.GetObjectTag()).To(gomega.Equal("echo_string"))
+	return pb.FunctionGetResponse_builder{
+		FunctionId: "fu-echo",
+		HandleMetadata: pb.FunctionHandleMetadata_builder{
+			SupportedInputFormats: []pb.DataFormat{pb.DataFormat_DATA_FORMAT_CBOR},
+			InputPlaneUrl:         m.inputPlaneURL,
+		}.Build(),
+		Function: pb.FunctionData_builder{
+			RankedFunctions: []*pb.FunctionData_RankedFunction{
+				pb.FunctionData_RankedFunction_builder{Function: pb.Function_builder{
+					ImageId:            "im-echo",
+					TimeoutSecs:        300,
+					StartupTimeoutSecs: 300,
+				}.Build()}.Build(),
+			},
+		}.Build(),
+	}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) FunctionBindParams(_ context.Context, req *pb.FunctionBindParamsRequest, _ ...grpc.CallOption) (*pb.FunctionBindParamsResponse, error) {
+	m.g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-echo"))
+	m.bindRequest = req
+	return pb.FunctionBindParamsResponse_builder{
+		BoundFunctionId: "fu-echo-bound",
+		HandleMetadata: pb.FunctionHandleMetadata_builder{
+			SupportedInputFormats: []pb.DataFormat{pb.DataFormat_DATA_FORMAT_CBOR},
+		}.Build(),
+	}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) FunctionGetById(_ context.Context, req *pb.FunctionGetByIdRequest, _ ...grpc.CallOption) (*pb.FunctionGetByIdResponse, error) { //nolint:staticcheck // name must match the generated ModalClientClient method.
+	m.g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-echo-bound"))
+	m.g.Expect(m.boundFunction).NotTo(gomega.BeNil())
+	return pb.FunctionGetByIdResponse_builder{
+		Function: pb.FunctionData_builder{
+			RankedFunctions: []*pb.FunctionData_RankedFunction{
+				pb.FunctionData_RankedFunction_builder{Function: m.boundFunction}.Build(),
+			},
+		}.Build(),
+	}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) SecretGetOrCreate(_ context.Context, req *pb.SecretGetOrCreateRequest, _ ...grpc.CallOption) (*pb.SecretGetOrCreateResponse, error) {
+	if req.GetObjectCreationType() == pb.ObjectCreationType_OBJECT_CREATION_TYPE_EPHEMERAL {
+		m.g.Expect(req.GetEnvDict()).To(gomega.Equal(map[string]string{"ENV": "true"}))
+		return pb.SecretGetOrCreateResponse_builder{SecretId: "st-env"}.Build(), nil
+	}
+	m.g.Expect(req.GetDeploymentName()).To(gomega.Equal("libmodal-test-secret"))
+	return pb.SecretGetOrCreateResponse_builder{SecretId: "st-test-secret"}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) VolumeGetOrCreate(_ context.Context, req *pb.VolumeGetOrCreateRequest, _ ...grpc.CallOption) (*pb.VolumeGetOrCreateResponse, error) {
+	m.g.Expect(req.GetDeploymentName()).To(gomega.Equal("libmodal-example-volume"))
+	return pb.VolumeGetOrCreateResponse_builder{VolumeId: "vo-example-volume"}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) AttemptStart(_ context.Context, req *pb.AttemptStartRequest, _ ...grpc.CallOption) (*pb.AttemptStartResponse, error) {
+	m.g.Expect(req.GetFunctionId()).To(gomega.Equal("fu-echo"))
+	m.input = req.GetInput().GetInput()
+	return pb.AttemptStartResponse_builder{AttemptToken: "at-echo"}.Build(), nil
+}
+
+func (m *echoFunctionMockClient) AttemptAwait(_ context.Context, req *pb.AttemptAwaitRequest, _ ...grpc.CallOption) (*pb.AttemptAwaitResponse, error) {
+	m.g.Expect(req.GetAttemptToken()).To(gomega.Equal("at-echo"))
+	var payload []any
+	m.g.Expect(cbor.Unmarshal(m.input.GetArgs(), &payload)).To(gomega.Succeed())
+	args, ok := payload[0].([]any)
+	m.g.Expect(ok).To(gomega.BeTrue())
+	data, err := cbor.Marshal(fmt.Sprintf("output: %s", args[0]))
+	m.g.Expect(err).NotTo(gomega.HaveOccurred())
+	return pb.AttemptAwaitResponse_builder{Output: pb.FunctionGetOutputsItem_builder{
+		Result:     pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS, Data: data}.Build(),
+		DataFormat: pb.DataFormat_DATA_FORMAT_CBOR,
+	}.Build()}.Build(), nil
+}
+
+func TestFunctionCallInputPlane(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	ctx := t.Context()
+	inputPlaneURL := "https://input-plane.test"
+	mock := &echoFunctionMockClient{g: g, inputPlaneURL: &inputPlaneURL}
+	mc := newEnvironmentServiceTestClient(t, mock)
+	mc.ipClients[inputPlaneURL] = &clientWithConn{ModalClientClient: mock}
+
+	function, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+
+	result, err := function.Remote(ctx, []any{"hello"}, nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(result).Should(gomega.Equal("output: hello"))
 }
 
 type statsMockClient struct {
@@ -292,8 +383,8 @@ func TestFunctionInfo(t *testing.T) {
 	g := gomega.NewWithT(t)
 
 	ctx := context.Background()
-	mc, err := NewClient()
-	g.Expect(err).To(gomega.BeNil())
+	mock := &echoFunctionMockClient{g: g}
+	mc := newEnvironmentServiceTestClient(t, mock)
 
 	echo, err := mc.Functions.FromName(ctx, "libmodal-test-support", "echo_string", nil)
 	g.Expect(err).To(gomega.BeNil())
@@ -421,8 +512,30 @@ func TestFunctionInfo(t *testing.T) {
 	g.Expect(unhydratedInfo.MethodNames).To(gomega.BeNil())
 	g.Expect(unhydratedInfo.MethodDetails).To(gomega.BeNil())
 
+	mock.boundFunction = pb.Function_builder{
+		ImageId:            "im-echo",
+		TimeoutSecs:        uint32(Timeout / time.Second),
+		StartupTimeoutSecs: 300,
+		Resources: pb.Resources_builder{
+			MilliCpu:    2000,
+			MilliCpuMax: 3000,
+			MemoryMb:    512,
+			MemoryMbMax: 1024,
+			GpuConfig:   pb.GPUConfig_builder{GpuType: "H100", Count: 8}.Build(),
+		}.Build(),
+		SecretIds: []string{"st-test-secret", "st-env"},
+		VolumeMounts: []*pb.VolumeMount{
+			pb.VolumeMount_builder{MountPath: "/mnt/tmp", VolumeId: "vo-example-volume", ReadOnly: true}.Build(),
+		},
+		RoutingRegion:       RoutingRegion,
+		BatchMaxSize:        10,
+		BatchLingerMs:       60000,
+		MaxConcurrentInputs: 10,
+	}.Build()
+
 	hydrated, err := unhydrated.Instance(ctx)
 	g.Expect(err).To(gomega.BeNil())
+	g.Expect(mock.bindRequest.GetFunctionOptions().GetSecretIds()).To(gomega.Equal([]string{"st-test-secret", "st-env"}))
 
 	hydratedInfo, err := hydrated.Info(ctx, nil)
 	g.Expect(err).To(gomega.BeNil())
