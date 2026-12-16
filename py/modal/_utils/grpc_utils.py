@@ -85,8 +85,31 @@ class Subchannel:
 _TLS_VERSIONS_BELOW_1_3 = frozenset({"SSLv2", "SSLv3", "TLSv1", "TLSv1.1", "TLSv1.2"})
 
 
-def _warn_if_tls_below_1_3(protocol: H2Protocol) -> None:
-    """Warn when a connection negotiated a TLS version older than 1.3."""
+# Key exchange groups weaker than the ones Modal recommends, under each name OpenSSL uses for them.
+# Any other group passes without a warning, so a group the server adds later needs no client change.
+_WEAK_KEY_EXCHANGE_GROUPS = frozenset({"x25519", "secp256r1", "prime256v1", "p-256"})
+
+
+def _negotiated_key_exchange_group(ssl_object: Any) -> Optional[str]:
+    """Return the connection's key exchange group, or None when Python can't report it."""
+    # `group()` exists from Python 3.15, and raises when the linked TLS library can't report the group.
+    get_group = getattr(ssl_object, "group", None)
+    if get_group is None:
+        return None
+    try:
+        group = get_group()
+    except Exception:
+        # A failure to read the group must not break a connection that is otherwise working.
+        return None
+    return group if isinstance(group, str) else None
+
+
+def _warn_if_tls_outdated(protocol: H2Protocol) -> None:
+    """Warn when a connection negotiated weaker TLS parameters than Modal recommends.
+
+    At most one warning is issued per connection: a protocol older than TLS 1.3 is reported
+    on its own, so the key exchange group is only checked for TLS 1.3 or newer.
+    """
     # grpclib has no public accessor for the transport, and deletes the attribute
     # when the connection closes, which can happen right after the handshake.
     transport = getattr(protocol.connection, "_transport", None)
@@ -95,14 +118,24 @@ def _warn_if_tls_below_1_3(protocol: H2Protocol) -> None:
     ssl_object = transport.get_extra_info("ssl_object")
     if ssl_object is None:
         return
+    # The messages don't name the server, so Python's default warning filter shows each once per process.
     version = ssl_object.version()
-    if version not in _TLS_VERSIONS_BELOW_1_3:
+    if version in _TLS_VERSIONS_BELOW_1_3:
+        warnings.warn(
+            f"The connection to Modal is using {version}. Modal recommends TLS 1.3 or newer."
+            " Connections fall back to an older TLS version when Python is linked against an OpenSSL build"
+            " without TLS 1.3 support, or when a network proxy that inspects TLS traffic doesn't support TLS 1.3."
+        )
         return
-    # The message doesn't name the server, so Python's default warning filter shows it once per process.
+    # Python older than 3.15 can't report the group, so those connections are never checked.
+    group = _negotiated_key_exchange_group(ssl_object)
+    if group is None or group.lower() not in _WEAK_KEY_EXCHANGE_GROUPS:
+        return
     warnings.warn(
-        f"The connection to Modal is using {version}. Modal 1.8 will require TLS 1.3 or newer."
-        " Connections fall back to an older TLS version when Python is linked against an OpenSSL build"
-        " without TLS 1.3 support, or when a network proxy that inspects TLS traffic doesn't support TLS 1.3."
+        f"The connection to Modal negotiated the {group} key exchange group. Modal recommends the"
+        " X25519MLKEM768 hybrid post-quantum group, which is available when Python is linked against OpenSSL 3.5"
+        " or newer. Connections fall back to a weaker group when the OpenSSL configuration disables"
+        " X25519MLKEM768, or when a network proxy that inspects TLS traffic doesn't support it."
     )
 
 
@@ -203,7 +236,7 @@ class ModalChannel(grpclib.client.Channel):
         elapsed = time.monotonic() - started_at
         logger.debug(f"Connection to {target} established after {elapsed:.3f}s")
         if tls:
-            _warn_if_tls_below_1_3(protocol)
+            _warn_if_tls_outdated(protocol)
         return protocol
 
     async def _open_connection(self) -> H2Protocol:

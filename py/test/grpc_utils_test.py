@@ -966,17 +966,24 @@ async def test_modal_channel_warns_when_tls_is_below_1_3(
             server.close()
             await server.wait_closed()
 
-    messages = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+    # Whether a TLS 1.3 connection warns about its key exchange group depends on the Python build running the test.
+    messages = [
+        str(w.message)
+        for w in caught
+        if issubclass(w.category, UserWarning) and "key exchange group" not in str(w.message)
+    ]
     assert len(messages) == expected_warnings
     for message in messages:
-        assert "The connection to Modal is using TLSv1.2. Modal 1.8 will require TLS 1.3 or newer." in message
+        assert "The connection to Modal is using TLSv1.2. Modal recommends TLS 1.3 or newer." in message
 
 
 @pytest.mark.asyncio
 async def test_modal_channel_does_not_warn_for_tls_newer_than_1_3(monkeypatch):
     monkeypatch.setattr("modal._utils.proxy_support.get_proxy_url", lambda *args, **kwargs: None)
     protocol = mock.Mock()
-    protocol.connection._transport.get_extra_info.return_value.version.return_value = "TLSv1.4"
+    ssl_object = protocol.connection._transport.get_extra_info.return_value
+    ssl_object.version.return_value = "TLSv1.4"
+    ssl_object.group.return_value = "X25519MLKEM768"
 
     async def create_connection(*args, **kwargs):
         return protocol
@@ -989,3 +996,55 @@ async def test_modal_channel_does_not_warn_for_tls_newer_than_1_3(monkeypatch):
             assert await channel.__connect__() is protocol
         finally:
             channel.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ["tls_version", "group", "expected_warning"],
+    [
+        ("TLSv1.3", "X25519MLKEM768", None),
+        ("TLSv1.3", "secp384r1", None),
+        # A group the client doesn't know about passes without a warning.
+        ("TLSv1.3", "SecP384r1MLKEM1024", None),
+        ("TLSv1.3", "x25519", "negotiated the x25519 key exchange group"),
+        ("TLSv1.3", "X25519", "negotiated the X25519 key exchange group"),
+        ("TLSv1.3", "secp256r1", "negotiated the secp256r1 key exchange group"),
+        ("TLSv1.3", "prime256v1", "negotiated the prime256v1 key exchange group"),
+        ("TLSv1.3", "P-256", "negotiated the P-256 key exchange group"),
+        # Python older than 3.15 can't report the group.
+        ("TLSv1.3", None, None),
+        # A group that can't be read is unknown, and doesn't fail the connection.
+        ("TLSv1.3", RuntimeError("unexpected"), None),
+        # An older protocol is reported on its own.
+        ("TLSv1.2", "x25519", "is using TLSv1.2"),
+    ],
+)
+async def test_modal_channel_warns_when_key_exchange_group_is_weak(tls_version, group, expected_warning, monkeypatch):
+    monkeypatch.setattr("modal._utils.proxy_support.get_proxy_url", lambda *args, **kwargs: None)
+    if group is None:
+        ssl_object = mock.Mock(spec=["version"])
+    else:
+        ssl_object = mock.Mock(spec=["version", "group"])
+        ssl_object.group.side_effect = [group]
+    ssl_object.version.return_value = tls_version
+    protocol = mock.Mock()
+    protocol.connection._transport.get_extra_info.return_value = ssl_object
+
+    async def create_connection(*args, **kwargs):
+        return protocol
+
+    monkeypatch.setattr(grpclib.client.Channel, "_create_connection", create_connection)
+    channel = ModalChannel("worker.example", 443, ssl=True)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            await channel.__connect__()
+        finally:
+            channel.close()
+
+    messages = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+    if expected_warning is None:
+        assert messages == []
+    else:
+        assert len(messages) == 1
+        assert expected_warning in messages[0]
