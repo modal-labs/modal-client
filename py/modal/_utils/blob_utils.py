@@ -19,18 +19,21 @@ from typing import (
 from urllib.parse import urlparse
 
 from google.protobuf.timestamp_pb2 import Timestamp
+from grpclib import Status
 from typing_extensions import Self
 
 from modal_proto import api_pb2
 from modal_proto.modal_api_grpc import ModalClientModal
 
-from ..exception import ExecutionError
+from ..exception import ConflictError, ExecutionError, UnimplementedError
 from .async_utils import TaskContext, asyncnullcontext, retry
 from .hash_utils import UploadHashes, get_upload_hashes
 from .http_utils import ClientSessionRegistry
 from .logger import logger
 
 if TYPE_CHECKING:
+    import modal.client
+
     from .bytes_io_segment_payload import BytesIOSegmentPayload
 
 # Max size for function inputs and outputs.
@@ -114,8 +117,10 @@ async def _upload_to_s3_url(
     payload: "BytesIOSegmentPayload",
     content_md5_b64: str | None = None,
     content_type: str | None = "application/octet-stream",  # set to None to force omission of ContentType header
+    *,
+    verify_etag: bool,
 ) -> str:
-    """Returns etag of s3 object which is a md5 hex checksum of the uploaded content"""
+    """Returns the etag of the s3 object, which is a md5 hex checksum of the content when verify_etag is set"""
     with payload.reset_on_error():  # ensure retries read the same data
         headers = {}
         if content_md5_b64 and use_md5(upload_url):
@@ -158,7 +163,7 @@ async def _upload_to_s3_url(
             remote_md5 = etag
 
             local_md5_hex = payload.md5_checksum().hexdigest()
-            if local_md5_hex != remote_md5:
+            if verify_etag and local_md5_hex != remote_md5:
                 raise ExecutionError(f"Local data and remote data checksum mismatch ({local_md5_hex} vs {remote_md5})")
 
             return remote_md5
@@ -181,7 +186,7 @@ class RetryableMultipartCompletionError(ExecutionError):
     retry_on=(RetryableMultipartCompletionError,),
     jitter=0.5,
 )
-async def _complete_multipart_upload(completion_url: str, completion_body: bytes, expected_etag: str) -> None:
+async def _complete_multipart_upload(completion_url: str, completion_body: bytes, expected_etag: str | None) -> None:
     from aiohttp import ClientError
 
     try:
@@ -201,15 +206,18 @@ async def _complete_multipart_upload(completion_url: str, completion_body: bytes
     except ClientError as exc:
         raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {exc!r}") from exc
 
-    if status == 200 and expected_etag in body:
-        return
     # S3 expects clients to retry CompleteMultipartUpload on 5xx responses, and on a 200 whose body carries an <Error>.
     if status in _MULTIPART_COMPLETION_RETRYABLE_STATUSES or (status == 200 and "<Error>" in body):
         raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {status}\n{body}")
-    if status == 200:
+    if status != 200:
+        # Includes a 404 for an upload that an earlier attempt may have completed: the object cannot be verified from
+        # here.
+        raise ExecutionError(f"Error when completing multipart upload: {status}\n{body}")
+    if expected_etag is None:
+        if "<CompleteMultipartUploadResult" not in body or "<ETag>" not in body:
+            raise ExecutionError(f"Multipart upload completion returned no ETag: {body}")
+    elif expected_etag not in body:
         raise ExecutionError(f"Hash mismatch on multipart upload assembly: {expected_etag} not in {body}")
-    # Includes a 404 for an upload that an earlier attempt may have completed: the object cannot be verified from here.
-    raise ExecutionError(f"Error when completing multipart upload: {status}\n{body}")
 
 
 async def perform_multipart_upload(
@@ -219,6 +227,7 @@ async def perform_multipart_upload(
     max_part_size: int,
     part_urls: list[str],
     completion_url: str,
+    verify_etag: bool,
     upload_chunk_size: int = DEFAULT_SEGMENT_CHUNK_SIZE,
     progress_report_cb: Callable | None = None,
     byte_budget: _ByteBudget | None = None,
@@ -246,7 +255,7 @@ async def perform_multipart_upload(
         # empirical testing.
         bytes_to_acquire = 4 * part_payload.chunk_size
         async with byte_budget.acquire(bytes_to_acquire) if byte_budget else asyncnullcontext():
-            return await _upload_to_s3_url(part_url, payload=part_payload, content_type=None)
+            return await _upload_to_s3_url(part_url, payload=part_payload, content_type=None, verify_etag=verify_etag)
 
     for part_number, (data_file_rdr, part_url) in enumerate(zip(data_file_readers, part_urls), start=1):
         part_length_bytes = min(num_bytes_left, max_part_size)
@@ -270,10 +279,11 @@ async def perform_multipart_upload(
     completion_parts.append("</CompleteMultipartUpload>")
     completion_body = "\n".join(completion_parts)
 
-    # etag of combined object should be md5 hex of concatenated md5 *bytes* from parts + `-{num_parts}`
-    bin_hash_parts = [bytes.fromhex(etag) for etag in part_etags]
-
-    expected_multipart_etag = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
+    expected_multipart_etag = None
+    if verify_etag:
+        # etag of combined object should be md5 hex of concatenated md5 *bytes* from parts + `-{num_parts}`
+        bin_hash_parts = [bytes.fromhex(etag) for etag in part_etags]
+        expected_multipart_etag = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
     await _complete_multipart_upload(completion_url, completion_body.encode("ascii"), expected_multipart_etag)
 
 
@@ -313,10 +323,32 @@ async def _blob_upload_with_fallback(
     raise ExecutionError("Failed to upload blob")
 
 
+@dataclasses.dataclass(frozen=True)
+class FunctionBlobTarget:
+    """Routes a function's blob RPCs to its input plane."""
+
+    function_id: str
+    client: "modal.client._Client"
+    input_plane_url: str
+    input_plane_region: str = ""
+    upload_enabled: bool = True
+
+    async def stub_and_metadata(self) -> tuple[ModalClientModal, list[tuple[str, str]]]:
+        input_plane_stub = await self.client._get_stub(self.input_plane_url)
+        return input_plane_stub, await self.client.get_input_plane_metadata(self.input_plane_region)
+
+
+BlobTarget = ModalClientModal | FunctionBlobTarget
+
+
+def _control_plane_stub(target: BlobTarget) -> ModalClientModal:
+    return target.client._stub if isinstance(target, FunctionBlobTarget) else target
+
+
 async def _blob_upload(
     upload_hashes: UploadHashes,
     data: bytes | BinaryIO,
-    stub,
+    target: BlobTarget,
     progress_report_cb: Callable | None = None,
     byte_budget: _ByteBudget | None = None,
 ) -> tuple[str, list[api_pb2.BlobUploadResult]]:
@@ -330,8 +362,22 @@ async def _blob_upload(
         content_sha256_base64=upload_hashes.sha256_base64,
         content_length=content_length,
     )
-    resp = await stub.BlobCreate(req)
+    resp = None
+    if isinstance(target, FunctionBlobTarget) and target.upload_enabled:
+        function_req = api_pb2.BlobCreateRequest(function_id=target.function_id)
+        function_req.MergeFrom(req)
+        function_stub, metadata = await target.stub_and_metadata()
+        try:
+            resp = await function_stub.FunctionBlobCreate(function_req, metadata=metadata)
+        except (UnimplementedError, ConflictError) as exc:
+            if exc._grpc_status not in (Status.UNIMPLEMENTED, Status.FAILED_PRECONDITION):
+                raise
+    # Function blob storage returns ETags that are not MD5 digests of the content.
+    verify_etag = resp is None
+    if resp is None:
+        resp = await _control_plane_stub(target).BlobCreate(req)
 
+    blob_ids = list(resp.blob_ids)
     if resp.WhichOneof("upload_types_oneof") == "multiparts":
 
         async def upload_multipart_upload(part):
@@ -341,6 +387,7 @@ async def _blob_upload(
                 max_part_size=part.part_length,
                 part_urls=part.upload_urls,
                 completion_url=part.completion_url,
+                verify_etag=verify_etag,
                 upload_chunk_size=DEFAULT_SEGMENT_CHUNK_SIZE,
                 progress_report_cb=progress_report_cb,
                 byte_budget=byte_budget,
@@ -348,7 +395,7 @@ async def _blob_upload(
 
         blob_id, upload_results = await _blob_upload_with_fallback(
             resp.multiparts.items,
-            resp.blob_ids,
+            blob_ids,
             upload_multipart_upload,
             content_length=content_length,
         )
@@ -365,11 +412,12 @@ async def _blob_upload(
                 payload,
                 # for single part uploads, we use server side md5 checksums
                 content_md5_b64=upload_hashes.md5_base64,
+                verify_etag=verify_etag,
             )
 
         blob_id, upload_results = await _blob_upload_with_fallback(
             resp.upload_urls.items,
-            resp.blob_ids,
+            blob_ids,
             upload_to_s3_url,
             content_length=content_length,
         )
@@ -380,9 +428,7 @@ async def _blob_upload(
     return blob_id, upload_results
 
 
-async def blob_upload_with_results(
-    payload: bytes, stub: ModalClientModal
-) -> tuple[str, list[api_pb2.BlobUploadResult]]:
+async def blob_upload_with_results(payload: bytes, target: BlobTarget) -> tuple[str, list[api_pb2.BlobUploadResult]]:
     size_mib = len(payload) / 1024 / 1024
     logger.debug(f"Uploading large blob of size {size_mib:.2f} MiB")
     t0 = time.time()
@@ -390,7 +436,7 @@ async def blob_upload_with_results(
         logger.debug("Blob uploading string, not bytes - auto-encoding as utf8")
         payload = payload.encode("utf8")
     upload_hashes = get_upload_hashes(payload)
-    blob_id, upload_results = await _blob_upload(upload_hashes, payload, stub)
+    blob_id, upload_results = await _blob_upload(upload_hashes, payload, target)
     dur_s = max(time.time() - t0, 0.001)  # avoid division by zero
     throughput_mib_s = (size_mib) / dur_s
     logger.debug(
@@ -399,15 +445,19 @@ async def blob_upload_with_results(
     return blob_id, upload_results
 
 
-async def blob_upload(payload: bytes, stub: ModalClientModal) -> str:
-    blob_id, _ = await blob_upload_with_results(payload, stub)
+async def blob_upload(payload: bytes, target: BlobTarget) -> str:
+    blob_id, _ = await blob_upload_with_results(payload, target)
     return blob_id
 
 
 async def format_blob_data(
-    data: bytes, api_stub: ModalClientModal, max_object_size_bytes: int = MAX_OBJECT_SIZE_BYTES
+    data: bytes,
+    target: BlobTarget,
+    max_object_size_bytes: int = MAX_OBJECT_SIZE_BYTES,
 ) -> dict[str, Any]:
-    return {"data_blob_id": await blob_upload(data, api_stub)} if len(data) > max_object_size_bytes else {"data": data}
+    if len(data) > max_object_size_bytes:
+        return {"data_blob_id": await blob_upload(data, target)}
+    return {"data": data}
 
 
 async def blob_upload_file(
@@ -437,12 +487,17 @@ async def _download_from_url(download_url: str) -> bytes:
         return await s3_resp.read()
 
 
-async def blob_download(blob_id: str, stub: ModalClientModal) -> bytes:
+async def blob_download(blob_id: str, target: BlobTarget) -> bytes:
     """Convenience function for reading all of the downloaded file into memory."""
     logger.debug(f"Downloading large blob {blob_id}")
     t0 = time.time()
     req = api_pb2.BlobGetRequest(blob_id=blob_id)
-    resp = await stub.BlobGet(req)
+    if not isinstance(target, FunctionBlobTarget) or not blob_id.startswith("fp-"):
+        resp = await _control_plane_stub(target).BlobGet(req)
+    else:
+        req.function_id = target.function_id
+        function_stub, metadata = await target.stub_and_metadata()
+        resp = await function_stub.FunctionBlobGet(req, metadata=metadata)
     data = await _download_from_url(resp.download_url)
     size_mib = len(data) / 1024 / 1024
     dur_s = max(time.time() - t0, 0.001)  # avoid division by zero

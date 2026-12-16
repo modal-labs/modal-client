@@ -22,6 +22,7 @@ import threading
 import time
 import traceback
 import uuid
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Callable, Iterable, Iterator, Sequence
 from pathlib import Path
@@ -1061,6 +1062,9 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.image_tag_revisions: dict[str, list[tuple[str, str, float]]] = {}
         self.fail_blob_create = []
         self.blob_create_metadata = None
+        self.fail_function_blob_create: Status | None = None
+        self.function_blob_create_metadata = None
+        self.function_blob_get_metadata = None
         self.blob_multipart_threshold = 10_000_000
         # Responses the blob server gives to the first completion attempts of each multipart upload.
         self.blob_multipart_completion_failures: list[str] = []
@@ -1892,37 +1896,26 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.blob_create_metadata = stream.metadata
         if len(self.fail_blob_create) > 0:
             raise self.fail_blob_create.pop()
-        elif req.content_length > self.blob_multipart_threshold:
-            blob_id = await self.next_blob_id()
-            num_parts = (req.content_length + self.blob_multipart_threshold - 1) // self.blob_multipart_threshold
-            upload_urls = []
-            for part_number in range(num_parts):
-                upload_url = f"{self.blob_host}/upload?blob_id={blob_id}&part_number={part_number}"
-                upload_urls.append(upload_url)
+        blob_id = await self.next_blob_id()
+        await stream.send_message(self._blob_create_response(req, [blob_id, blob_id]))
 
-            multipart = api_pb2.MultiPartUpload(
+    def _blob_create_response(self, req: api_pb2.BlobCreateRequest, blob_ids: list[str]) -> api_pb2.BlobCreateResponse:
+        if req.content_length <= self.blob_multipart_threshold:
+            upload_urls = [f"{self.blob_host}/upload?blob_id={blob_id}" for blob_id in blob_ids]
+            return api_pb2.BlobCreateResponse(blob_ids=blob_ids, upload_urls=api_pb2.UploadUrlList(items=upload_urls))
+        num_parts = (req.content_length + self.blob_multipart_threshold - 1) // self.blob_multipart_threshold
+        failures = ",".join(self.blob_multipart_completion_failures)
+        multiparts = [
+            api_pb2.MultiPartUpload(
                 part_length=self.blob_multipart_threshold,
-                upload_urls=upload_urls,
-                completion_url=(
-                    f"{self.blob_host}/complete_multipart?blob_id={blob_id}"
-                    f"&failures={','.join(self.blob_multipart_completion_failures)}"
-                ),
+                upload_urls=[
+                    f"{self.blob_host}/upload?blob_id={blob_id}&part_number={n}" for n in range(1, num_parts + 1)
+                ],
+                completion_url=f"{self.blob_host}/complete_multipart?blob_id={blob_id}&failures={failures}",
             )
-            await stream.send_message(
-                api_pb2.BlobCreateResponse(
-                    blob_ids=[blob_id, blob_id],
-                    multiparts=api_pb2.MultiPartUploadList(items=[multipart, multipart]),
-                )
-            )
-        else:
-            blob_id = await self.next_blob_id()
-            upload_url = f"{self.blob_host}/upload?blob_id={blob_id}"
-            await stream.send_message(
-                api_pb2.BlobCreateResponse(
-                    blob_ids=[blob_id, blob_id],
-                    upload_urls=api_pb2.UploadUrlList(items=[upload_url, upload_url]),
-                )
-            )
+            for blob_id in blob_ids
+        ]
+        return api_pb2.BlobCreateResponse(blob_ids=blob_ids, multiparts=api_pb2.MultiPartUploadList(items=multiparts))
 
     async def next_blob_id(self):
         self.n_blobs += 1
@@ -1936,14 +1929,24 @@ class MockClientServicer(api_grpc.ModalClientBase):
 
     async def BlobGet(self, stream):
         request: api_pb2.BlobGetRequest = await stream.recv_message()
+        if request.blob_id.startswith("fp-"):
+            raise GRPCError(Status.FAILED_PRECONDITION, "Function blobs cannot be read without a function")
         download_url = f"{self.blob_host}/download?blob_id={request.blob_id}"
         await stream.send_message(api_pb2.BlobGetResponse(download_url=download_url))
 
     async def FunctionBlobCreate(self, stream):
-        raise GRPCError(Status.UNIMPLEMENTED, "FunctionBlobCreate is not mocked")
+        req: api_pb2.BlobCreateRequest = await stream.recv_message()
+        self.function_blob_create_metadata = stream.metadata
+        if self.fail_function_blob_create is not None:
+            raise GRPCError(self.fail_function_blob_create, "Function blob storage is not available")
+        self.n_blobs += 1
+        await stream.send_message(self._blob_create_response(req, [f"fp-{self.n_blobs}:0", f"fp-{self.n_blobs}:1"]))
 
     async def FunctionBlobGet(self, stream):
-        raise GRPCError(Status.UNIMPLEMENTED, "FunctionBlobGet is not mocked")
+        request: api_pb2.BlobGetRequest = await stream.recv_message()
+        self.function_blob_get_metadata = stream.metadata
+        download_url = f"{self.blob_host}/download?blob_id={request.blob_id}"
+        await stream.send_message(api_pb2.BlobGetResponse(download_url=download_url))
 
     ### Class
 
@@ -5467,7 +5470,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
 def blob_server_factory():
     """Utility context manager to create a blob server for testing. Yields (host, blobs, blocks, files_sha2data)."""
     blobs = {}
-    blob_parts: dict[str, dict[int, bytes]] = defaultdict(dict)
+    blob_parts: dict[str, dict[int, tuple[bytes, str]]] = defaultdict(dict)
     completion_attempts: dict[str, int] = defaultdict(int)
     blocks = {}
     files_sha2data: dict[str, dict] = {}
@@ -5478,11 +5481,10 @@ def blob_server_factory():
         content = await request.content.read()
         if content == b"FAILURE":
             return aiohttp.web.Response(status=500)
-        content_md5 = hashlib.md5(content).hexdigest()
-        etag = f'"{content_md5}"'
-        if "part_number" in request.query:
-            part_number = int(request.query["part_number"])
-            blob_parts[blob_id][part_number] = content
+        part_number = request.query.get("part_number")
+        etag = f'"opaque{part_number}"' if blob_id.startswith("fp-") else f'"{hashlib.md5(content).hexdigest()}"'
+        if part_number:
+            blob_parts[blob_id][int(part_number)] = (content, etag)
         else:
             blobs[blob_id] = content
         return aiohttp.web.Response(text="Hello, world", headers={"ETag": etag})
@@ -5490,11 +5492,14 @@ def blob_server_factory():
     async def complete_multipart(request):
         blob_id = request.query["blob_id"]
         failures = [f for f in request.query.get("failures", "").split(",") if f]
-        attempt = completion_attempts[blob_id]
-        completion_attempts[blob_id] += 1
+        # Upload slots of one blob share their completion failures.
+        attempt = completion_attempts[blob_id.split(":")[0]]
+        completion_attempts[blob_id.split(":")[0]] += 1
         if attempt < len(failures):
             if failures[attempt] == "200-error":
-                return aiohttp.web.Response(text="<Error><Code>InternalError</Code></Error>")
+                return aiohttp.web.Response(text='<Error><Code>InternalError</Code><ETag>"x"</ETag></Error>')
+            if failures[attempt].startswith("<"):
+                return aiohttp.web.Response(text=failures[attempt])
             if failures[attempt] == "200-truncated":
                 response = aiohttp.web.StreamResponse(headers={"Content-Length": "1000"})
                 await response.prepare(request)
@@ -5502,18 +5507,17 @@ def blob_server_factory():
                 request.transport.close()
                 return response
             return aiohttp.web.Response(status=int(failures[attempt]), text="<Error><Code>SlowDown</Code></Error>")
-        blob_nums = range(min(blob_parts[blob_id].keys()), max(blob_parts[blob_id].keys()) + 1)
-        content = b""
-        part_hashes = b""
-        for num in blob_nums:
-            part_content = blob_parts[blob_id][num]
-            content += part_content
-            part_hashes += hashlib.md5(part_content).digest()
-
-        content_md5 = hashlib.md5(part_hashes).hexdigest()
-        etag = f'"{content_md5}-{len(blob_parts[blob_id])}"'
-        blobs[blob_id] = content
-        return aiohttp.web.Response(text=f"<etag>{etag}</etag>")
+        parts = sorted(blob_parts[blob_id].items())
+        posted = [(int(p.findtext("PartNumber", "")), p.findtext("ETag")) for p in ET.fromstring(await request.text())]
+        if posted != [(number, etag) for number, (_, etag) in parts]:
+            return aiohttp.web.Response(status=400, text="<Error><Code>InvalidPart</Code></Error>")
+        blobs[blob_id] = b"".join(content for _, (content, _) in parts)
+        part_hashes = b"".join(hashlib.md5(content).digest() for _, (content, _) in parts)
+        etag = "opaque" if blob_id.startswith("fp-") else f"{hashlib.md5(part_hashes).hexdigest()}-{len(parts)}"
+        return aiohttp.web.Response(
+            text=f'  \n<?xml version="1.0"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            f'<ETag>"{etag}"</ETag></CompleteMultipartUploadResult>'
+        )
 
     async def download(request):
         blob_id = request.query["blob_id"]

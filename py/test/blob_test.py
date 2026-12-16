@@ -5,11 +5,16 @@ import io
 import pytest
 import random
 import tracemalloc
+from dataclasses import replace
+from unittest.mock import AsyncMock
+
+from grpclib import Status
 
 import modal
-from modal._utils.async_utils import synchronize_api
+from modal._utils.async_utils import synchronize_api, synchronizer
 from modal._utils.blob_utils import (
     MULTIPART_INFLIGHT_BYTES_MIN,
+    FunctionBlobTarget,
     _blob_upload_with_fallback,
     _ByteBudget,
     _get_multipart_inflight_budget,
@@ -18,8 +23,9 @@ from modal._utils.blob_utils import (
     blob_upload_file as _blob_upload_file,
     blob_upload_with_results as _blob_upload_with_results,
 )
-from modal.exception import ExecutionError
+from modal.exception import ConflictError, ExecutionError
 from modal_proto import api_pb2
+from test.conftest import servicer_factory
 
 blob_upload = synchronize_api(_blob_upload)
 blob_download = synchronize_api(_blob_download)
@@ -71,8 +77,15 @@ async def test_blob_upload_with_fallback_results():
 
 
 @pytest.mark.asyncio
-async def test_blob_put_failure(servicer, blob_server, client, monkeypatch):
+@pytest.mark.parametrize("threshold", [None, 12, 4])
+async def test_blob_put_failure(servicer, blob_server, client, monkeypatch, threshold):
     monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
+    if threshold is not None:
+        servicer.blob_multipart_threshold = threshold
+        monkeypatch.setattr(servicer, "next_blob_id", AsyncMock(return_value="fp-1:0"))
+        with pytest.raises(ExecutionError, match="checksum mismatch"):
+            await blob_upload.aio(b"Hello, world", client._stub)
+        return
     with pytest.raises(ExecutionError):
         await blob_upload.aio(b"FAILURE", client._stub)
 
@@ -125,35 +138,74 @@ def no_retry_delay(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failures", [["503"], ["200-error"], ["200-truncated"], ["503", "500", "200-error"]])
-async def test_blob_multipart_completion_retries_transient_errors(
-    servicer, blob_server, client, no_retry_delay, failures
-):
+@pytest.mark.parametrize("function_blob", [False, True])
+@pytest.mark.parametrize(
+    "failures",
+    [
+        ["503"],
+        ["200-error"],
+        ["200-truncated"],
+        ["503", "500", "200-error"],
+        ["403"],
+        ["<CompleteMultipartUploadResult></CompleteMultipartUploadResult>"],
+    ],
+)
+async def test_blob_multipart_completion(servicer, client, no_retry_delay, failures, function_blob):
     servicer.blob_multipart_threshold = 1024
     servicer.blob_multipart_completion_failures = failures
     data = random.randbytes(4 * 1024 + 512)
+    target = client._stub
+    if function_blob:
+        target = FunctionBlobTarget("fu-123", synchronizer._translate_in(client), servicer.client_addr)
 
-    blob_id, results = await blob_upload_with_results.aio(data, client._stub)
+    blob_id, results = await blob_upload_with_results.aio(data, target)
 
-    # A single successful result means the first provider completed without falling back to a re-upload.
-    assert [r.outcome for r in results] == [api_pb2.BlobUploadResult.OUTCOME_SUCCESS]
-    assert await blob_download.aio(blob_id, client._stub) == data
+    expected = [api_pb2.BlobUploadResult.OUTCOME_SUCCESS]
+    if failures[0] == "403" or failures[0].startswith("<"):
+        expected.insert(0, api_pb2.BlobUploadResult.OUTCOME_FAILURE)
+    assert [r.outcome for r in results] == expected
+    assert blob_id.startswith("fp-" if function_blob else "bl-")
+    assert await blob_download.aio(blob_id, target) == data
 
 
 @pytest.mark.asyncio
-async def test_blob_multipart_completion_does_not_retry_client_errors(servicer, blob_server, client, no_retry_delay):
-    servicer.blob_multipart_threshold = 1024
-    servicer.blob_multipart_completion_failures = ["403"]
-    data = random.randbytes(4 * 1024 + 512)
+@pytest.mark.parametrize(
+    "size, fail_status, region",
+    [
+        (4, None, "us-east"),
+        (5, None, ""),
+        (4, Status.UNIMPLEMENTED, "us-east"),
+        (4, Status.FAILED_PRECONDITION, "us-east"),
+        (4, Status.ABORTED, "us-east"),
+    ],
+)
+async def test_function_blob_round_trip(servicer, blob_server, client, credentials, size, fail_status, region):
+    function_blob = fail_status is None
+    payload = b"x" * size
+    async with servicer_factory(blob_server, credentials) as input_plane:
+        input_plane.blob_multipart_threshold = 4
+        input_plane.fail_function_blob_create = fail_status
+        target = FunctionBlobTarget("fu-123", synchronizer._translate_in(client), input_plane.client_addr, region)
+        read_only = replace(target, upload_enabled=False)
+        if fail_status == Status.ABORTED:
+            with pytest.raises(ConflictError):
+                await blob_upload.aio(payload, target)
+            assert (await blob_upload.aio(payload, read_only)).startswith("bl-")
+            return
+        with servicer.intercept() as ctx, input_plane.intercept() as calls:
+            blob_id = await blob_upload.aio(payload, target)
+            assert await blob_download.aio(blob_id, read_only) == payload
 
-    blob_id, results = await blob_upload_with_results.aio(data, client._stub)
-
-    # The 403 fails the first provider outright, so the upload falls back to the second one.
-    assert [r.outcome for r in results] == [
-        api_pb2.BlobUploadResult.OUTCOME_FAILURE,
-        api_pb2.BlobUploadResult.OUTCOME_SUCCESS,
-    ]
-    assert await blob_download.aio(blob_id, client._stub) == data
+    assert blob_id.startswith("fp-" if function_blob else "bl-")
+    creates = [(req.function_id, req.content_length) for req in calls.get_requests("FunctionBlobCreate")]
+    assert creates == [("fu-123", size)]
+    assert [req.function_id for req in calls.get_requests("FunctionBlobGet")] == (["fu-123"] if function_blob else [])
+    legacy_rpcs = [name for name in ("BlobCreate", "BlobGet") for _ in ctx.get_requests(name)]
+    assert legacy_rpcs == ([] if function_blob else ["BlobCreate", "BlobGet"])
+    if function_blob:
+        for metadata in (input_plane.function_blob_create_metadata, input_plane.function_blob_get_metadata):
+            assert metadata["x-modal-auth-token"] == servicer.auth_token
+            assert metadata.get("x-modal-input-plane-region") == (region or None)
 
 
 @pytest.mark.asyncio

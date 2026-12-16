@@ -611,6 +611,8 @@ class _Client:
             raise ClientClosed()
         assert self._auth_token_manager, "Client must have an instance of auth token manager."
         token = await self._auth_token_manager.get_token()
+        if not input_plane_region:
+            return [("x-modal-auth-token", token)]
         return [
             ("x-modal-input-plane-region", input_plane_region),
             ("x-modal-auth-token", token),
