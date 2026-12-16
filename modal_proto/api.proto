@@ -3471,6 +3471,15 @@ message ImageGetOrCreateResponse {
   ImageMetadata metadata = 3;
 }
 
+// Operator-only import of an exported Windows Server disk.
+message ImageImportWindowsServerDiskRequest {
+  repeated MountFile files = 1;
+}
+
+message ImageImportWindowsServerDiskResponse {
+  string image_id = 1;
+}
+
 message ImageJoinStreamingRequest {
   string image_id = 1;
   float timeout = 2;
@@ -6594,6 +6603,7 @@ service ModalClient {
   rpc ImageFromId(ImageFromIdRequest) returns (ImageFromIdResponse);
   rpc ImageGetByTag(ImageGetByTagRequest) returns (ImageGetByTagResponse);
   rpc ImageGetOrCreate(ImageGetOrCreateRequest) returns (ImageGetOrCreateResponse);
+  rpc ImageImportWindowsServerDisk(ImageImportWindowsServerDiskRequest) returns (ImageImportWindowsServerDiskResponse);
   rpc ImageJoinStreaming(ImageJoinStreamingRequest) returns (stream ImageJoinStreamingResponse);
   rpc ImageListTags(ImageListTagsRequest) returns (ImageListTagsResponse);
   rpc ImageNameDelete(ImageNameDeleteRequest) returns (google.protobuf.Empty);

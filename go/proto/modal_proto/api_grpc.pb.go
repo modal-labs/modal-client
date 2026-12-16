@@ -161,6 +161,7 @@ const (
 	ModalClient_ImageFromId_FullMethodName                            = "/modal.client.ModalClient/ImageFromId"
 	ModalClient_ImageGetByTag_FullMethodName                          = "/modal.client.ModalClient/ImageGetByTag"
 	ModalClient_ImageGetOrCreate_FullMethodName                       = "/modal.client.ModalClient/ImageGetOrCreate"
+	ModalClient_ImageImportWindowsServerDisk_FullMethodName           = "/modal.client.ModalClient/ImageImportWindowsServerDisk"
 	ModalClient_ImageJoinStreaming_FullMethodName                     = "/modal.client.ModalClient/ImageJoinStreaming"
 	ModalClient_ImageListTags_FullMethodName                          = "/modal.client.ModalClient/ImageListTags"
 	ModalClient_ImageNameDelete_FullMethodName                        = "/modal.client.ModalClient/ImageNameDelete"
@@ -484,6 +485,7 @@ type ModalClientClient interface {
 	ImageFromId(ctx context.Context, in *ImageFromIdRequest, opts ...grpc.CallOption) (*ImageFromIdResponse, error)
 	ImageGetByTag(ctx context.Context, in *ImageGetByTagRequest, opts ...grpc.CallOption) (*ImageGetByTagResponse, error)
 	ImageGetOrCreate(ctx context.Context, in *ImageGetOrCreateRequest, opts ...grpc.CallOption) (*ImageGetOrCreateResponse, error)
+	ImageImportWindowsServerDisk(ctx context.Context, in *ImageImportWindowsServerDiskRequest, opts ...grpc.CallOption) (*ImageImportWindowsServerDiskResponse, error)
 	ImageJoinStreaming(ctx context.Context, in *ImageJoinStreamingRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ImageJoinStreamingResponse], error)
 	ImageListTags(ctx context.Context, in *ImageListTagsRequest, opts ...grpc.CallOption) (*ImageListTagsResponse, error)
 	ImageNameDelete(ctx context.Context, in *ImageNameDeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -2073,6 +2075,16 @@ func (c *modalClientClient) ImageGetOrCreate(ctx context.Context, in *ImageGetOr
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ImageGetOrCreateResponse)
 	err := c.cc.Invoke(ctx, ModalClient_ImageGetOrCreate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) ImageImportWindowsServerDisk(ctx context.Context, in *ImageImportWindowsServerDiskRequest, opts ...grpc.CallOption) (*ImageImportWindowsServerDiskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ImageImportWindowsServerDiskResponse)
+	err := c.cc.Invoke(ctx, ModalClient_ImageImportWindowsServerDisk_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3930,6 +3942,7 @@ type ModalClientServer interface {
 	ImageFromId(context.Context, *ImageFromIdRequest) (*ImageFromIdResponse, error)
 	ImageGetByTag(context.Context, *ImageGetByTagRequest) (*ImageGetByTagResponse, error)
 	ImageGetOrCreate(context.Context, *ImageGetOrCreateRequest) (*ImageGetOrCreateResponse, error)
+	ImageImportWindowsServerDisk(context.Context, *ImageImportWindowsServerDiskRequest) (*ImageImportWindowsServerDiskResponse, error)
 	ImageJoinStreaming(*ImageJoinStreamingRequest, grpc.ServerStreamingServer[ImageJoinStreamingResponse]) error
 	ImageListTags(context.Context, *ImageListTagsRequest) (*ImageListTagsResponse, error)
 	ImageNameDelete(context.Context, *ImageNameDeleteRequest) (*emptypb.Empty, error)
@@ -4534,6 +4547,9 @@ func (UnimplementedModalClientServer) ImageGetByTag(context.Context, *ImageGetBy
 }
 func (UnimplementedModalClientServer) ImageGetOrCreate(context.Context, *ImageGetOrCreateRequest) (*ImageGetOrCreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ImageGetOrCreate not implemented")
+}
+func (UnimplementedModalClientServer) ImageImportWindowsServerDisk(context.Context, *ImageImportWindowsServerDiskRequest) (*ImageImportWindowsServerDiskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ImageImportWindowsServerDisk not implemented")
 }
 func (UnimplementedModalClientServer) ImageJoinStreaming(*ImageJoinStreamingRequest, grpc.ServerStreamingServer[ImageJoinStreamingResponse]) error {
 	return status.Error(codes.Unimplemented, "method ImageJoinStreaming not implemented")
@@ -7439,6 +7455,24 @@ func _ModalClient_ImageGetOrCreate_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).ImageGetOrCreate(ctx, req.(*ImageGetOrCreateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_ImageImportWindowsServerDisk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ImageImportWindowsServerDiskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).ImageImportWindowsServerDisk(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_ImageImportWindowsServerDisk_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).ImageImportWindowsServerDisk(ctx, req.(*ImageImportWindowsServerDiskRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10879,6 +10913,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ImageGetOrCreate",
 			Handler:    _ModalClient_ImageGetOrCreate_Handler,
+		},
+		{
+			MethodName: "ImageImportWindowsServerDisk",
+			Handler:    _ModalClient_ImageImportWindowsServerDisk_Handler,
 		},
 		{
 			MethodName: "ImageListTags",
