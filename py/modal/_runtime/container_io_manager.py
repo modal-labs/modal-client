@@ -35,6 +35,7 @@ from modal._utils.async_utils import TaskContext, aclosing, synchronize_api, syn
 from modal._utils.blob_utils import (
     MAX_ASYNC_OBJECT_SIZE_BYTES,
     MAX_OBJECT_SIZE_BYTES,
+    FunctionBlobTarget,
     blob_download,
     blob_upload,
     format_blob_data,
@@ -93,6 +94,7 @@ class IOContext:
     attempt_tokens: list[str]
     function_inputs: list[api_pb2.FunctionInput]
     function_call_invocation_types: list["api_pb2.FunctionCallInvocationType.ValueType"]
+    output_blob_targets: list[FunctionBlobTarget | None]
     finalized_function: "modal._runtime.user_code_imports.FinalizedFunction"
 
     _cancel_issued: bool = False
@@ -112,6 +114,7 @@ class IOContext:
         client: _Client,
         max_object_size_bytes: int,
         max_async_object_size_bytes: int,
+        output_blob_targets: list[FunctionBlobTarget | None],
     ):
         self.input_ids = input_ids
         self.retry_counts = retry_counts
@@ -124,6 +127,7 @@ class IOContext:
         self._client = client
         self._max_object_size_bytes = max_object_size_bytes
         self._max_async_object_size_bytes = max_async_object_size_bytes
+        self.output_blob_targets = output_blob_targets
 
     def _output_size_limit(self, invocation_type: "api_pb2.FunctionCallInvocationType.ValueType") -> int:
         # Mirror `should_upload` on the input path, which offloads an async payload that exceeds
@@ -137,20 +141,29 @@ class IOContext:
         cls,
         client: _Client,
         finalized_functions: dict[str, "modal._runtime.user_code_imports.FinalizedFunction"],
-        inputs: list[tuple[str, int, str, str, api_pb2.FunctionInput, "api_pb2.FunctionCallInvocationType.ValueType"]],
+        inputs: list[
+            tuple[str, int, str, str, api_pb2.FunctionInput, "api_pb2.FunctionCallInvocationType.ValueType", bool]
+        ],
         is_batched: bool,
         max_object_size_bytes: int,
         max_async_object_size_bytes: int,
+        function_blob_target: FunctionBlobTarget | None,
     ) -> "IOContext":
         assert len(inputs) >= 1 if is_batched else len(inputs) == 1
-        input_ids, retry_counts, function_call_ids, attempt_tokens, function_inputs, function_call_invocation_types = (
-            zip(*inputs)
-        )
+        (
+            input_ids,
+            retry_counts,
+            function_call_ids,
+            attempt_tokens,
+            function_inputs,
+            function_call_invocation_types,
+            uses_regional_blobs,
+        ) = zip(*inputs)
 
         async def _populate_input_blobs(client: _Client, input: api_pb2.FunctionInput) -> api_pb2.FunctionInput:
             # If we got a pointer to a blob, download it from S3.
             if input.WhichOneof("args_oneof") == "args_blob_id":
-                args = await blob_download(input.args_blob_id, client._stub)
+                args = await blob_download(input.args_blob_id, function_blob_target or client._stub)
                 # Mutating
                 input.ClearField("args_blob_id")
                 input.args = args
@@ -175,6 +188,7 @@ class IOContext:
             client,
             max_object_size_bytes,
             max_async_object_size_bytes,
+            [function_blob_target if uses_regional else None for uses_regional in uses_regional_blobs],
         )
 
     def set_cancel_callback(self, cb: Callable[[], None]):
@@ -388,7 +402,9 @@ class IOContext:
         serialized_tb, tb_line_cache = b"", b""
         if api_pb2.DATA_FORMAT_PICKLE in output_formats:
             data: bytes = pickle_exception(exc)
-            data_result_part = await format_blob_data(data, self._client._stub, exception_size_limit)
+            # The batch shares one exception payload, so it is regional only if every caller can read one.
+            blob_target = self.output_blob_targets[0] if all(self.output_blob_targets) else None
+            data_result_part = await format_blob_data(data, blob_target or self._client._stub, exception_size_limit)
             serialized_tb, tb_line_cache = pickle_traceback(exc, task_id)
 
         # Failure outputs for when input exceptions occur
@@ -459,12 +475,13 @@ class IOContext:
             retry_count: int,
             input_format: "api_pb2.DataFormat.ValueType",
             invocation_type: "api_pb2.FunctionCallInvocationType.ValueType",
+            blob_target: FunctionBlobTarget | None,
         ) -> api_pb2.FunctionPutOutputsItem:
             output_format = self._determine_output_format(input_format)
 
             serialized_bytes = serialize_data_format(item, data_format=output_format)
             formatted = await format_blob_data(
-                serialized_bytes, self._client._stub, self._output_size_limit(invocation_type)
+                serialized_bytes, blob_target or self._client._stub, self._output_size_limit(invocation_type)
             )
             # Create the result
             result = api_pb2.GenericResult(
@@ -483,13 +500,14 @@ class IOContext:
         # Process all items concurrently
         return await asyncio.gather(
             *[
-                package_output(item, input_id, retry_count, function_input.data_format, invocation_type)
-                for item, input_id, retry_count, function_input, invocation_type in zip(
+                package_output(item, input_id, retry_count, function_input.data_format, invocation_type, blob_target)
+                for item, input_id, retry_count, function_input, invocation_type, blob_target in zip(
                     data,
                     self.input_ids,
                     self.retry_counts,
                     self.function_inputs,
                     self.function_call_invocation_types,
+                    self.output_blob_targets,
                 )
             ]
         )
@@ -645,6 +663,13 @@ class _ContainerIOManager:
         return self._task_lifecycle_manager.function_def
 
     @property
+    def _function_blob_target(self) -> FunctionBlobTarget | None:
+        # Untrusted containers cannot fetch the auth token for direct function blob requests.
+        if not self.input_plane_server_url or self.function_def.untrusted:
+            return None
+        return FunctionBlobTarget(self.function_id, self._client, self.input_plane_server_url)
+
+    @property
     def checkpoint_id(self) -> str | None:
         return self._task_lifecycle_manager.checkpoint_id
 
@@ -787,6 +812,7 @@ class _ContainerIOManager:
         start_index: int,
         data_format: "api_pb2.DataFormat.ValueType",
         serialized_messages: list[Any],
+        blob_target: FunctionBlobTarget | None,
     ) -> None:
         """Put data onto the `data_out` stream of a function call.
 
@@ -796,7 +822,7 @@ class _ContainerIOManager:
         for i, message_bytes in enumerate(serialized_messages):
             chunk = api_pb2.DataChunk(data_format=data_format, index=start_index + i)  # type: ignore
             if len(message_bytes) > self._max_object_size_bytes:
-                chunk.data_blob_id = await blob_upload(message_bytes, self._client._stub)
+                chunk.data_blob_id = await blob_upload(message_bytes, blob_target or self._client._stub)
             else:
                 chunk.data = message_bytes
             data_chunks.append(chunk)
@@ -818,6 +844,7 @@ class _ContainerIOManager:
         attempt_token: str,
         data_format: "api_pb2.DataFormat.ValueType",
         message_rx: asyncio.Queue,
+        blob_target: FunctionBlobTarget | None,
     ) -> AsyncGenerator[None, None]:
         """Runs background task that feeds generator outputs into a function call's `data_out` stream."""
         GENERATOR_STOP_SENTINEL = Sentinel()
@@ -846,7 +873,9 @@ class _ContainerIOManager:
                     else:
                         serialized_messages.append(serialize_data_format(message, data_format))
                         total_size += len(serialized_messages[-1]) + 512  # 512 bytes for estimated framing overhead
-                await self.put_data_out(function_call_id, attempt_token, index, data_format, serialized_messages)
+                await self.put_data_out(
+                    function_call_id, attempt_token, index, data_format, serialized_messages, blob_target
+                )
                 index += len(serialized_messages)
 
         task = asyncio.create_task(generator_output_task())
@@ -871,7 +900,7 @@ class _ContainerIOManager:
         batch_max_size: int,
         batch_wait_ms: int,
     ) -> AsyncIterator[
-        list[tuple[str, int, str, str, api_pb2.FunctionInput, "api_pb2.FunctionCallInvocationType.ValueType"]]
+        list[tuple[str, int, str, str, api_pb2.FunctionInput, "api_pb2.FunctionCallInvocationType.ValueType", bool]]
     ]:
         request = api_pb2.FunctionGetInputsRequest(function_id=self.function_id)
         iteration = 0
@@ -920,6 +949,7 @@ class _ContainerIOManager:
                                     item.attempt_token,
                                     item.input,
                                     item.function_call_invocation_type,
+                                    item.uses_regional_blobs,
                                 )
                             )
                         if item.input.final_input:
@@ -964,6 +994,7 @@ class _ContainerIOManager:
                     batch_max_size > 0,
                     self._max_object_size_bytes,
                     self._max_async_object_size_bytes,
+                    self._function_blob_target,
                 )
                 for input_id in io_context.input_ids:
                     self.current_inputs[input_id] = io_context

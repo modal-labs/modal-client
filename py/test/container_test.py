@@ -42,12 +42,14 @@ from modal._utils.async_utils import synchronize_api
 from modal._utils.blob_utils import (
     MAX_ASYNC_OBJECT_SIZE_BYTES,
     MAX_OBJECT_SIZE_BYTES,
+    FunctionBlobTarget,
     blob_download as _blob_download,
     blob_upload as _blob_upload,
 )
 from modal.exception import DeserializationError, InvalidError
 from modal_proto import api_pb2
 
+from . import conftest
 from .container_test_helpers import (
     SLEEP_TIME,
     ContainerResult,
@@ -80,6 +82,7 @@ SLEEP_DELAY = 0.1
 
 blob_upload = synchronize_api(_blob_upload)
 blob_download = synchronize_api(_blob_download)
+plane = conftest.servicer
 
 DEFAULT_APP_LAYOUT_SENTINEL: Any = object()
 
@@ -1806,19 +1809,79 @@ def test_cancellation_stops_task_with_concurrent_inputs(servicer, tmp_path):
 
 
 @skip_github_non_linux
-def test_inputs_outputs_with_blob_id(servicer, client, monkeypatch, deployed_support_function_definitions):
+@pytest.mark.parametrize("case", ["legacy", "regional", "old caller", "untrusted", "bound", "no input plane"])
+def test_inputs_outputs_with_blob_id(servicer, plane, client, monkeypatch, deployed_support_function_definitions, case):
+    direct = case in ("regional", "old caller", "bound")
+    regional_output = case in ("regional", "bound")
     # Force all outputs to be blob-uploaded by resolving a zero size threshold for this function.
     monkeypatch.setattr(
         "modal._runtime.container_io_manager._resolve_output_size_limits",
         lambda container_args: (0, 0),
     )
-    ret = _run_container_auto(
-        servicer,
-        "ident",
-        deployed_support_function_definitions,
-        inputs=_get_inputs(((42,), {}), upload_to_blob=True, client=client),
-    )
-    assert _unwrap_blob_scalar(ret, client) == 42
+    functions_dict, app_layout = deployed_support_function_definitions
+    deployed_id, function_def = functions_dict["ident"]
+    function_id = "fu-bound" if case == "bound" else deployed_id
+    function_def = api_pb2.Function.FromString(function_def.SerializeToString())
+    function_def.untrusted = case == "untrusted"
+    defs = ({**functions_dict, "ident": (function_id, function_def)}, app_layout)
+    url = "" if case == "no input plane" else plane.client_addr
+    blob_id = "bl-0123456789abcdefghijkl" if case == "legacy" else "fp-0123456789abcdefghijkl:0"
+    servicer.blobs[blob_id] = serialize(((42,), {}))
+    if case in ("untrusted", "no input plane"):
+        with servicer.intercept() as worker, pytest.raises(InvalidError, match="Function blobs"):
+            _run_container_auto(servicer, "ident", defs, inputs=_get_inputs(args_blob_id=blob_id), input_plane_url=url)
+        assert [req.blob_id for req in worker.get_requests("BlobGet")] == [blob_id]
+        blob_id = None
+    inputs = _get_inputs(args_blob_id=blob_id)
+    inputs[0].inputs[0].uses_regional_blobs = case not in ("legacy", "old caller")
+    with servicer.intercept() as worker, plane.intercept() as regional:
+        ret = _run_container_auto(servicer, "ident", defs, inputs=inputs, input_plane_url=url)
+    assert ret.items[0].result.data_blob_id.startswith("fp-" if regional_output else "bl-")
+    gets = regional.get_requests("FunctionBlobGet") if direct else worker.get_requests("BlobGet")
+    expected = [(blob_id, function_id if direct else "")] if blob_id else []
+    assert [(req.blob_id, req.function_id) for req in gets] == expected
+    creates = regional.get_requests("FunctionBlobCreate") if regional_output else worker.get_requests("BlobCreate")
+    assert [req.function_id for req in creates] == [function_id if regional_output else ""]
+    if direct:
+        assert plane.function_blob_get_metadata["x-modal-auth-token"] == servicer.auth_token
+        assert "x-modal-input-plane-region" not in plane.function_blob_get_metadata
+    if regional_output:
+        assert plane.function_blob_create_metadata["x-modal-auth-token"] == servicer.auth_token
+        assert "x-modal-input-plane-region" not in plane.function_blob_create_metadata
+    target = FunctionBlobTarget(function_id, async_utils.synchronizer._translate_in(client), plane.client_addr)
+    assert _unwrap_blob_scalar(ret, client, target) == 42
+
+
+@skip_github_non_linux
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("gen_n", [(1,)], [True], [], ["fp-"], [""], True, None),
+        ("gen_n", [(3,)], [True], [], ["bl-"] * 3, [""], True, Status.UNIMPLEMENTED),
+        ("async_gen_n_fail_on_m", [(2, 1)], [True], [], ["fp-"], ["fp-"], False, None),
+        ("batch_function_cbor_tester", [(("a",),), (("b",),)], [True, False], [], [], ["fp-", "bl-"], True, None),
+        ("batch_function_cbor_tester", [(("a",),), (("error",),)], [True, False], [], [], ["bl-", "bl-"], False, None),
+        ("batch_function_cbor_tester", [(("a",),), (("error",),)], [True, True], [], [], ["fp-", "fp-"], False, None),
+        ("batch_function_cbor_tester", [(("a",),), (("error",),)], [True, False], [1], [], ["bl-", ""], False, None),
+    ],
+)
+def test_regional_blob_outputs(servicer, monkeypatch, deployed_support_function_definitions, case):
+    fn, args, regional_flags, cbor_inputs, chunks, outputs, success, servicer.fail_function_blob_create = case
+    monkeypatch.setattr("modal._runtime.container_io_manager._resolve_output_size_limits", lambda _: (0, 0))
+    formats = [api_pb2.DATA_FORMAT_CBOR if i in cbor_inputs else api_pb2.DATA_FORMAT_PICKLE for i in range(len(args))]
+    inputs = _get_inputs_batched_with_formats([(arg, {}) for arg in args], formats, batch_max_size=len(args))
+    for item, uses_regional in zip(inputs[0].inputs, regional_flags):
+        item.uses_regional_blobs = uses_regional
+    with servicer.intercept() as ctx:
+        ret = _run_container_auto(
+            servicer, fn, deployed_support_function_definitions, inputs=inputs, input_plane_url=servicer.container_addr
+        )
+    status = api_pb2.GenericResult.GENERIC_STATUS_SUCCESS if success else api_pb2.GenericResult.GENERIC_STATUS_FAILURE
+    assert [item.result.status for item in ret.items] == [status] * len(args)
+    assert [chunk.data_blob_id[:3] for chunk in ret.data_chunks] == chunks
+    assert [item.result.data_blob_id[:3] for item in ret.items] == outputs
+    if servicer.fail_function_blob_create is not None:
+        assert len(ctx.get_requests("FunctionBlobCreate")) == len(chunks)
 
 
 def test_resolve_output_size_limits():

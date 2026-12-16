@@ -137,6 +137,7 @@ def call_function(
                     current_attempt_token,
                     io_context._generator_output_format(),
                     generator_queue,
+                    io_context.output_blob_targets[0],
                 ):
                     item_count = 0
                     async with aclosing(io_context.call_generator_async()) as gen:
@@ -176,6 +177,7 @@ def call_function(
                     current_attempt_token,
                     io_context._generator_output_format(),
                     generator_queue,
+                    io_context.output_blob_targets[0],
                 ):
                     item_count = 0
                     for value in gen:

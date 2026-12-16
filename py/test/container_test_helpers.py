@@ -26,8 +26,8 @@ from modal._serialization import (
 )
 from modal._utils.async_utils import synchronize_api
 from modal._utils.blob_utils import (
+    FunctionBlobTarget,
     blob_download as _blob_download,
-    blob_upload as _blob_upload,
 )
 from modal.app import _App
 from modal_proto import api_pb2
@@ -41,7 +41,6 @@ SLEEP_TIME = 0.1
 
 DEFAULT_APP_LAYOUT_SENTINEL: Any = object()
 
-blob_upload = synchronize_api(_blob_upload)
 blob_download = synchronize_api(_blob_download)
 
 
@@ -259,6 +258,7 @@ def _run_container_auto(
     inputs=None,
     serialized_params: bytes = b"",
     is_checkpointing_function: bool = False,
+    input_plane_url: str = "",
 ) -> ContainerResult:
     """
     Utility function that runs a function from test.supports.functions using predeployed
@@ -277,6 +277,7 @@ def _run_container_auto(
         checkpoint_id=f"ch-{uuid.uuid4()}",
         app_layout=app_layout,
         serialized_params=serialized_params,
+        input_plane_server_url=input_plane_url,
     )
 
     # Use the same container execution logic as _run_container
@@ -638,12 +639,10 @@ def _get_inputs(
     n: int = 1,
     kill_switch=True,
     method_name: str | None = None,
-    upload_to_blob: bool = False,
-    client: Client | None = None,
+    args_blob_id: str | None = None,
     data_format: "api_pb2.DataFormat.ValueType" = api_pb2.DATA_FORMAT_PICKLE,
 ) -> list[api_pb2.FunctionGetInputsResponse]:
-    if upload_to_blob:
-        args_blob_id = blob_upload(serialize_data_format(args, data_format), client._stub)
+    if args_blob_id is not None:
         input_pb = api_pb2.FunctionInput(
             args_blob_id=args_blob_id, data_format=data_format, method_name=method_name or ""
         )
@@ -685,10 +684,10 @@ def _unwrap_scalar(ret: ContainerResult):
     return deserialize(ret.items[0].result.data, ret.client)
 
 
-def _unwrap_blob_scalar(ret: ContainerResult, client: Client):
+def _unwrap_blob_scalar(ret: ContainerResult, client: Client, target: FunctionBlobTarget):
     assert len(ret.items) == 1
     assert ret.items[0].result.status == api_pb2.GenericResult.GENERIC_STATUS_SUCCESS
-    data = blob_download(ret.items[0].result.data_blob_id, client._stub)
+    data = blob_download(ret.items[0].result.data_blob_id, target)
     return deserialize(data, ret.client)
 
 
