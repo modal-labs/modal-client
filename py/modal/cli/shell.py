@@ -508,10 +508,12 @@ def shell(
             )
         modal_image = Image.from_id(ref)
     elif windows:
-        if image is not None:
+        ctx = click.get_current_context()
+        if passed_forbidden := _passed_forbidden_args(
+            shell.params, ctx, locals(), allowed=lambda p: p not in {"add_local", "add_python", "cloud", "gpu", "image"}
+        ):
             raise ClickException(
-                f"Cannot use --image with --platform {image_platform}. "
-                "Omit --image to use Modal's Windows Server Image."
+                f"Cannot specify {', '.join(passed_forbidden)} argument(s) with --platform {image_platform}."
             )
         modal_image = Image.from_name("modal/base/windows-server:latest")
     elif image:

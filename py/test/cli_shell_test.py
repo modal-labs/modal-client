@@ -139,12 +139,22 @@ def test_shell_windows_platform(servicer, set_env_client, mock_shell_pty, option
 
 
 @skip_windows("modal shell is not supported on Windows.")
-def test_shell_windows_platform_forbids_image(servicer, set_env_client):
+@pytest.mark.parametrize(
+    "forbidden_args",
+    [
+        ["--image", "alpine"],
+        ["--add-python", "3.12"],
+        ["--add-local", "file.txt"],
+        ["--cloud", "aws"],
+        ["--gpu", "any"],
+    ],
+)
+def test_shell_windows_platform_forbids_unsupported_args(servicer, set_env_client, forbidden_args):
     with servicer.intercept() as ctx:
         run_cli_command(
-            ["shell", "--platform", "windows/amd64", "--image", "alpine"],
+            ["shell", "--platform", "windows/amd64", *forbidden_args],
             expected_exit_code=1,
-            expected_stderr="Cannot use --image with --platform windows/amd64",
+            expected_stderr=f"Cannot specify {forbidden_args[0]} argument",
         )
     assert not ctx.get_requests("ImageGetByTag")
     assert not servicer.sandbox_defs
