@@ -57,6 +57,10 @@ _STREAMING_STDIN_RESUMABLE_EXCEPTIONS = (
 )
 
 
+# gRPC runs over HTTP/2, which a TLS client asks for by offering "h2" through ALPN.
+# A proxy or server that honors ALPN serves HTTP/1.1 to a client that offers nothing.
+_ALPN_PROTOCOLS = ["h2"]
+
 _shared_verifying_ssl_context_instance: ssl.SSLContext | None = None
 
 
@@ -70,7 +74,9 @@ def _shared_verifying_ssl_context() -> ssl.SSLContext:
     """
     global _shared_verifying_ssl_context_instance
     if _shared_verifying_ssl_context_instance is None:
-        _shared_verifying_ssl_context_instance = create_client_ssl_context()
+        ssl_context = create_client_ssl_context()
+        ssl_context.set_alpn_protocols(_ALPN_PROTOCOLS)
+        _shared_verifying_ssl_context_instance = ssl_context
     return _shared_verifying_ssl_context_instance
 
 
@@ -84,6 +90,7 @@ def _unverified_ssl_context() -> ssl.SSLContext:
     ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ssl_context.check_hostname = False
     ssl_context.verify_mode = ssl.CERT_NONE
+    ssl_context.set_alpn_protocols(_ALPN_PROTOCOLS)
     return ssl_context
 
 

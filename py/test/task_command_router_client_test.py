@@ -6,6 +6,7 @@ Unit tests for task command router client.
 import asyncio
 import pytest
 import socket
+import ssl
 import time
 from unittest.mock import AsyncMock, Mock
 
@@ -30,7 +31,12 @@ from modal.exception import (
     TimeoutError as ModalTimeoutError,
 )
 from modal.sandbox import _task_command_router_client
-from modal.sandbox._task_command_router_client import TaskCommandRouterClient, call_with_retries_on_transient_errors
+from modal.sandbox._task_command_router_client import (
+    TaskCommandRouterClient,
+    _shared_verifying_ssl_context,
+    _unverified_ssl_context,
+    call_with_retries_on_transient_errors,
+)
 from modal_proto import api_pb2, task_command_router_pb2 as sr_pb2
 
 from .supports.tls import make_tls_server_context
@@ -211,6 +217,17 @@ async def test_connect_rejects_http_for_non_localhost_server_client():
         await TaskCommandRouterClient._connect(
             server_client, "ta-123", "http://router.example:4321", "jwt", fetch_access=_unexpected_fetch_access
         )
+
+
+@pytest.mark.parametrize("make_ssl_context", [_shared_verifying_ssl_context, _unverified_ssl_context])
+def test_command_router_tls_contexts_offer_http2(make_ssl_context):
+    client_hello = ssl.MemoryBIO()
+    tls = make_ssl_context().wrap_bio(ssl.MemoryBIO(), client_hello, server_hostname="localhost")
+    with pytest.raises(ssl.SSLWantReadError):
+        tls.do_handshake()
+
+    # ALPN lists each offered protocol as a length-prefixed name, so "h2" appears as b"\x02h2".
+    assert b"\x02h2" in client_hello.read()
 
 
 @pytest.mark.asyncio
