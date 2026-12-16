@@ -122,6 +122,36 @@ async def test_close_releases_input_plane_stubs(servicer, server_url_env, creden
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_caller", [False, True])
+async def test_close_during_inflight_rpc(servicer, server_url_env, credentials, cancel_caller):
+    # Event loop shutdown cancels every task at once, including the one that closes the client.
+    # A caller that is itself cancelled must end cancelled rather than with ClientClosed, or asyncio
+    # reports the ClientClosed as an unhandled exception during shutdown.
+    request_received = asyncio.Event()
+
+    async def stalling_hello(servicer, stream):
+        await stream.recv_message()
+        request_received.set()
+        await asyncio.sleep(10)
+
+    client = await _Client.from_credentials(*credentials)
+    with servicer.intercept() as ctx:
+        ctx.set_responder("ClientHello", stalling_hello)
+        call = asyncio.create_task(client.hello())
+        await asyncio.wait_for(request_received.wait(), timeout=5)
+        if cancel_caller:
+            call.cancel()
+        await client.close()
+        await asyncio.wait([call], timeout=5)
+
+    assert call.done()
+    if cancel_caller:
+        assert call.cancelled()
+    else:
+        assert isinstance(call.exception(), ClientClosed)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("private_close", [False, True])
 async def test_enter_closed_client(server_url_env, credentials, private_close):
     client = await _Client.from_credentials(*credentials)

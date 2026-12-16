@@ -639,9 +639,12 @@ class _Client:
                 request_task.set_name(readable_method)
                 return await request_task
             except asyncio.CancelledError:
-                if self.is_closed():
+                caller = asyncio.current_task()
+                if self.is_closed() and not (caller and caller.cancelling()):
                     raise ClientClosed(id(self)) from None
-                raise  # if the task is cancelled as part of synchronizer shutdown or similar, don't raise ClientClosed
+                # The caller itself was cancelled (e.g. by event loop shutdown, which also closes the client),
+                # so the cancellation must propagate: an exception here is reported as unhandled at shutdown.
+                raise
         else:
             # this should be rare - mostly used in tests where rpc requests sometimes are triggered
             # outside of a client context/synchronicity loop
