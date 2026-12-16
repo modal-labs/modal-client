@@ -2,6 +2,52 @@
 
 ## Latest
 
+### 1.7.1 (2026-12-16)
+
+Sandboxes are now easier to observe and reconnect to:
+- The [`Sandbox.status()`](/docs/sdk/py/latest/Sandbox#status) method returns a snapshot of the Sandbox's lifecycle: its state, why it terminated, its exit code, and `is_running` / `terminated_with_error` predicates. It also works on detached Sandboxes.
+- The [`Sandbox.events`](/docs/sdk/py/latest/Sandbox#events) namespace fetches (by time range) or tails exec, TCP, and HTTP activity inside a Sandbox.
+- You can reattach to a previous [`Sandbox.exec()`](/docs/sdk/py/latest/Sandbox#exec) with [`Sandbox.processes.get(process.object_id)`](/docs/sdk/py/latest/Sandbox#processes), and use [`tell()`](/docs/sdk/py/latest/io_streams#tell) and [`seek()`](/docs/sdk/py/latest/io_streams#seek) on its stdout and stderr readers to read or set their byte offset.
+
+Sandboxes now support Windows:
+- [`modal shell --platform windows/amd64`](/docs/cli/latest/shell) starts a PowerShell session in a new Windows Server Sandbox. `--cmd` runs its command with `powershell.exe -Command`. `--image`, `--add-python`, `--add-local`, `--cloud`, and `--gpu` aren't supported with this platform.
+- Sandbox methods that take paths ([`create()`](/docs/sdk/py/latest/Sandbox#create), [`exec()`](/docs/sdk/py/latest/Sandbox#exec), [`filesystem`](/docs/sdk/py/latest/Sandbox#filesystem), [`mount_image()`](/docs/sdk/py/latest/Sandbox#mount_image), [`unmount_image()`](/docs/sdk/py/latest/Sandbox#unmount_image), [`snapshot_directory()`](/docs/sdk/py/latest/Sandbox#snapshot_directory)) now accept Windows drive-letter paths such as `C:\work` and `D:/work`.
+
+There are two new ways to authenticate the SDK, without a long-lived Modal token:
+- OIDC identity token: set `MODAL_OIDC_TOKEN_FILE` and `MODAL_OIDC_TRUST_ID`. The SDK exchanges the token for an access token and renews it automatically.
+- Access token: set `MODAL_ACCESS_TOKEN` or use [`Client.from_access_token()`](/docs/sdk/py/latest/Client#from_access_token). The token is sent as-is and is not renewed.
+
+Custom CA certificates and TLS:
+- The `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR` environment variables (or the matching `.modal.toml` settings) can now be used to add trusted CA certificates. [`modal shell`](/docs/cli/latest/shell) and Sandbox commands such as `Sandbox.exec()` now use the same trusted CAs as the rest of the client. They previously used the system CA store.
+- The SDK now warns when a connection negotiates a TLS version older than 1.3.
+- The SDK now also warns when a connection negotiates the X25519 or P-256 key exchange group. Modal recommends the `X25519MLKEM768` hybrid post-quantum group, which is available when Python is linked against OpenSSL 3.5 or newer. This check requires Python 3.15 or newer, since older versions can't report the negotiated group.
+
+Other enhancements:
+- [`modal server deploy`](/docs/cli/latest/server#modal-server-deploy) now accepts the following new arguments:
+  - `--compute-region` to restrict where the Server's containers run
+  - `--routing-region` names the region requests are routed through (`--region` remains an alias)
+  - `--proxy` to send the Server's outbound traffic through a Modal Proxy
+  - `--nonpreemptible` to run its containers on nonpreemptible instances
+- Servers can be blocked from accessing other Modal resources with the `restrict_modal_access` parameter of the [`server`](/docs/sdk/py/latest/App#server) decorator.
+- [`OutboundRoute.https`](/docs/sdk/py/latest/OutboundRoute) header replacements now accept Secrets from [`Secret.from_dict`](/docs/sdk/py/latest/Secret#from_dict). The values are sent with the outbound policy and aren't stored. These Secrets aren't supported on persistent Sandboxes, GPU or PTY Sandboxes.
+- `encryption_key` is now the argument for [creating](/docs/sdk/py/latest/Sandbox#create) or [mounting](/docs/sdk/py/latest/Sandbox#mount_image) a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. `_experimental_encryption_key` is deprecated.
+- [`modal environment roles update --role`](/docs/cli/latest/environment#modal-environment-roles-update) and [`Environment.roles.update()`](/docs/sdk/py/latest/Environment#rolesupdate) accept the name of a custom Workspace role.
+- [`modal endpoint library`](/docs/cli/latest/endpoint#modal-endpoint-library) shows video input support and accepts `--input-modality video`.
+- [`Sandbox.set_tags()`](/docs/sdk/py/latest/Sandbox#set_tags) raises `ConflictError` on a terminated Sandbox. Existing tags can still be read with [`get_tags()`](/docs/sdk/py/latest/Sandbox#get_tags).
+- When a Function restores from a [memory snapshot](/docs/guide/memory-snapshots), keys removed from an attached Secret are now unset, unless the application changed their values.
+- The SDK no longer depends on the `toml` package. Config files are parsed with the standard library's `tomllib`. Commands that update `.modal.toml`, such as [`modal token set`](/docs/cli/latest/token#modal-token-set) and [`modal profile activate`](/docs/cli/latest/profile#modal-profile-activate), now fail and leave the file unchanged if it contains arrays, dates, or nested tables.
+- The SDK now creates and updates `.modal.toml` with owner-only permissions (`0600`) on macOS and Linux, and warns if the file can be accessed by other users, since it typically holds API credentials.
+- [`modal environment list`](/docs/cli/latest/environment#modal-environment-list) now uses a more compact table with capitalized headers and a dimmed display of inactive Environments. The web suffix is no longer shown in the table, but it's still included in JSON output.
+
+
+Finally, we've fixed the following bugs:
+- [`modal volume get`](/docs/cli/latest/volume#modal-volume-get) no longer writes every file to a single path when `LOCAL_DESTINATION` doesn't exist. The local destination is now created as a directory holding the remote directory's contents. A remote directory is always downloaded as a directory, even if it holds one file; to download a single file, pass its path (e.g. `modal volume get vol outputs/model.bin model.bin`). Names that aren't valid local file names, and a `REMOTE_PATH` containing `..`, are now rejected with a usage error.
+- Large file uploads (e.g. [`modal volume put`](/docs/cli/latest/volume#modal-volume-put)) no longer fail with `Error when completing multipart upload: 503`. The finalizing request is retried with backoff.
+- Passing large arguments to a Function no longer uses excessive client memory.
+- CLI output that isn't going to a terminal is no longer hard-wrapped at 80 columns.
+- `.dockerignore` exceptions with a leading slash (e.g. `!/keep.txt`) are no longer ignored, in [`Image.from_dockerfile()`](/docs/sdk/py/latest/Image#from_dockerfile), [`Image.dockerfile_commands()`](/docs/sdk/py/latest/Image#dockerfile_commands), and [`FilePatternMatcher`](/docs/sdk/py/latest/FilePatternMatcher).
+- [`modal.Retries(max_delay=...)`](/docs/sdk/py/latest/Retries) now caps the delay between client-scheduled retries, such as retries of [`.map()`](/docs/sdk/py/latest/Function#map) inputs. 
+
 ### 1.7.0 (2026-12-01)
 
 Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/py/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/py/latest/OutboundRoute) objects:

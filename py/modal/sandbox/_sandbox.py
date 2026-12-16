@@ -1558,9 +1558,13 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
 
 
 class _ProcessManager:
-    """Looks up processes started with `Sandbox.exec()` in this Sandbox."""
+    """mdmd:namespace
+
+    Looks up processes started with `Sandbox.exec()` in this Sandbox.
+    """
 
     def __init__(self, sandbox: _Sandbox) -> None:
+        """mdmd:hidden"""
         self._sandbox = sandbox
 
     @overload
