@@ -51,6 +51,8 @@ def test_shell(servicer, set_env_client, mock_shell_pty, suffix, monkeypatch, su
     # first captured message is the empty message the mock server sends
     assert captured_out == [(1, shell_prompt), (1, b"Hello World\n")]
     captured_out.clear()
+    (definition,) = servicer.sandbox_defs
+    assert list(definition.entrypoint_args) == ["sleep", "100000"]
 
 
 @skip_windows("modal shell is not supported on Windows.")
@@ -106,6 +108,46 @@ def test_shell_platform(servicer, set_env_client, mock_shell_pty, image_args):
 
     root_layers = [image for image in servicer.images.values() if not image.base_images]
     assert [image.platform for image in root_layers] == ["linux/arm64"]
+
+
+@skip_windows("modal shell is not supported on Windows.")
+@pytest.mark.parametrize(
+    "options,expected_command",
+    [
+        (["--no-pty"], ["powershell.exe", "-NoLogo"]),
+        (["--cmd", "Get-Date"], ["powershell.exe", "-NoLogo", "-Command", "Get-Date"]),
+    ],
+)
+def test_shell_windows_platform(servicer, set_env_client, mock_shell_pty, options, expected_command):
+    servicer.image_tags["modal/base/windows-server:latest"] = "im-windows"
+    with servicer.task_command_router.intercept() as ctx:
+        # Stop at the exec boundary rather than running PowerShell on the test host.
+        ctx.add_response("TaskExecStart", GRPCError(Status.INVALID_ARGUMENT, "cannot start PowerShell"))
+        run_cli_command(
+            ["shell", "--platform", "windows/amd64", *options],
+            expected_exit_code=1,
+            expected_error="cannot start PowerShell",
+        )
+
+    (definition,) = servicer.sandbox_defs
+    assert definition.image_id == "im-windows"
+    assert not definition.entrypoint_args
+    assert definition.timeout_secs == 3600
+    assert not definition.HasField("idle_timeout_secs")
+    (request,) = ctx.get_requests("TaskExecStart")
+    assert list(request.command_args) == expected_command
+
+
+@skip_windows("modal shell is not supported on Windows.")
+def test_shell_windows_platform_forbids_image(servicer, set_env_client):
+    with servicer.intercept() as ctx:
+        run_cli_command(
+            ["shell", "--platform", "windows/amd64", "--image", "alpine"],
+            expected_exit_code=1,
+            expected_stderr="Cannot use --image with --platform windows/amd64",
+        )
+    assert not ctx.get_requests("ImageGetByTag")
+    assert not servicer.sandbox_defs
 
 
 def test_shell_unsuported_cmds_fails_on_windows(servicer, set_env_client, mock_shell_pty):

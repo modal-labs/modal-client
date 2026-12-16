@@ -9,7 +9,7 @@ import dataclasses
 import os
 import time
 import warnings
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import nullcontext
 from multiprocessing.synchronize import Event
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
@@ -717,6 +717,7 @@ async def _interactive_shell(
     environment_name: str = "",
     pty: bool = True,
     v2: bool = False,
+    args: Sequence[str] = ("sleep", "100000"),
     **kwargs: Any,
 ) -> None:
     """Run an interactive shell (like `bash`) within the image for this app.
@@ -762,7 +763,7 @@ async def _interactive_shell(
         if v2:
             if kwargs.pop("gpu", None):
                 raise InvalidError("`gpu` is not supported for V2 sandboxes")
-        create_args = SandboxCreateArgs(args=("sleep", "100000"), secrets=secrets, **kwargs)
+        create_args = SandboxCreateArgs(args=args, secrets=secrets, **kwargs)
         impl_cls = SandboxImplV2 if v2 else impl_class_for_create_args(create_args)
         impl = await impl_cls.create(create_args, app=_app, client=None)
         sandbox = _Sandbox._from_impl(impl)
