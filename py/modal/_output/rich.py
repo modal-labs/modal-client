@@ -67,12 +67,16 @@ def _make_console(*, stderr: bool = False, highlight: bool = True) -> Console:
     This is an internal function. External code should use the OutputManager
     interface (e.g., via enable_output()) instead of creating consoles directly.
     """
-    return Console(
+    console = Console(
         stderr=stderr,
         highlight=highlight,
         # CLI does not work with auto-detected Jupyter HTML display_data.
         force_jupyter=False,
     )
+    # When output is redirected to a file or pipe, hard-wrapping lines at the fallback width
+    # corrupts machine-readable output (e.g. CSV), so let lines run to their natural length.
+    console.soft_wrap = not console.is_terminal
+    return console
 
 
 class FunctionQueuingColumn(ProgressColumn):

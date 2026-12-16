@@ -5901,6 +5901,14 @@ def test_billing_report(servicer, set_env_client):
     # CSV output should have full ISO format
     assert "2025-01-01T00:00:00" in res.stdout
 
+    # CSV rows wider than the default console width must not be hard-wrapped
+    res = run_cli_command(
+        ["billing", "report", "--start", "2025-01-01", "--csv", "--show-resources", "--tag-names", "team,project"]
+    )
+    csv_rows = list(csv.DictReader(io.StringIO(res.stdout)))
+    assert len(res.stdout.splitlines()) == len(csv_rows) + 1
+    assert json.loads(csv_rows[0]["Tags"]) == {"team": "eng", "project": "p7r"}
+
     # Test with tag names
     res = run_cli_command(["billing", "report", "--start", "2025-01-01", "--tag-names", "team,project"])
     assert "ap-123" in res.stdout
