@@ -33,6 +33,7 @@ from modal.client import _Client
 from modal.cloud_bucket_mount import _CloudBucketMount
 from modal.exception import InvalidError, LogsFetchError, NotFoundError
 from modal.output import OutputManager
+from modal.proxy import _Proxy
 from modal.runner import _deploy_app
 from modal.secret import _Secret
 from modal.types import ServerAutoscalerSettings
@@ -344,6 +345,21 @@ async def _resolve_volumes(
     help="Mount a Modal Volume at an absolute path in the container, creating it if needed. Repeatable.",
 )
 @click.option(
+    "--proxy",
+    "proxy_name",
+    default=None,
+    help=(
+        "Name of a Modal Proxy to route the container's outbound traffic through, giving it a static IP address. "
+        "The Proxy must already exist in the environment."
+    ),
+)
+@click.option(
+    "--nonpreemptible",
+    is_flag=True,
+    default=False,
+    help="Run containers on nonpreemptible instances. Only available for CPU-only Servers, not with `--gpu`.",
+)
+@click.option(
     "--cpu",
     default=None,
     type=_RequestLimit(click.FloatRange(min=0, min_open=True)),
@@ -491,6 +507,8 @@ async def deploy(
     secret_env_keys: str | None = None,
     env_vars: tuple[str, ...] = (),
     volume_specs: tuple[str, ...] = (),
+    proxy_name: str | None = None,
+    nonpreemptible: bool = False,
     target_concurrency: float | None = None,
     max_concurrency: int | None = None,
     min_containers: int | None = None,
@@ -574,6 +592,8 @@ async def deploy(
     env_secret = _secret_from_env(secret_env_keys, "--secret-from-env")
     if app_name is not None and not is_valid_object_name(app_name):
         raise click.BadParameter(f"'{app_name}' is not a valid App name.", param_hint="--app-name")
+    if proxy_name == "":
+        raise click.BadParameter("must be the name of a Modal Proxy", param_hint="--proxy")
     if routing_region is not None and region is not None:
         raise UsageError("--region is an alias of --routing-region; pass only --routing-region.")
     routing_region = routing_region or region or _DEFAULT_ROUTING_REGION
@@ -597,6 +617,7 @@ async def deploy(
     if env_secret:
         secrets.append(env_secret)
     volumes, missing_volumes = await _resolve_volumes(volume_names, env)
+    proxy = _Proxy.from_name(proxy_name, environment_name=env) if proxy_name is not None else None
 
     client = await _Client.from_env()
     existing = await client._stub.AppGetByDeploymentName(
@@ -627,6 +648,8 @@ async def deploy(
         secrets=secrets,
         env=parsed_env_vars,
         volumes=volumes,
+        proxy=proxy,
+        nonpreemptible=nonpreemptible,
         target_concurrency=target_concurrency,
         max_concurrency=max_concurrency,
         min_containers=min_containers,

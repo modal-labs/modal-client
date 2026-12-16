@@ -35,6 +35,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
   - A Volume file or directory name that becomes part of the local path must now be a valid local file name; otherwise the download fails with a usage error rather than writing outside of `LOCAL_DESTINATION` or to a different file than the one named. On Windows this rejects names containing reserved characters such as `\` or `:`, device names such as `NUL` or `aux.py`, and names ending in a space or period. A `REMOTE_PATH` containing `..` is rejected for the same reason.
 - Added OIDC identity token authentication. Set `MODAL_OIDC_TOKEN_FILE` and `MODAL_OIDC_TRUST_ID`, and the SDK exchanges the token for an access token and renews it automatically.
 - Added access token authentication with `MODAL_ACCESS_TOKEN` and `Client.from_access_token()`. The SDK sends the token as-is and doesn't renew it.
+- `modal server deploy` accepts `--proxy` to send the Server's outbound traffic through a Modal Proxy, and `--nonpreemptible` to run its containers on nonpreemptible instances.
 
 ## JS
 

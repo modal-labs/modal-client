@@ -8233,6 +8233,37 @@ def test_server_deploy_passes_through_resources(servicer, set_env_client):
     assert function_def.max_concurrent_inputs == 4
 
 
+def test_server_deploy_proxy(servicer, set_env_client):
+    run_cli_command(["server", "deploy", "--image", "docker.io/nginx", "--port", "80", "--proxy", "my-proxy"])
+
+    # The mock servicer resolves every Proxy name to this id.
+    assert _deployed_server_def(servicer).proxy_id == "pr-123"
+
+
+def test_server_deploy_rejects_empty_proxy_name(servicer, set_env_client):
+    res = run_cli_command(
+        ["server", "deploy", "--image", "docker.io/nginx", "--port", "80", "--proxy", ""],
+        expected_exit_code=2,
+        expected_stderr=None,
+    )
+    assert "Invalid value for --proxy" in res.stderr
+    assert not servicer.app_functions
+
+
+def test_server_deploy_nonpreemptible(servicer, set_env_client):
+    run_cli_command(["server", "deploy", "--image", "docker.io/nginx", "--port", "80", "--nonpreemptible"])
+
+    assert _deployed_server_def(servicer).scheduler_placement.nonpreemptible
+
+
+def test_server_deploy_defaults_to_preemptible_without_proxy(servicer, set_env_client):
+    run_cli_command(["server", "deploy", "--image", "docker.io/nginx", "--port", "80"])
+
+    function_def = _deployed_server_def(servicer)
+    assert function_def.proxy_id == ""
+    assert not function_def.scheduler_placement.nonpreemptible
+
+
 @pytest.mark.parametrize(
     "args, routing_region",
     [
