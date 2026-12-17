@@ -235,7 +235,7 @@ func cborDeserialize(buffer []byte) (any, error) {
 }
 
 // createInput serializes inputs, makes a function call and returns its ID
-func (f *Function) createInput(ctx context.Context, args []any, kwargs map[string]any, invocationType pb.FunctionCallInvocationType) (*pb.FunctionInput, error) {
+func (f *Function) createInput(ctx context.Context, args []any, kwargs map[string]any, invocationType pb.FunctionCallInvocationType, target blobTarget) (*pb.FunctionInput, error) {
 
 	// Check supported input formats and require CBOR
 	supportedInputFormats := f.getSupportedInputFormats()
@@ -281,7 +281,7 @@ func (f *Function) createInput(ctx context.Context, args []any, kwargs map[strin
 	}
 	var argsBlobID *string
 	if shouldUpload(len(argsBytes), maxObjectSize, maxAsyncObjectSize, invocationType) {
-		blobID, err := blobUpload(ctx, f.client.cpClient, f.client.logger, f.client.profile, argsBytes)
+		blobID, err := blobUpload(ctx, target, f.client.logger, f.client.profile, argsBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -771,11 +771,7 @@ func (f *Function) Remote(ctx context.Context, args []any, kwargs map[string]any
 	if err := f.checkNoWebURL("Remote"); err != nil {
 		return nil, err
 	}
-	input, err := f.createInput(ctx, args, kwargs, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_SYNC)
-	if err != nil {
-		return nil, err
-	}
-	invocation, err := f.createRemoteInvocation(ctx, input)
+	invocation, err := f.createRemoteInvocation(ctx, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
@@ -788,20 +784,29 @@ func (f *Function) Remote(ctx context.Context, args []any, kwargs map[string]any
 }
 
 // createRemoteInvocation creates an Invocation using either the input plane or control plane.
-func (f *Function) createRemoteInvocation(ctx context.Context, input *pb.FunctionInput) (invocation, error) {
+func (f *Function) createRemoteInvocation(ctx context.Context, args []any, kwargs map[string]any) (invocation, error) {
 	metadata, err := f.getHandleMetadata()
 	if err != nil {
 		return nil, err
 	}
-	inputPlaneURL := metadata.GetInputPlaneUrl()
-	if inputPlaneURL != "" {
-		ipClient, err := f.client.ipClient(ctx, inputPlaneURL)
+	target := blobTarget{cpClient: f.client.cpClient}
+	if inputPlaneURL := metadata.GetInputPlaneUrl(); inputPlaneURL != "" {
+		target.ipClient, err = f.client.ipClient(ctx, inputPlaneURL)
 		if err != nil {
 			return nil, err
 		}
-		return createInputPlaneInvocation(ctx, ipClient, f.client.logger, f.client.profile, f.FunctionID, input)
+		target.functionID = f.FunctionID
+		target.regionalBlobsEnabled = metadata.GetRegionalBlobsEnabled()
 	}
-	return createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.client.profile, f.FunctionID, input, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_SYNC)
+	const invocationType = pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_SYNC
+	input, err := f.createInput(ctx, args, kwargs, invocationType, target)
+	if err != nil {
+		return nil, err
+	}
+	if target.ipClient != nil {
+		return createInputPlaneInvocation(ctx, target, f.client.logger, f.client.profile, input)
+	}
+	return createControlPlaneInvocation(ctx, f.client.cpClient, f.client.logger, f.client.profile, f.FunctionID, input, invocationType)
 }
 
 // Spawn starts running a single input on a remote Function.
@@ -810,7 +815,8 @@ func (f *Function) Spawn(ctx context.Context, args []any, kwargs map[string]any)
 	if err := f.checkNoWebURL("Spawn"); err != nil {
 		return nil, err
 	}
-	input, err := f.createInput(ctx, args, kwargs, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_ASYNC)
+	target := blobTarget{cpClient: f.client.cpClient}
+	input, err := f.createInput(ctx, args, kwargs, pb.FunctionCallInvocationType_FUNCTION_CALL_INVOCATION_TYPE_ASYNC, target)
 	if err != nil {
 		return nil, err
 	}

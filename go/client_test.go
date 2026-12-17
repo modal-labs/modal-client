@@ -115,10 +115,13 @@ func TestExtraCATrust(t *testing.T) {
 				}
 				return
 			}
-			data, err := blobDownload(ctx, stub, logger, profile, "bl-local")
+			target := blobTarget{cpClient: stub}
+			_, err = blobDownload(ctx, target, logger, profile, "fp-out:0")
+			g.Expect(err).To(gomega.MatchError("cannot download function blob fp-out:0 without function context"))
+			data, err := blobDownload(ctx, target, logger, profile, "bl-local")
 			g.Expect(err).NotTo(gomega.HaveOccurred())
 			g.Expect(string(data)).To(gomega.Equal("blob contents"))
-			blobID, err := blobUpload(ctx, stub, logger, profile, data)
+			blobID, err := blobUpload(ctx, target, logger, profile, data)
 			g.Expect(err).NotTo(gomega.HaveOccurred())
 			g.Expect(blobID).To(gomega.Equal("bl-local"))
 		})

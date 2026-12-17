@@ -13,9 +13,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -82,62 +85,107 @@ func retryHTTPRequest[T any](ctx context.Context, logger *slog.Logger, operation
 	return zero, lastErr
 }
 
-func blobUpload(ctx context.Context, client pb.ModalClientClient, logger *slog.Logger, profile Profile, data []byte) (string, error) {
+type blobTarget struct {
+	cpClient             pb.ModalClientClient
+	ipClient             pb.ModalClientClient
+	functionID           string
+	regionalBlobsEnabled bool
+}
+
+func blobUpload(ctx context.Context, target blobTarget, logger *slog.Logger, profile Profile, data []byte) (string, error) {
 	md5sum := md5.Sum(data)
 	sha256sum := sha256.Sum256(data)
-	contentMd5 := base64.StdEncoding.EncodeToString(md5sum[:])
-	contentSha256 := base64.StdEncoding.EncodeToString(sha256sum[:])
-
-	resp, err := client.BlobCreate(ctx, pb.BlobCreateRequest_builder{
-		ContentMd5:          contentMd5,
-		ContentSha256Base64: contentSha256,
+	req := pb.BlobCreateRequest_builder{
+		ContentMd5:          base64.StdEncoding.EncodeToString(md5sum[:]),
+		ContentSha256Base64: base64.StdEncoding.EncodeToString(sha256sum[:]),
 		ContentLength:       int64(len(data)),
-	}.Build())
-	if err != nil {
-		return "", fmt.Errorf("failed to create blob: %w", err)
 	}
 
-	switch resp.WhichUploadTypeOneof() {
-	case pb.BlobCreateResponse_Multipart_case:
-		return "", fmt.Errorf("Function input size exceeds multipart upload threshold, unsupported by this SDK version")
-
-	case pb.BlobCreateResponse_UploadUrl_case:
-		httpClient := blobHTTPClient(ctx, logger, profile)
-		if httpClient != http.DefaultClient {
-			defer httpClient.CloseIdleConnections()
+	var resp *pb.BlobCreateResponse
+	var err error
+	if target.regionalBlobsEnabled && target.ipClient != nil && target.functionID != "" {
+		functionReq := req
+		functionReq.FunctionId = target.functionID
+		resp, err = target.ipClient.FunctionBlobCreate(ctx, functionReq.Build())
+		switch status.Code(err) {
+		case codes.OK, codes.FailedPrecondition, codes.Unimplemented:
+		default:
+			return "", fmt.Errorf("failed to create function blob: %w", err)
 		}
-		return retryHTTPRequest(ctx, logger, "blob upload", blobUploadRetryAttempts, blobUploadRetryDelay, func() (string, error) {
-			req, err := http.NewRequestWithContext(ctx, "PUT", resp.GetUploadUrl(), bytes.NewReader(data))
-			if err != nil {
-				return "", fmt.Errorf("failed to create upload request: %w", err)
-			}
-			req.Header.Set("Content-Type", "application/octet-stream")
-			req.Header.Set("Content-MD5", contentMd5)
-			uploadResp, err := httpClient.Do(req)
-			if err != nil {
-				return "", fmt.Errorf("failed to upload blob: %w", err)
-			}
-			defer func() {
-				if err := uploadResp.Body.Close(); err != nil {
-					logger.DebugContext(ctx, "failed to close upload response body", "error", err.Error())
-				}
-			}()
-			if uploadResp.StatusCode < 200 || uploadResp.StatusCode >= 300 {
-				return "", fmt.Errorf("failed blob upload: %s", uploadResp.Status)
-			}
-			return resp.GetBlobId(), nil
-		})
+	}
+	if resp == nil {
+		resp, err = target.cpClient.BlobCreate(ctx, req.Build())
+		if err != nil {
+			return "", fmt.Errorf("failed to create blob: %w", err)
+		}
+	}
 
-	default:
+	if resp.HasMultiparts() || resp.WhichUploadTypeOneof() == pb.BlobCreateResponse_Multipart_case {
+		return "", fmt.Errorf("Function input size exceeds multipart upload threshold, unsupported by this SDK version")
+	}
+	var uploadURLs, blobIDs []string
+	if resp.GetUploadUrls() != nil || len(resp.GetBlobIds()) > 0 {
+		uploadURLs, blobIDs = resp.GetUploadUrls().GetItems(), resp.GetBlobIds()
+		if len(uploadURLs) != len(blobIDs) {
+			return "", fmt.Errorf("mismatched upload target counts: upload_urls=%d, blob_ids=%d", len(uploadURLs), len(blobIDs))
+		}
+	} else if resp.WhichUploadTypeOneof() == pb.BlobCreateResponse_UploadUrl_case {
+		uploadURLs, blobIDs = []string{resp.GetUploadUrl()}, []string{resp.GetBlobId()}
+	}
+	if len(uploadURLs) == 0 {
 		return "", fmt.Errorf("missing upload URL in BlobCreate response")
 	}
+
+	for i, url := range uploadURLs {
+		var blobID string
+		blobID, err = uploadBlob(ctx, logger, profile, url, blobIDs[i], data, req.ContentMd5)
+		if err == nil {
+			return blobID, nil
+		}
+	}
+	return "", fmt.Errorf("failed to upload blob: %w", err)
+}
+
+func uploadBlob(ctx context.Context, logger *slog.Logger, profile Profile, uploadURL, blobID string, data []byte, contentMd5 string) (string, error) {
+	httpClient := blobHTTPClient(ctx, logger, profile)
+	if httpClient != http.DefaultClient {
+		defer httpClient.CloseIdleConnections()
+	}
+	return retryHTTPRequest(ctx, logger, "blob upload", blobUploadRetryAttempts, blobUploadRetryDelay, func() (string, error) {
+		req, err := http.NewRequestWithContext(ctx, "PUT", uploadURL, bytes.NewReader(data))
+		if err != nil {
+			return "", fmt.Errorf("failed to create upload request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Content-MD5", contentMd5)
+		uploadResp, err := httpClient.Do(req)
+		if err != nil {
+			return "", fmt.Errorf("failed to upload blob: %w", err)
+		}
+		defer func() {
+			if err := uploadResp.Body.Close(); err != nil {
+				logger.DebugContext(ctx, "failed to close upload response body", "error", err.Error())
+			}
+		}()
+		if uploadResp.StatusCode < 200 || uploadResp.StatusCode >= 300 {
+			return "", fmt.Errorf("failed blob upload: %s", uploadResp.Status)
+		}
+		return blobID, nil
+	})
 }
 
 // blobDownload downloads a blob by its ID.
-func blobDownload(ctx context.Context, client pb.ModalClientClient, logger *slog.Logger, profile Profile, blobID string) ([]byte, error) {
-	resp, err := client.BlobGet(ctx, pb.BlobGetRequest_builder{
-		BlobId: blobID,
-	}.Build())
+func blobDownload(ctx context.Context, target blobTarget, logger *slog.Logger, profile Profile, blobID string) ([]byte, error) {
+	var resp *pb.BlobGetResponse
+	var err error
+	if strings.HasPrefix(blobID, "fp-") {
+		if target.ipClient == nil || target.functionID == "" {
+			return nil, fmt.Errorf("cannot download function blob %s without function context", blobID)
+		}
+		resp, err = target.ipClient.FunctionBlobGet(ctx, pb.BlobGetRequest_builder{BlobId: blobID, FunctionId: target.functionID}.Build())
+	} else {
+		resp, err = target.cpClient.BlobGet(ctx, pb.BlobGetRequest_builder{BlobId: blobID}.Build())
+	}
 	if err != nil {
 		return nil, err
 	}

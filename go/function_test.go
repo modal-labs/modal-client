@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +15,9 @@ import (
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"github.com/onsi/gomega"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -655,4 +661,146 @@ func TestFunctionRemoteInternalFailureRetries(t *testing.T) {
 	g.Expect(err).NotTo(gomega.HaveOccurred())
 	g.Expect(output).To(gomega.Equal("ok"))
 	g.Expect(ipMock.rpcs).To(gomega.Equal([]string{"AttemptStart", "AttemptAwait", "AttemptRetry", "AttemptAwait"}))
+}
+
+type functionBlobMockClient struct {
+	pb.ModalClientClient
+	plane     string
+	blobURL   string
+	blobIDs   []string
+	createErr error
+	outputID  string
+	rpcs      *[]string
+}
+
+func (m *functionBlobMockClient) record(rpc string, args ...string) {
+	*m.rpcs = append(*m.rpcs, strings.TrimSpace(strings.Join(append([]string{m.plane, rpc}, args...), " ")))
+}
+
+func (m *functionBlobMockClient) FunctionBlobCreate(_ context.Context, req *pb.BlobCreateRequest, _ ...grpc.CallOption) (*pb.BlobCreateResponse, error) {
+	m.record("FunctionBlobCreate", req.GetFunctionId())
+	if m.createErr != nil {
+		return nil, m.createErr
+	}
+	return m.uploadTargets([]string{"fp-a:0", "fp-b:1"}), nil
+}
+
+func (m *functionBlobMockClient) uploadTargets(ids []string) *pb.BlobCreateResponse {
+	return pb.BlobCreateResponse_builder{
+		BlobIds:    ids,
+		UploadUrls: pb.UploadUrlList_builder{Items: []string{m.blobURL + "/fail", m.blobURL + "/put"}}.Build(),
+	}.Build()
+}
+
+func (m *functionBlobMockClient) BlobCreate(_ context.Context, req *pb.BlobCreateRequest, _ ...grpc.CallOption) (*pb.BlobCreateResponse, error) {
+	m.record("BlobCreate", req.GetFunctionId())
+	if m.blobIDs != nil {
+		return m.uploadTargets(m.blobIDs), nil
+	}
+	return pb.BlobCreateResponse_builder{BlobId: "bl-in", UploadUrl: proto.String(m.blobURL + "/put")}.Build(), nil
+}
+
+func (m *functionBlobMockClient) FunctionBlobGet(_ context.Context, req *pb.BlobGetRequest, _ ...grpc.CallOption) (*pb.BlobGetResponse, error) {
+	m.record("FunctionBlobGet", req.GetBlobId(), req.GetFunctionId())
+	return pb.BlobGetResponse_builder{DownloadUrl: m.blobURL + "/get"}.Build(), nil
+}
+
+func (m *functionBlobMockClient) BlobGet(_ context.Context, req *pb.BlobGetRequest, _ ...grpc.CallOption) (*pb.BlobGetResponse, error) {
+	m.record("BlobGet", req.GetBlobId(), req.GetFunctionId())
+	return pb.BlobGetResponse_builder{DownloadUrl: m.blobURL + "/get"}.Build(), nil
+}
+
+func (m *functionBlobMockClient) AttemptStart(_ context.Context, req *pb.AttemptStartRequest, _ ...grpc.CallOption) (*pb.AttemptStartResponse, error) {
+	m.record("AttemptStart", req.GetInput().GetInput().GetArgsBlobId())
+	return pb.AttemptStartResponse_builder{AttemptToken: "at-1"}.Build(), nil
+}
+
+func (m *functionBlobMockClient) AttemptAwait(context.Context, *pb.AttemptAwaitRequest, ...grpc.CallOption) (*pb.AttemptAwaitResponse, error) {
+	return pb.AttemptAwaitResponse_builder{Output: pb.FunctionGetOutputsItem_builder{
+		Result:     pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS, DataBlobId: &m.outputID}.Build(),
+		DataFormat: pb.DataFormat_DATA_FORMAT_CBOR,
+	}.Build()}.Build(), nil
+}
+
+func TestFunctionRemoteFunctionBlobs(t *testing.T) {
+	t.Parallel()
+
+	output, err := cborSerialize("ok")
+	gomega.NewWithT(t).Expect(err).NotTo(gomega.HaveOccurred())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/get":
+			_, _ = w.Write(output)
+		case r.URL.Path == "/fail" || r.Header.Get("Content-MD5") == "":
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	for _, tc := range []struct {
+		name          string
+		regionalBlobs bool
+		legacyBlobIDs []string
+		createErr     error
+		outputID      string
+		wantRPCs      []string
+		wantErr       gomega.OmegaMatcher
+	}{
+		{
+			name: "function blobs", regionalBlobs: true, outputID: "fp-out:0",
+			wantRPCs: []string{"ip FunctionBlobCreate fu-1", "ip AttemptStart fp-b:1", "ip FunctionBlobGet fp-out:0 fu-1"},
+		},
+		{
+			name: "function blobs off", regionalBlobs: true, createErr: status.Error(codes.FailedPrecondition, "off"), outputID: "bl-out",
+			wantRPCs: []string{"ip FunctionBlobCreate fu-1", "cp BlobCreate", "ip AttemptStart bl-in", "cp BlobGet bl-out"},
+		},
+		{
+			name: "function blobs unimplemented", regionalBlobs: true, createErr: status.Error(codes.Unimplemented, "old"), outputID: "bl-out",
+			wantRPCs: []string{"ip FunctionBlobCreate fu-1", "cp BlobCreate", "ip AttemptStart bl-in", "cp BlobGet bl-out"},
+		},
+		{
+			name: "regional blobs not enabled", legacyBlobIDs: []string{"bl-a", "bl-b"}, outputID: "fp-out:0",
+			wantRPCs: []string{"cp BlobCreate", "ip AttemptStart bl-b", "ip FunctionBlobGet fp-out:0 fu-1"},
+		},
+		{
+			name: "mismatched upload targets", legacyBlobIDs: []string{"bl-a"},
+			wantRPCs: []string{"cp BlobCreate"}, wantErr: gomega.ContainSubstring("upload_urls=2, blob_ids=1"),
+		},
+		{
+			name: "other function blob errors", regionalBlobs: true, createErr: status.Error(codes.PermissionDenied, "denied"),
+			wantRPCs: []string{"ip FunctionBlobCreate fu-1"}, wantErr: gomega.ContainSubstring("denied"),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := gomega.NewWithT(t)
+			var rpcs []string
+			inputPlaneURL := "https://input-plane.test"
+			cp := &functionBlobMockClient{plane: "cp", blobURL: server.URL, blobIDs: tc.legacyBlobIDs, rpcs: &rpcs}
+			ip := &functionBlobMockClient{plane: "ip", blobURL: server.URL, createErr: tc.createErr, outputID: tc.outputID, rpcs: &rpcs}
+			f := &Function{
+				FunctionID: "fu-1",
+				handleMetadata: pb.FunctionHandleMetadata_builder{
+					SupportedInputFormats: []pb.DataFormat{pb.DataFormat_DATA_FORMAT_CBOR},
+					InputPlaneUrl:         &inputPlaneURL,
+					MaxObjectSizeBytes:    proto.Uint64(0),
+					RegionalBlobsEnabled:  tc.regionalBlobs,
+				}.Build(),
+				client: &Client{
+					cpClient:  &clientWithConn{ModalClientClient: cp},
+					ipClients: map[string]*clientWithConn{inputPlaneURL: {ModalClientClient: ip}},
+					logger:    slog.New(slog.DiscardHandler),
+				},
+			}
+
+			got, err := f.Remote(t.Context(), []any{"input"}, nil)
+			if tc.wantErr != nil {
+				g.Expect(err).To(gomega.MatchError(tc.wantErr))
+			} else {
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				g.Expect(got).To(gomega.Equal("ok"))
+			}
+			g.Expect(rpcs).To(gomega.Equal(tc.wantRPCs))
+		})
+	}
 }

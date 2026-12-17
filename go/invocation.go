@@ -58,7 +58,7 @@ func (c *controlPlaneInvocation) pollOutput(
 	timeout *time.Duration,
 ) (any, error) {
 	clearOnSuccess := false
-	return pollFunctionOutput(ctx, c.cpClient, c.logger, c.profile, func(ctx context.Context, timeout time.Duration) (*pb.FunctionGetOutputsItem, error) {
+	return pollFunctionOutput(ctx, blobTarget{cpClient: c.cpClient}, c.logger, c.profile, func(ctx context.Context, timeout time.Duration) (*pb.FunctionGetOutputsItem, error) {
 		return c.getOutput(ctx, timeout, clearOnSuccess)
 	}, timeout)
 }
@@ -71,7 +71,7 @@ func controlPlaneInvocationFromFunctionCallID(cpClient pb.ModalClientClient, log
 // Used for Remote calls
 func (c *controlPlaneInvocation) awaitOutput(ctx context.Context, timeout *time.Duration) (any, error) {
 	clearOnSuccess := true
-	return pollFunctionOutput(ctx, c.cpClient, c.logger, c.profile, func(ctx context.Context, timeout time.Duration) (*pb.FunctionGetOutputsItem, error) {
+	return pollFunctionOutput(ctx, blobTarget{cpClient: c.cpClient}, c.logger, c.profile, func(ctx context.Context, timeout time.Duration) (*pb.FunctionGetOutputsItem, error) {
 		return c.getOutput(ctx, timeout, clearOnSuccess)
 	}, timeout)
 }
@@ -98,33 +98,31 @@ func (c *controlPlaneInvocation) getOutput(ctx context.Context, timeout time.Dur
 
 // inputPlaneInvocation implements the Invocation interface for the input plane.
 type inputPlaneInvocation struct {
-	functionID   string
+	target       blobTarget
 	input        *pb.FunctionPutInputsItem
 	attemptToken string
 
-	ipClient pb.ModalClientClient
-	logger   *slog.Logger
-	profile  Profile
+	logger  *slog.Logger
+	profile Profile
 }
 
 // createInputPlaneInvocation creates a new InputPlaneInvocation by starting an attempt.
-func createInputPlaneInvocation(ctx context.Context, ipClient pb.ModalClientClient, logger *slog.Logger, profile Profile, functionID string, input *pb.FunctionInput) (*inputPlaneInvocation, error) {
+func createInputPlaneInvocation(ctx context.Context, target blobTarget, logger *slog.Logger, profile Profile, input *pb.FunctionInput) (*inputPlaneInvocation, error) {
 	functionPutInputsItem := pb.FunctionPutInputsItem_builder{
 		Idx:   0,
 		Input: input,
 	}.Build()
-	attemptStartResp, err := ipClient.AttemptStart(ctx, pb.AttemptStartRequest_builder{
-		FunctionId: functionID,
+	attemptStartResp, err := target.ipClient.AttemptStart(ctx, pb.AttemptStartRequest_builder{
+		FunctionId: target.functionID,
 		Input:      functionPutInputsItem,
 	}.Build())
 	if err != nil {
 		return nil, err
 	}
 	return &inputPlaneInvocation{
-		functionID:   functionID,
+		target:       target,
 		input:        functionPutInputsItem,
 		attemptToken: attemptStartResp.GetAttemptToken(),
-		ipClient:     ipClient,
 		logger:       logger,
 		profile:      profile,
 	}, nil
@@ -133,12 +131,12 @@ func createInputPlaneInvocation(ctx context.Context, ipClient pb.ModalClientClie
 // awaitOutput waits for the output with an optional timeout, retrying the input on internal failures.
 func (i *inputPlaneInvocation) awaitOutput(ctx context.Context, timeout *time.Duration) (any, error) {
 	for retryCount := 0; ; retryCount++ {
-		output, err := pollFunctionOutput(ctx, i.ipClient, i.logger, i.profile, i.getOutput, timeout)
+		output, err := pollFunctionOutput(ctx, i.target, i.logger, i.profile, i.getOutput, timeout)
 		if err == nil || !errors.As(err, &InternalFailure{}) || retryCount > maxSystemRetries {
 			return output, err
 		}
 		i.logger.DebugContext(ctx, "Retrying function call due to internal failure",
-			"function_id", i.functionID,
+			"function_id", i.target.functionID,
 			"retry_count", retryCount)
 		if err := i.retry(ctx); err != nil {
 			return nil, err
@@ -148,7 +146,7 @@ func (i *inputPlaneInvocation) awaitOutput(ctx context.Context, timeout *time.Du
 
 // getOutput fetches the output for the current attempt.
 func (i *inputPlaneInvocation) getOutput(ctx context.Context, timeout time.Duration) (*pb.FunctionGetOutputsItem, error) {
-	resp, err := i.ipClient.AttemptAwait(ctx, pb.AttemptAwaitRequest_builder{
+	resp, err := i.target.ipClient.AttemptAwait(ctx, pb.AttemptAwaitRequest_builder{
 		AttemptToken: i.attemptToken,
 		RequestedAt:  timeNowSeconds(),
 		TimeoutSecs:  float32(timeout.Seconds()),
@@ -161,8 +159,8 @@ func (i *inputPlaneInvocation) getOutput(ctx context.Context, timeout time.Durat
 
 // retry retries the invocation.
 func (i *inputPlaneInvocation) retry(ctx context.Context) error {
-	resp, err := i.ipClient.AttemptRetry(ctx, pb.AttemptRetryRequest_builder{
-		FunctionId:   i.functionID,
+	resp, err := i.target.ipClient.AttemptRetry(ctx, pb.AttemptRetryRequest_builder{
+		FunctionId:   i.target.functionID,
 		Input:        i.input,
 		AttemptToken: i.attemptToken,
 	}.Build())
@@ -180,7 +178,7 @@ type getOutput func(ctx context.Context, timeout time.Duration) (*pb.FunctionGet
 // pollFunctionOutput repeatedly tries to fetch an output using the provided `getOutput` function, and the specified
 // timeout value. We use a timeout value of 55 seconds if the caller does not specify a timeout value, or if the
 // specified timeout value is greater than 55 seconds.
-func pollFunctionOutput(ctx context.Context, client pb.ModalClientClient, logger *slog.Logger, profile Profile, getOutput getOutput, timeout *time.Duration) (any, error) {
+func pollFunctionOutput(ctx context.Context, target blobTarget, logger *slog.Logger, profile Profile, getOutput getOutput, timeout *time.Duration) (any, error) {
 	startTime := time.Now()
 	pollTimeout := outputsTimeout
 	if timeout != nil {
@@ -200,7 +198,7 @@ func pollFunctionOutput(ctx context.Context, client pb.ModalClientClient, logger
 		// Output serialization may fail if any of the output items can't be deserialized
 		// into a supported Go type. Users are expected to serialize outputs correctly.
 		if output != nil {
-			return processResult(ctx, client, logger, profile, output.GetResult(), output.GetDataFormat())
+			return processResult(ctx, target, logger, profile, output.GetResult(), output.GetDataFormat())
 		}
 
 		if timeout != nil {
@@ -215,7 +213,7 @@ func pollFunctionOutput(ctx context.Context, client pb.ModalClientClient, logger
 }
 
 // processResult processes the result from an invocation.
-func processResult(ctx context.Context, client pb.ModalClientClient, logger *slog.Logger, profile Profile, result *pb.GenericResult, dataFormat pb.DataFormat) (any, error) {
+func processResult(ctx context.Context, target blobTarget, logger *slog.Logger, profile Profile, result *pb.GenericResult, dataFormat pb.DataFormat) (any, error) {
 	if result == nil {
 		return nil, RemoteError{"Received null result from invocation"}
 	}
@@ -226,7 +224,7 @@ func processResult(ctx context.Context, client pb.ModalClientClient, logger *slo
 	case pb.GenericResult_Data_case:
 		data = result.GetData()
 	case pb.GenericResult_DataBlobId_case:
-		data, err = blobDownload(ctx, client, logger, profile, result.GetDataBlobId())
+		data, err = blobDownload(ctx, target, logger, profile, result.GetDataBlobId())
 		if err != nil {
 			return nil, err
 		}
