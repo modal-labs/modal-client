@@ -205,6 +205,15 @@ func (e SandboxPaused) Error() string {
 	return "SandboxPaused: " + e.Exception
 }
 
+// SandboxTerminatedError is returned when a Sandbox has been terminated.
+type SandboxTerminatedError struct {
+	Exception string
+}
+
+func (e SandboxTerminatedError) Error() string {
+	return "SandboxTerminatedError: " + e.Exception
+}
+
 // TimeoutError is returned when an operation exceeds the allowed time limit.
 type TimeoutError struct {
 	Exception string

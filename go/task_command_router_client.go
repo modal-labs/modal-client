@@ -868,19 +868,22 @@ func (c *taskCommandRouterClient) ContainerWait(ctx context.Context, request *pb
 
 // ExecStart starts a command execution.
 func (c *taskCommandRouterClient) ExecStart(ctx context.Context, request *pb.TaskExecStartRequest) (*pb.TaskExecStartResponse, error) {
-	var uncertainErr error
+	// The first failure after which the command may have started: the request
+	// may have reached the router. Retrying is only safe on the same task,
+	// where the router dedupes on the exec ID.
+	var maybeStartedErr error
 	response, err := callCommandRouterUnary(ctx, c, func(authCtx context.Context) (*pb.TaskExecStartResponse, error) {
 		response, err := c.stubValue.TaskExecStart(authCtx, request)
-		if _, retryable := commandRouterRetryableCodes[status.Code(err)]; retryable && !requestNotStarted(err) && uncertainErr == nil {
-			uncertainErr = err
+		if _, retryable := commandRouterRetryableCodes[status.Code(err)]; retryable && !requestNotStarted(err) && maybeStartedErr == nil {
+			maybeStartedErr = err
 		}
 		return response, err
 	})
-	// A later rejection says nothing about whether an earlier attempt ran.
-	// Preserve that uncertainty before callers consider another session.
-	if err != nil && uncertainErr != nil &&
-		(status.Code(err) == codes.NotFound || hasShuttingDownMarker(err) || requestNotStarted(err)) {
-		return nil, uncertainErr
+	// NotFound, a shutdown rejection and a request the task never started mean the last attempt didn't start the
+	// command, but an earlier one may have. Report that one, so the caller
+	// doesn't start the command a second time on another task.
+	if err != nil && maybeStartedErr != nil && (status.Code(err) == codes.NotFound || hasShuttingDownMarker(err) || requestNotStarted(err)) {
+		return nil, maybeStartedErr
 	}
 	return response, err
 }

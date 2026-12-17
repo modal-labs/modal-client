@@ -47,6 +47,9 @@ from .._utils.ssl_utils import create_client_ssl_context
 
 STREAMING_STDIN_CHUNK_SIZE = 256 * 1024
 
+# Both failures occur before the router receives the request.
+ROUTER_CONNECT_ERRORS = (ConnectionRefusedError, socket.gaierror)
+
 _STREAMING_STDIN_RESUMABLE_EXCEPTIONS = (
     AuthError,
     InternalError,
@@ -146,6 +149,10 @@ def server_retry_after_secs(details: Any) -> float | None:
         if isinstance(entry, api_pb2.RPCRetryPolicy):
             return max(entry.retry_after_secs, 0.1)
     return None
+
+
+def has_shutdown_detail(details: Any) -> bool:
+    return any(isinstance(detail, sr_pb2.TaskShuttingDown) for detail in details or ())
 
 
 def task_error_detail(details: Any) -> sr_pb2.TaskErrorDetail | None:
@@ -292,7 +299,7 @@ async def call_with_retries_on_transient_errors(
                     # ConnectionError once we stop retrying. Callers that pass
                     # `timeout_deadline` can further translate this based on
                     # whether the deadline has elapsed.
-                    raise ConnectionError(str(e))
+                    raise ConnectionError(str(e)) from e
                 # A client-side timeout says nothing about the connection's health, so it
                 # doesn't count toward the warning.
                 await sleep_and_advance(e, count_failure=not isinstance(e, asyncio.TimeoutError))
@@ -560,33 +567,45 @@ class TaskCommandRouterClient:
 
     async def exec_start(self, request: sr_pb2.TaskExecStartRequest) -> sr_pb2.TaskExecStartResponse:
         """Start an exec'd command, properly retrying on transient errors."""
-        uncertain_error: Exception | None = None
+        # The first failure after which the command may have started: the request may have reached the router.
+        # Retrying is only safe on the same task, where the router dedupes on the exec ID.
+        maybe_started_error: Exception | None = None
+        # The latest attempt's failure, if that attempt is known not to have started the command. It need not be
+        # retryable: a closed client or a missing Secret also lands here.
+        not_started_error: Exception | None = None
 
         async def attempt() -> sr_pb2.TaskExecStartResponse:
-            nonlocal uncertain_error
+            nonlocal maybe_started_error, not_started_error
+            not_started_error = None
             try:
                 return await self._call_with_auth_retry(self._stub.TaskExecStart, request)
-            except Exception as exc:
-                if not isinstance(exc, GRPCError) or (
-                    exc.status in RETRYABLE_GRPC_STATUS_CODES and not request_not_started(exc.details)
+            except GRPCError as exc:
+                # The router answers NOT_FOUND before starting anything. It can't tell the caller whether the task
+                # is gone or has yet to register, so the caller checks the Sandbox's status to find out.
+                if (
+                    exc.status == Status.NOT_FOUND
+                    or has_shutdown_detail(exc.details)
+                    or request_not_started(exc.details)
                 ):
-                    if uncertain_error is None:
-                        uncertain_error = exc
+                    not_started_error = exc
+                elif exc.status in RETRYABLE_GRPC_STATUS_CODES:
+                    maybe_started_error = maybe_started_error or exc
+                raise
+            except Exception as exc:
+                if isinstance(exc, ROUTER_CONNECT_ERRORS) or isinstance(exc, ClientClosed):
+                    not_started_error = exc
+                else:
+                    maybe_started_error = maybe_started_error or exc
                 raise
 
         with grpc_error_converter():
             try:
                 return await call_with_retries_on_transient_errors(attempt)
-            except GRPCError as exc:
-                # A rejection of a later attempt cannot establish whether an
-                # earlier attempt ran. Preserve that uncertainty for callers
-                # deciding whether to start the command in another session.
-                if uncertain_error is not None and (
-                    exc.status == Status.NOT_FOUND
-                    or any(isinstance(detail, sr_pb2.TaskShuttingDown) for detail in exc.details or [])
-                    or request_not_started(exc.details)
-                ):
-                    raise uncertain_error from exc
+            except Exception:
+                # The last attempt didn't start the command, but an earlier one may have. Report that one, so the
+                # caller doesn't start the command a second time on another task.
+                if not_started_error is not None:
+                    raise (maybe_started_error or not_started_error) from None
                 raise
 
     async def container_create(self, request: sr_pb2.TaskContainerCreateRequest) -> sr_pb2.TaskContainerCreateResponse:

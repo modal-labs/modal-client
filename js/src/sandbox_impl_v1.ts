@@ -10,7 +10,10 @@ import {
   type SandboxTagsGetResponse,
   type SandboxSetOutboundPolicyRequest,
 } from "../proto/modal_proto/api";
-import { TaskContainerCreateRequest } from "../proto/modal_proto/task_command_router";
+import {
+  type TaskExecStartRequest,
+  TaskContainerCreateRequest,
+} from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import {
   type ModalClient,
@@ -27,12 +30,10 @@ import {
 import { IdleCountdown } from "./idle_countdown";
 import type { Image } from "./image";
 import {
-  ContainerProcess,
   SANDBOX_SCHEDULING_TIMEOUT_MS,
   Tunnel,
   type SandboxCreateConnectCredentials,
   type SandboxCreateParams,
-  type SandboxExecParams,
   type SandboxExperimentalGetExitSnapshotParams,
   type SandboxFromNameParams,
   type SandboxListParams,
@@ -60,7 +61,7 @@ import {
   type SidecarCreateResult,
   appIdFromWaitResponse,
   connectCommandRouter,
-  execViaTcr,
+  startExecViaTcr,
   fetchSandboxStatus,
   mountImageViaTcr,
   pollExitSnapshot,
@@ -548,12 +549,10 @@ export class SandboxImplV1 implements SandboxImpl {
     await reloadVolumesViaTcr(this, containerId, params);
   }
 
-  async exec(
-    command: string[],
-    params: SandboxExecParams | undefined,
-    containerId?: string,
-  ): Promise<ContainerProcess> {
-    return execViaTcr(this, command, params, containerId);
+  async startExec(
+    request: TaskExecStartRequest,
+  ): Promise<TaskCommandRouterClientImpl> {
+    return await startExecViaTcr(this, request);
   }
 
   async setTags(tags: Record<string, string>): Promise<void> {

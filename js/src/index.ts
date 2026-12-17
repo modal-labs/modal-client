@@ -55,6 +55,7 @@ export {
   ResourceExhaustedError,
   SandboxTimeoutError,
   SandboxPaused,
+  SandboxTerminatedError,
   ClientClosedError,
   SandboxFilesystemDirectoryNotEmptyError,
   SandboxFilesystemError,

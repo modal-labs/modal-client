@@ -107,7 +107,7 @@ def test_persistent_sandbox_id_roundtrip(app, client, servicer, terminated, from
         assert len(ctx.get_requests("SxSandboxGet")) == (1 if terminated and not from_id else 2)
         assert not ctx.get_requests("SxSandboxResume")
         if terminated:
-            with pytest.raises(InvalidError, match="has been terminated"):
+            with pytest.raises(SandboxTerminatedError, match="has been terminated"):
                 restored._experimental_resume()
 
 
@@ -155,7 +155,7 @@ def test_deserialized_persistent_sandbox_adopts_lookup_session(app, client, serv
         restored = _deserialize(serialize(sb), client)
         assert not ctx.get_requests("SxSandboxGet")
         if terminated:
-            with pytest.raises(InvalidError, match="has been terminated"):
+            with pytest.raises(SandboxTerminatedError, match="has been terminated"):
                 restored.exec("echo", "hello")
         else:
             process = restored.exec("echo", "hello")
@@ -189,7 +189,7 @@ def test_persistent_sandbox_create(app, client, servicer):
     sb = _create(app, client)
 
     assert sb.object_id == "sx-0000000000000000000000001"
-    assert _impl(sb).app_id == app.app_id
+    assert sb._get_app_id() == app.app_id
     [req] = servicer.persistent_sandbox_create_requests
     assert not req.definition.name
     assert req.definition.timeout_secs == PERSISTENT_SANDBOX_SESSION_TIMEOUT
@@ -218,7 +218,7 @@ def test_persistent_sandbox_listed_with_the_apps_other_sandboxes(app, client, se
         listed = {sb.object_id: sb for sb in Sandbox.list(app_id=app.app_id, client=client)}
 
     assert set(listed) == {persistent.object_id, regular.object_id}
-    assert _impl(listed[persistent.object_id]).app_id == app.app_id
+    assert listed[persistent.object_id]._get_app_id() == app.app_id
     assert listed[persistent.object_id].get_tags() == {"team": "core"}
     (request,) = ctx.get_requests("SandboxListPage")
     assert request.app_id == app.app_id
@@ -476,11 +476,26 @@ def fake_resume_clock(monkeypatch):
     return _FakeClock(monkeypatch)
 
 
+def test_persistent_app_id_comes_from_lifecycle_info(app, client, servicer):
+    created = _create(app, client)
+    created._experimental_pause()
+    looked_up = Sandbox.from_id(created.object_id, client=client)
+    with servicer.intercept() as ctx:
+        assert created._get_app_id() == app.app_id
+        assert looked_up._get_app_id() == app.app_id
+        assert looked_up._get_app_id() == app.app_id
+        assert len(ctx.get_requests("SxSandboxGet")) == 1
+        assert not ctx.get_requests("SandboxWaitV2")
+        assert not ctx.get_requests("SxSandboxResume")
+
+
 def test_persistent_sandbox_pause_drain_timeout(app, client, servicer):
     sb = _create(app, client)
 
-    sb._experimental_pause()
-    sb._experimental_pause(drain_timeout=300)
+    with servicer.intercept() as ctx:
+        sb._experimental_pause()
+        assert ctx.get_requests("SandboxWaitV2") == []
+    sb._experimental_pause(drain_timeout=300, wait=False)
     default, explicit = servicer.persistent_sandbox_pause_requests
     assert not default.HasField("drain_timeout_secs"), "the session drains for its own drain timeout"
     assert explicit.drain_timeout_secs == 300
@@ -499,13 +514,17 @@ def test_persistent_sandbox_resume_waits_out_a_long_drain(app, client, servicer,
         fake_resume_clock.advance(5 * 60)
         if fake_resume_clock.now < 15 * 60:
             raise GRPCError(Status.UNAVAILABLE, "busy")
-        await stream.send_message(api_pb2.SxSandboxResumeResponse(sandbox_id="sb-resumed"))
+        await stream.send_message(
+            api_pb2.SxSandboxResumeResponse(
+                sandbox_id="sb-resumed", sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-resumed")
+            )
+        )
 
     with servicer.intercept() as ctx:
         ctx.set_responder("SxSandboxResume", busy_for_15_minutes)
         fake_resume_clock.install()
         sb._experimental_resume()
-    assert _impl(sb)._session.sandbox_id == "sb-resumed"
+    assert fake_resume_clock.now >= 15 * 60
 
 
 def test_persistent_sandbox_resume_gives_up_eventually(app, client, servicer, fake_resume_clock):
@@ -537,12 +556,16 @@ def test_persistent_sandbox_resume_retries_transient_errors(app, client, service
         await stream.recv_message()
         if calls == 1:
             raise GRPCError(Status.INTERNAL, "hiccup")
-        await stream.send_message(api_pb2.SxSandboxResumeResponse(sandbox_id="sb-resumed"))
+        await stream.send_message(
+            api_pb2.SxSandboxResumeResponse(
+                sandbox_id="sb-resumed", sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-resumed")
+            )
+        )
 
     with servicer.intercept() as ctx:
         ctx.set_responder("SxSandboxResume", flaky)
         sb._experimental_resume()
-    assert _impl(sb)._session.sandbox_id == "sb-resumed"
+    assert calls == 2
 
 
 def test_persistent_sandbox_resume_stops_on_a_permanent_error(app, client, servicer, fake_resume_clock):
@@ -561,6 +584,8 @@ def test_persistent_sandbox_resume_stops_on_a_permanent_error(app, client, servi
         with pytest.raises(ConflictError, match="cannot be resumed"):
             sb._experimental_resume()
     assert calls == 1
+    # The failure is checked against the Sandbox's status once, in case it was terminated.
+    assert len(ctx.get_requests("SxSandboxGet")) == 1
 
 
 def test_persistent_sandbox_pause_resume(app, client, servicer):
@@ -580,12 +605,37 @@ def test_persistent_sandbox_pause_resume(app, client, servicer):
 
 
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_requires_explicit_resume_on_failed_operation(app, client, servicer):
+def test_persistent_sandbox_healthy_exec_reuses_session(app, client, servicer):
     sb = _create(app, client)
-    sb._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        for value in ("first", "second"):
+            p = sb.exec("echo", value)
+            assert p.stdout.read() == value + "\n"
+            assert p.wait() == 0
+
+    assert not ctx.get_requests("SxSandboxGet")
+    assert not ctx.get_requests("SxSandboxResume")
+    assert len(ctx.get_requests("SandboxGetTaskIdV2")) == 1
+    assert len(ctx.get_requests("SandboxGetCommandRouterAccess")) == 1
+    first, second = tcr_ctx.get_requests("TaskExecStart")
+    assert first.task_id == second.task_id
+    assert first.exec_id != second.exec_id
+
+
+@pytest.mark.parametrize(
+    "rejection",
+    [
+        GRPCError(Status.NOT_FOUND, "sandbox has stopped"),
+        GRPCError(Status.FAILED_PRECONDITION, "draining", [sr_pb2.TaskShuttingDown()]),
+    ],
+)
+@skip_windows("Needs subprocess support")
+def test_persistent_sandbox_requires_explicit_resume_on_failed_operation(app, client, servicer, rejection):
+    sb = _create(app, client)
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
-        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "sandbox has stopped"))
+        tcr_ctx.add_response("TaskExecStart", rejection)
         with pytest.raises(SandboxPaused):
             sb.exec("echo", "hello")
         assert not ctx.get_requests("SxSandboxResume")
@@ -607,29 +657,53 @@ def test_persistent_sandbox_from_id_requires_resume_to_switch_sessions(app, clie
     sb2 = Sandbox.from_id(sb.object_id, client=client)
     sb2.poll()
     sb._experimental_pause()
-    servicer.sandbox_task_ids["sb-v2-resumed"] = "ta-v2-resumed"
-    replacement = api_pb2.SxSandboxGetResponse(sx_id=sb.object_id, current_sandbox_id="sb-v2-resumed")
+    sb._experimental_resume()
+    servicer.sandbox_task_ids["sb-v2-resumed-1"] = "ta-v2-resumed"
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
-        ctx.add_response("SxSandboxGet", replacement)
-        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "task no longer exists"))
         assert sb2.poll() is None
-        ctx.add_response("SxSandboxGet", replacement)
         with pytest.raises(SandboxPaused):
             sb2.exec("echo", "hello")
+        assert not tcr_ctx.get_requests("TaskExecStart")
         assert not ctx.get_requests("SxSandboxResume")
+        assert len(ctx.get_requests("SxSandboxGet")) == 1
 
-        ctx.add_response("SxSandboxResume", api_pb2.SxSandboxResumeResponse(sandbox_id="sb-v2-resumed"))
         sb2._experimental_resume()
         p = sb2.exec("echo", "hello")
         assert p.stdout.read() == "hello\n"
         assert p.wait() == 0
 
-    [resume] = ctx.get_requests("SxSandboxResume")
-    assert resume.sx_id == sb.object_id
-    first, retried = tcr_ctx.get_requests("TaskExecStart")
-    assert first.task_id == "ta-v2-123"
-    assert retried.task_id == "ta-v2-resumed"
+    [request] = tcr_ctx.get_requests("TaskExecStart")
+    assert request.task_id == "ta-v2-resumed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["poll", "exec"])
+@skip_windows("Needs subprocess support")
+async def test_old_status_cannot_expire_a_resumed_session(app, client, servicer, operation):
+    sb = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+    await Sandbox.from_id(sb.object_id, client=client)._experimental_pause.aio()
+
+    async def delayed_status(servicer, stream):
+        await stream.recv_message()
+        await sb._experimental_resume.aio()
+        await stream.send_message(
+            api_pb2.SxSandboxGetResponse(
+                sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-v2-123", current_session_expired=True)
+            )
+        )
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        ctx.set_responder("SxSandboxGet", delayed_status)
+        if operation == "poll":
+            assert await sb.poll.aio() is None
+        else:
+            tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "task stopped"))
+            with pytest.raises(SandboxPaused):
+                await sb.exec.aio("true")
+        process = await sb.exec.aio("true")
+        assert await process.wait.aio() == 0
+    assert len(ctx.get_requests("SxSandboxGet")) == 1
 
 
 @skip_windows("Needs subprocess support")
@@ -663,11 +737,11 @@ def test_persistent_sandbox_from_id_paused(app, client, servicer):
     assert servicer.persistent_sandbox_resumes == 0
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
-        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "sandbox has stopped"))
         with pytest.raises(SandboxPaused):
             sb2.exec("echo", "hello")
+        assert not ctx.get_requests("SxSandboxGet")
         assert not ctx.get_requests("SxSandboxResume")
-        assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+        assert not tcr_ctx.get_requests("TaskExecStart")
 
 
 def test_persistent_sandbox_from_id_terminated(app, client, servicer):
@@ -679,11 +753,11 @@ def test_persistent_sandbox_from_id_terminated(app, client, servicer):
         assert sb2.returncode is None
         assert ctx.calls == []
         assert sb2.poll() is not None
-        with pytest.raises(InvalidError, match="has been terminated"):
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
             sb2.exec("echo", "hello")
-        with pytest.raises(InvalidError, match="has been terminated"):
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
             sb2._experimental_resume()
-        with pytest.raises(InvalidError, match="has been terminated"):
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
             sb2._experimental_pause()
     # The termination timestamp comes from the lookup; nothing is resumed.
     assert not ctx.get_requests("SxSandboxResume")
@@ -744,8 +818,16 @@ def test_persistent_sandbox_exec_reports_a_shutting_down_session(app, client, se
         )
         with pytest.raises(SandboxPaused):
             sb.exec("echo", "hello")
+        # A status read can still describe this session as running during the drain.
+        assert sb.poll() is None
+        with pytest.raises(SandboxPaused):
+            sb.exec("echo", "again")
         assert not ctx.get_requests("SxSandboxResume")
         assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+        # Resume can briefly return the same draining session.
+        with pytest.raises(SandboxPaused):
+            sb._experimental_resume()
+        assert len(ctx.get_requests("SxSandboxGet")) == 2  # The first rejection and the explicit poll.
 
 
 def _task_error_detail(task_state, request_progress) -> sr_pb2.TaskErrorDetail:
@@ -816,6 +898,47 @@ def test_persistent_sandbox_exec_reports_a_stopped_session_it_cannot_reach(app, 
         assert not tcr_ctx.get_requests("TaskExecStart")
 
 
+@skip_windows("Needs subprocess support")
+def test_persistent_exec_reports_paused_after_refused_connection(app, client, servicer, unused_tcp_port, monkeypatch):
+    sb = _create(app, client)
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        ctx.add_response(
+            "SandboxGetCommandRouterAccess",
+            api_pb2.SandboxGetCommandRouterAccessResponse(url=f"http://127.0.0.1:{unused_tcp_port}", jwt="old"),
+        )
+        with pytest.raises(SandboxPaused):
+            sb.exec("echo", "hello")
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not tcr_ctx.get_requests("TaskExecStart")
+
+
+def test_persistent_exec_surfaces_missing_secret(app, client, servicer):
+    sb = _create(app, client)
+    modal.Secret.objects.create("exec-secret", {"KEY": "value"}, client=client)
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "Secret not found"))
+        with pytest.raises(NotFoundError, match="Secret not found"):
+            sb.exec("true", secrets=[modal.Secret.from_name("exec-secret")])
+    assert not ctx.get_requests("SxSandboxResume")
+    assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+
+
+def test_persistent_sidecar_exec_stays_on_its_session(app, client, servicer):
+    sb = _create(app, client)
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        info = sr_pb2.TaskContainerInfo(container_id="sidecar-1", container_name="worker", status="running")
+        tcr_ctx.add_response("TaskContainerGet", sr_pb2.TaskContainerGetResponse(container=info))
+        sidecar = sb._experimental_sidecars.get(name="worker")
+        Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "session stopped"))
+        with pytest.raises(SandboxPaused):
+            sidecar.exec("true")
+    assert not ctx.get_requests("SxSandboxResume")
+    assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+
+
 def test_persistent_sandbox_exec_not_repeated_after_it_may_have_run(app, client, servicer):
     sb = _create(app, client)
 
@@ -828,6 +951,19 @@ def test_persistent_sandbox_exec_not_repeated_after_it_may_have_run(app, client,
 
         assert ctx.get_requests("SxSandboxResume") == []
         assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+
+
+def test_persistent_exec_recovers_lost_ack_on_same_session(app, client, servicer):
+    sb = _create(app, client)
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecStart", GRPCError(Status.UNAVAILABLE, "start acknowledgement lost"))
+        tcr_ctx.add_response("TaskExecStart", sr_pb2.TaskExecStartResponse())
+        sb.exec("true")
+
+    first, retried = tcr_ctx.get_requests("TaskExecStart")
+    assert first == retried
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not ctx.get_requests("SxSandboxGet")
 
 
 @pytest.mark.parametrize("terminal_status", [Status.NOT_FOUND, Status.FAILED_PRECONDITION])
@@ -847,6 +983,7 @@ def test_persistent_exec_keeps_uncertainty_across_retries(app, client, servicer,
         request = await stream.recv_message()
         attempts.append(request)
         if len(attempts) == 2:
+            servicer._sandbox_terminated = True
             details = [sr_pb2.TaskShuttingDown()] if terminal_status == Status.FAILED_PRECONDITION else None
             raise GRPCError(terminal_status, "session stopped", details)
 
@@ -855,23 +992,56 @@ def test_persistent_exec_keeps_uncertainty_across_retries(app, client, servicer,
         proc = await asyncio.create_subprocess_exec(*request.command_args)
         assert await proc.wait() == 0
         if len(attempts) == 1:
-            servicer._sandbox_terminated = True
             raise GRPCError(Status.UNAVAILABLE, "start acknowledgement lost")
         await stream.send_message(sr_pb2.TaskExecStartResponse())
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
         tcr_ctx.set_responder("TaskExecStart", exec_start)
-        error = None
-        try:
+        with pytest.raises(ServiceError, match="start acknowledgement lost") as error:
             sb.exec(*command)
-        except modal.Error as exc:
-            error = exc
 
         assert marker.read_text().splitlines() == ["ran"]
-        assert ctx.get_requests("SxSandboxResume") == []
-        assert isinstance(error, ServiceError)
-        assert error._grpc_status == Status.UNAVAILABLE
-        assert attempts[0].exec_id == attempts[1].exec_id
+        assert not ctx.get_requests("SxSandboxResume")
+        assert len(attempts) == 2
+        assert error.value._grpc_status == Status.UNAVAILABLE
+        assert any("may already have started" in note for note in error.value.__notes__)
+        assert all(req == attempts[0] for req in attempts)
+
+
+@pytest.mark.parametrize(
+    "rejection",
+    [
+        GRPCError(Status.NOT_FOUND, "session stopped"),
+        GRPCError(Status.FAILED_PRECONDITION, "draining", [sr_pb2.TaskShuttingDown()]),
+    ],
+)
+def test_persistent_exec_stops_on_termination(app, client, servicer, rejection):
+    sb = _create(app, client)
+    Sandbox.from_id(sb.object_id, client=client).terminate()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecStart", rejection)
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+            sb.exec("true")
+        assert sb.poll() == 137
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+            sb.exec("true")
+
+    assert not ctx.get_requests("SxSandboxResume")
+    assert len(ctx.get_requests("SxSandboxGet")) == 1
+    assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+
+
+def test_persistent_exec_without_a_session_requires_explicit_resume(app, client, servicer):
+    original = _create(app, client)
+    original._experimental_pause()
+    sb = Sandbox.from_id(original.object_id, client=client)
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        ctx.add_response("SxSandboxGet", api_pb2.SxSandboxGetResponse(sx_id=sb.object_id))
+        with pytest.raises(SandboxPaused):
+            sb.exec("true")
+
+    assert not ctx.get_requests("SxSandboxResume")
+    assert not tcr_ctx.get_requests("TaskExecStart")
 
 
 @pytest.mark.parametrize("stream_name", ["stdin", "stdout", "stderr"])
@@ -893,10 +1063,6 @@ def test_persistent_sandbox_detached_does_not_resume(app, client, servicer):
     sb = _create(app, client)
     stdout = sb.stdout
     sb._experimental_pause()
-    # Forget the session's task ID, so using the stream would have to look the task up again.
-    session = _impl(sb)._session
-    assert session is not None
-    session._task_id = None
     sb.detach()
 
     with servicer.intercept() as ctx:
@@ -912,11 +1078,11 @@ def test_persistent_sandbox_terminate(app, client, servicer):
     sb = _create(app, client)
     sb.terminate()
 
-    assert servicer.persistent_sandbox_terminated == {"sx-0000000000000000000000001"}
+    assert set(servicer.persistent_sandbox_terminated) == {"sx-0000000000000000000000001"}
     assert sb.poll() is not None
-    with pytest.raises(InvalidError, match="has been terminated"):
+    with pytest.raises(SandboxTerminatedError, match="has been terminated"):
         sb._experimental_pause()
-    with pytest.raises(InvalidError, match="has been terminated"):
+    with pytest.raises(SandboxTerminatedError, match="has been terminated"):
         sb._experimental_resume()
 
 
@@ -978,6 +1144,48 @@ def test_persistent_sandbox_poll_observes_external_termination(app, client, serv
 
 
 @pytest.mark.asyncio
+@pytest.mark.timeout(5)
+@pytest.mark.parametrize("operation", ["poll", "resume"])
+async def test_persistent_sandbox_delayed_response_preserves_final_session(app, client, servicer, operation):
+    created = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+    sandbox = Sandbox.from_id(created.object_id, client=client)
+
+    async def delayed_response(servicer, stream):
+        await stream.recv_message()
+        await sandbox.terminate.aio()
+        if operation == "poll":
+            await stream.send_message(
+                api_pb2.SxSandboxGetResponse(sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-v2-stale"))
+            )
+        else:
+            await stream.send_message(
+                api_pb2.SxSandboxResumeResponse(
+                    sandbox_id="sb-v2-stale", sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-v2-stale")
+                )
+            )
+
+    with servicer.intercept() as ctx:
+        ctx.add_response(
+            "SandboxGetExitSnapshotV2",
+            api_pb2.SandboxGetExitSnapshotResponse(
+                success=api_pb2.SandboxGetExitSnapshotResponse.Success(image_id="im-exit-snapshot-123")
+            ),
+        )
+        if operation == "poll":
+            ctx.set_responder("SxSandboxGet", delayed_response)
+            assert await sandbox.poll.aio() == 137
+        else:
+            ctx.set_responder("SxSandboxResume", delayed_response)
+            with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+                await sandbox._experimental_resume.aio()
+        image = await sandbox._experimental_get_exit_snapshot.aio(timeout=0)
+
+    assert image.object_id == "im-exit-snapshot-123"
+    (req,) = ctx.get_requests("SandboxGetExitSnapshotV2")
+    assert req.sandbox_id == "sb-v2-123"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("paused", [False, True])
 @pytest.mark.parametrize("raise_on_termination", [False, True])
 async def test_persistent_sandbox_wait_observes_external_termination(
@@ -997,7 +1205,7 @@ async def test_persistent_sandbox_wait_observes_external_termination(
             first_get = False
             await sandbox_a.terminate.aio()
         else:
-            response.terminated_at.SetInParent()
+            response.sandbox.terminated_at.SetInParent()
         await stream.send_message(response)
 
     with servicer.intercept() as ctx:
@@ -1058,15 +1266,20 @@ def test_persistent_sandbox_pause_stops_session_started_elsewhere(app, client, s
 
     with servicer.intercept() as ctx:
         # Another handle paused and resumed the Sandbox, so a different session is running.
-        ctx.add_response("SxSandboxPause", api_pb2.SxSandboxPauseResponse(sandbox_id="sb-v2-other"))
+        ctx.add_response(
+            "SxSandboxPause",
+            api_pb2.SxSandboxPauseResponse(
+                sandbox_id="sb-v2-other", sandbox=api_pb2.SxSandboxInfo(current_sandbox_id="sb-v2-other")
+            ),
+        )
         ctx.add_response(
             "SandboxWaitV2",
             api_pb2.SandboxWaitResponse(
                 result=api_pb2.GenericResult(status=api_pb2.GenericResult.GENERIC_STATUS_TERMINATED)
             ),
         )
-        sb._experimental_pause()
-    # Pause waits for the session it stopped, not the one this handle started.
+        sb._experimental_pause(wait=True)
+    assert [req.sx_id for req in ctx.get_requests("SxSandboxPause")] == [sb.object_id]
     assert [req.sandbox_id for req in ctx.get_requests("SandboxWaitV2")] == ["sb-v2-other"]
     assert ctx.get_requests("SxSandboxGet") == []
     assert ctx.get_requests("SandboxTerminateV2") == []
@@ -1078,7 +1291,7 @@ def test_persistent_sandbox_pause_does_not_resume(app, client, servicer):
     sb._experimental_pause()
 
     with servicer.intercept() as ctx:
-        sb._experimental_pause()
+        sb._experimental_pause(wait=True)
     # Pausing a paused Sandbox stops nothing, so there is nothing to wait for.
     assert [req.sx_id for req in ctx.get_requests("SxSandboxPause")] == [sb.object_id]
     assert ctx.get_requests("SandboxWaitV2") == []
@@ -1137,6 +1350,70 @@ def test_persistent_sandbox_from_id_exit_snapshot_after_terminate(app, client, s
     # Terminating reports the last session, so only the other handle's termination needs a lookup.
     assert len(ctx.get_requests("SxSandboxGet")) == (0 if terminated_by == "this_handle" else 1)
     assert ctx.get_requests("SxSandboxResume") == []
+
+
+@pytest.mark.parametrize("observe", ["poll", "resume", "terminate"])
+def test_exit_snapshot_without_a_registered_session(client, servicer, observe):
+    sb = Sandbox.from_id("sx-0000000000000000000000001", client=client)
+    with servicer.intercept() as ctx:
+        if observe == "terminate":
+            response = api_pb2.SxSandboxTerminateResponse()
+            response.sandbox.terminated_at.seconds = 123
+            ctx.add_response("SxSandboxTerminate", response)
+            sb.terminate()
+        elif observe == "resume":
+            status = api_pb2.SxSandboxGetResponse()
+            status.sandbox.terminated_at.seconds = 123
+            ctx.add_response("SxSandboxResume", GRPCError(Status.FAILED_PRECONDITION, "terminated"))
+            ctx.add_response("SxSandboxGet", status)
+            with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+                sb._experimental_resume()
+        else:
+            status = api_pb2.SxSandboxGetResponse()
+            status.sandbox.terminated_at.seconds = 123
+            ctx.add_response("SxSandboxGet", status)
+        assert sb.poll() == 137
+
+    with servicer.intercept() as ctx:
+        with pytest.raises(InvalidError, match="terminated without a session"):
+            sb._experimental_get_exit_snapshot()
+        assert ctx.calls == []
+
+
+@pytest.mark.parametrize("observe", ["poll", "resume", "terminate"])
+def test_persistent_sandbox_exit_snapshot_uses_terminal_session_after_external_resume(app, client, servicer, observe):
+    sb = _create(app, client)
+    other = Sandbox.from_id(sb.object_id, client=client)
+    other._experimental_pause()
+    other._experimental_resume()
+    final_session = servicer.persistent_sandbox_session_id
+    other.terminate()
+
+    with servicer.intercept() as ctx:
+        if observe == "resume":
+            with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+                sb._experimental_resume()
+        elif observe == "terminate":
+            sb.terminate()
+        assert sb.poll() == 137
+        with pytest.raises(SandboxTerminatedError, match="has been terminated"):
+            sb.exec("true")
+        ctx.add_response(
+            "SandboxGetExitSnapshotV2",
+            api_pb2.SandboxGetExitSnapshotResponse(pending=api_pb2.SandboxGetExitSnapshotResponse.Pending()),
+        )
+        with pytest.raises(modal.exception.TimeoutError):
+            sb._experimental_get_exit_snapshot(timeout=0)
+        ctx.add_response(
+            "SandboxGetExitSnapshotV2",
+            api_pb2.SandboxGetExitSnapshotResponse(
+                success=api_pb2.SandboxGetExitSnapshotResponse.Success(image_id="im-final")
+            ),
+        )
+        assert sb._experimental_get_exit_snapshot(timeout=0).object_id == "im-final"
+
+    assert [r.sandbox_id for r in ctx.get_requests("SandboxGetExitSnapshotV2")] == [final_session, final_session]
+    assert len(ctx.get_requests("SxSandboxGet")) == (0 if observe == "terminate" else 1)
 
 
 def test_persistent_sandbox_from_id_logs_do_not_resume(app, client, servicer):

@@ -8,6 +8,7 @@ import pytest
 import socket
 import ssl
 import time
+from functools import partial
 from unittest.mock import AsyncMock, Mock
 
 import pytest_asyncio
@@ -147,6 +148,36 @@ async def test_exec_start_preserves_uncertainty(make_router_client, initial_erro
         assert exc_info.value is initial_error
     assert start.await_count == 2
     assert all(call.args[0] == request for call in start.await_args_list)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lost_ack", [False, True])
+@pytest.mark.parametrize(
+    "refusal", [ConnectionRefusedError("router refused connection"), socket.gaierror("no address")]
+)
+async def test_exec_start_connection_failure_after_retries(make_router_client, monkeypatch, lost_ack, refusal):
+    client = make_router_client()
+    initial = GRPCError(Status.UNAVAILABLE, "start acknowledgement lost") if lost_ack else refusal
+    client._stub = Mock(TaskExecStart=AsyncMock(side_effect=[initial, refusal]))
+    monkeypatch.setattr(
+        "modal.sandbox._task_command_router_client.call_with_retries_on_transient_errors",
+        partial(call_with_retries_on_transient_errors, max_retries=1, base_delay_secs=0),
+    )
+    expected_message = "start acknowledgement lost" if lost_ack else str(refusal)
+    with pytest.raises(ServiceError if lost_ack else type(refusal), match=expected_message):
+        await client.exec_start(sr_pb2.TaskExecStartRequest(task_id="task-1", exec_id="exec-1"))
+
+
+@pytest.mark.asyncio
+async def test_exec_start_reports_router_error_after_refused_connection(make_router_client):
+    client = make_router_client()
+    client._stub = Mock(
+        TaskExecStart=AsyncMock(
+            side_effect=[ConnectionRefusedError(), GRPCError(Status.RESOURCE_EXHAUSTED, "too many execs")]
+        )
+    )
+    with pytest.raises(ResourceExhaustedError, match="too many execs"):
+        await client.exec_start(sr_pb2.TaskExecStartRequest(task_id="task-1", exec_id="exec-1"))
 
 
 @pytest.mark.asyncio
@@ -1676,6 +1707,61 @@ async def test_sandbox_stdio_read_rebases_offset_on_transient_retry(make_router_
 
     assert out == [b"abc", b"def"]
     assert second_request_offset == 1003
+
+
+_TEARING_DOWN_NOT_STARTED = sr_pb2.TaskErrorDetail(
+    task_state=sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN,
+    request_progress=sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED,
+)
+
+
+@pytest.mark.asyncio
+async def test_sandbox_stdio_read_retries_unavailable_from_stopping_task_on_same_router(make_router_client):
+    client = make_router_client()
+    num_attempts_made = 0
+
+    class _Stream:
+        def __init__(self):
+            self._emitted = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):  # noqa: ANN001 - test helper
+            return False
+
+        async def send_message(self, req: sr_pb2.SandboxStdioReadV2Request, end: bool = True):  # noqa: ARG002
+            if num_attempts_made == 1:
+                raise GRPCError(Status.UNAVAILABLE, "Modal Sandbox is shutting down", [_TEARING_DOWN_NOT_STARTED])
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._emitted:
+                raise StopAsyncIteration
+            self._emitted = True
+            return sr_pb2.SandboxStdioReadV2Response(data=b"abc", starting_offset=0)
+
+    def _open(timeout: float | None = None):  # noqa: ARG001
+        nonlocal num_attempts_made
+        num_attempts_made += 1
+        return _Stream()
+
+    client._stub = _SandboxStdioReadV2Stub(_open)  # type: ignore[assignment]
+
+    out = [item.data async for item in client.sandbox_stdio_read("task-1", api_pb2.FILE_DESCRIPTOR_STDOUT)]
+
+    assert out == [b"abc"]
+    assert num_attempts_made == 2
+
+
+@pytest.mark.asyncio
+async def test_unary_call_retries_unavailable_from_stopping_task():
+    func = AsyncMock(side_effect=[GRPCError(Status.UNAVAILABLE, "shutting down", [_TEARING_DOWN_NOT_STARTED]), "ok"])
+
+    assert await call_with_retries_on_transient_errors(func, base_delay_secs=0) == "ok"
+    assert func.await_count == 2
 
 
 @pytest.mark.asyncio

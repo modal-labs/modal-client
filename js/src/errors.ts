@@ -226,6 +226,14 @@ export class SandboxPaused extends Error {
   }
 }
 
+/** The Sandbox has been terminated. */
+export class SandboxTerminatedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SandboxTerminatedError";
+  }
+}
+
 /** Snapshot operation is done and failed. Polling again will not produce an Image; filesystem state is gone. */
 export class SnapshotCreationError extends Error {
   constructor(message: string) {

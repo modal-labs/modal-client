@@ -228,7 +228,7 @@ class ExecTimeoutError(TimeoutError):
 
 
 class SandboxTerminatedError(Error):
-    """Raised when a Sandbox is terminated for an internal reason."""
+    """Raised when a Sandbox has been terminated."""
 
 
 class SandboxPaused(Error):

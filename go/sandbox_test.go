@@ -3347,33 +3347,6 @@ func TestWarnDeprecatedNetworkParamsWarnsOncePerParameter(t *testing.T) {
 	g.Expect(strings.Count(logs.String(), "ExperimentalOutboundPolicy is deprecated and will be removed in version 0.13.0")).To(gomega.Equal(1))
 }
 
-func TestPersistentExecNeverRan(t *testing.T) {
-	t.Parallel()
-	g := gomega.NewWithT(t)
-
-	shuttingDown, err := status.New(codes.FailedPrecondition, "Modal Sandbox is shutting down.").WithDetails(
-		pb.TaskShuttingDown_builder{}.Build(),
-	)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	g.Expect(execNeverRan(shuttingDown.Err())).To(gomega.BeTrue())
-	g.Expect(execNeverRan(fmt.Errorf("exec: %w", shuttingDown.Err()))).To(gomega.BeTrue())
-	g.Expect(execNeverRan(status.Error(codes.NotFound, "sandbox has stopped"))).To(gomega.BeTrue())
-	g.Expect(execNeverRan(execNotSentError{status.Error(codes.FailedPrecondition, "Sandbox has finished")})).To(gomega.BeTrue())
-	g.Expect(execNeverRan(execNotSentError{InvalidError{Exception: "Sandbox has finished"}})).To(gomega.BeTrue())
-	g.Expect(execNeverRan(execNotSentError{ClientClosedError{Exception: "client closed"}})).To(gomega.BeFalse())
-
-	g.Expect(execNeverRan(errors.New("connection reset"))).To(gomega.BeFalse())
-	g.Expect(execNeverRan(status.Error(codes.FailedPrecondition, "Modal Sandbox is shutting down."))).To(gomega.BeFalse())
-	g.Expect(execNeverRan(status.Error(codes.Internal, "exec failed"))).To(gomega.BeFalse())
-	g.Expect(execNeverRan(InvalidError{Exception: "bad workdir"})).To(gomega.BeFalse())
-
-	notStarted := taskError(t, codes.Unavailable, pb.TaskErrorDetail_TASK_STATE_RUNNING, pb.TaskErrorDetail_REQUEST_PROGRESS_NOT_STARTED)
-	g.Expect(execNeverRan(notStarted)).To(gomega.BeTrue())
-	interrupted := taskError(t, codes.FailedPrecondition, pb.TaskErrorDetail_TASK_STATE_TEARING_DOWN, pb.TaskErrorDetail_REQUEST_PROGRESS_UNSPECIFIED)
-	g.Expect(execNeverRan(interrupted)).To(gomega.BeFalse())
-}
-
 func TestPersistentSessionStopping(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
@@ -3498,13 +3471,13 @@ func (s *busyResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResumeReq
 	if time.Since(s.start) < s.busyFor {
 		return nil, status.Error(codes.Unavailable, "busy")
 	}
-	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed"}.Build(), nil
+	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed", Sandbox: sxMetadata("sb-resumed")}.Build(), nil
 }
 
 func newBusyResumeSandbox(busyFor time.Duration) (*sandboxImplPersistent, *busyResumeStub) {
 	stub := &busyResumeStub{start: time.Now(), busyFor: busyFor}
 	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
-	return newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{sessionID: testV2SandboxID}), stub
+	return newSandboxImplPersistent(client, "sx-1", sxMetadata(testV2SandboxID)), stub
 }
 
 func TestPersistentResumeWaitsOutALongDrain(t *testing.T) {
@@ -3533,13 +3506,17 @@ func (s *scriptedResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResum
 		s.errs = s.errs[1:]
 		return nil, err
 	}
-	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed"}.Build(), nil
+	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed", Sandbox: sxMetadata("sb-resumed")}.Build(), nil
+}
+
+func (s *scriptedResumeStub) SxSandboxGet(context.Context, *pb.SxSandboxGetRequest, ...grpc.CallOption) (*pb.SxSandboxGetResponse, error) {
+	return pb.SxSandboxGetResponse_builder{Sandbox: sxMetadata(testV2SandboxID)}.Build(), nil
 }
 
 func newScriptedResumeSandbox(errs ...error) (*sandboxImplPersistent, *scriptedResumeStub) {
 	stub := &scriptedResumeStub{errs: errs}
 	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
-	return newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{sessionID: testV2SandboxID}), stub
+	return newSandboxImplPersistent(client, "sx-1", sxMetadata(testV2SandboxID)), stub
 }
 
 func TestPersistentResumeRetriesTransientErrors(t *testing.T) {
@@ -3595,7 +3572,7 @@ func (s *pauseStub) SxSandboxPause(_ context.Context, req *pb.SxSandboxPauseRequ
 	}
 	s.drainTimeouts = append(s.drainTimeouts, drainTimeout)
 	sessionID := testV2SandboxID
-	return pb.SxSandboxPauseResponse_builder{SandboxId: &sessionID}.Build(), nil
+	return pb.SxSandboxPauseResponse_builder{SandboxId: &sessionID, Sandbox: sxMetadata(sessionID)}.Build(), nil
 }
 
 func (s *pauseStub) SandboxWaitV2(context.Context, *pb.SandboxWaitRequest, ...grpc.CallOption) (*pb.SandboxWaitResponse, error) {
@@ -3609,7 +3586,7 @@ func TestPersistentPauseDrains(t *testing.T) {
 	g := gomega.NewWithT(t)
 	stub := &pauseStub{}
 	client := &Client{cpClient: &clientWithConn{ModalClientClient: stub}, logger: slog.New(slog.DiscardHandler)}
-	sb := newSandboxFromImpl(newSandboxImplPersistent(client, "sx-1", sandboxImplPersistentParams{}))
+	sb := newSandboxFromImpl(newSandboxImplPersistent(client, "sx-1", nil))
 
 	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
 	g.Expect(sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 5 * time.Minute})).To(gomega.Succeed())
@@ -3619,4 +3596,8 @@ func TestPersistentPauseDrains(t *testing.T) {
 	var invalidErr InvalidError
 	err := sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 11 * time.Minute})
 	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue())
+}
+
+func sxMetadata(sessionID string) *pb.SxSandboxInfo {
+	return pb.SxSandboxInfo_builder{CurrentSandboxId: &sessionID}.Build()
 }

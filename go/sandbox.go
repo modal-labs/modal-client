@@ -1356,7 +1356,7 @@ func (sb *Sandbox) execInternal(ctx context.Context, command []string, params *S
 	if err := sb.ensureAttached(); err != nil {
 		return nil, err
 	}
-	return sb.impl.exec(ctx, command, params, containerID)
+	return execViaTcr(ctx, sb.impl, command, params, containerID)
 }
 
 // SandboxCreateConnectTokenParams are optional parameters for CreateConnectToken.
@@ -1419,16 +1419,24 @@ type SandboxExperimentalPauseParams struct {
 	// Defaults to the Sandbox's own drain timeout: the "drain_timeout_secs"
 	// experimental option it was created with, or 1 minute.
 	DrainTimeout time.Duration
+	// Wait for the session to stop before returning. Defaults to false.
+	Wait bool
 }
 
 // SandboxExperimentalResumeParams are options for Sandbox.ExperimentalResume.
 type SandboxExperimentalResumeParams struct{}
 
-// ExperimentalPause stops the Sandbox's current container, keeping its state so
-// it can be resumed. Running commands may finish first, for up to
-// params.DrainTimeout.
+// ExperimentalPause saves the Sandbox's state and stops its current session.
 //
-// Only supported for experimental persistent Sandboxes.
+// Only supported for persistent Sandboxes, which are created with
+// ExperimentalPersistent set to true. If the Sandbox is already paused, this
+// method has no effect.
+//
+// Running exec commands have up to params.DrainTimeout to finish. Call
+// ExperimentalResume to resume a paused Sandbox.
+//
+// By default, returns when the pause request is accepted. Set params.Wait to
+// wait until the session being paused has fully stopped.
 //
 // EXPERIMENTAL: the API is subject to change.
 func (sb *Sandbox) ExperimentalPause(ctx context.Context, params *SandboxExperimentalPauseParams) error {
@@ -1439,7 +1447,7 @@ func (sb *Sandbox) ExperimentalPause(ctx context.Context, params *SandboxExperim
 	if params != nil {
 		drainTimeout = params.DrainTimeout
 	}
-	return sb.impl.pause(ctx, drainTimeout)
+	return sb.impl.pause(ctx, drainTimeout, params != nil && params.Wait)
 }
 
 // ExperimentalResume resumes a paused Sandbox from its saved state.

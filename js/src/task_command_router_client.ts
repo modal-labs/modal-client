@@ -758,7 +758,10 @@ export class TaskCommandRouterClientImpl {
   async execStart(
     request: TaskExecStartRequest,
   ): Promise<TaskExecStartResponse> {
-    let uncertainError: ClientError | undefined;
+    // The first failure after which the command may have started: the request
+    // may have reached the router. Retrying is only safe on the same task,
+    // where the router dedupes on the exec ID.
+    let maybeStartedError: ClientError | undefined;
     try {
       return await this.callUnary(async () => {
         try {
@@ -769,21 +772,22 @@ export class TaskCommandRouterClientImpl {
             RETRYABLE_GRPC_STATUS_CODES.has(err.code) &&
             !requestNotStarted(err)
           ) {
-            uncertainError ??= err;
+            maybeStartedError ??= err;
           }
           throw err;
         }
       });
     } catch (err) {
-      // A later rejection says nothing about whether an earlier attempt ran.
-      // Preserve that uncertainty before callers consider another session.
+      // NOT_FOUND and a shutdown rejection mean the last attempt didn't start
+      // the command, but an earlier one may have. Report that one, so the
+      // caller doesn't start the command a second time on another task.
       if (
-        uncertainError &&
+        maybeStartedError &&
         (err instanceof TaskShuttingDownError ||
           requestNotStarted(err) ||
           (err instanceof ClientError && err.code === Status.NOT_FOUND))
       ) {
-        throw uncertainError;
+        throw maybeStartedError;
       }
       throw err;
     }

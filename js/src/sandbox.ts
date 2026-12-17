@@ -70,6 +70,7 @@ import { checkForRenamedParams } from "./validation";
 import { SandboxLogsManager } from "./logs";
 import {
   type SandboxImpl,
+  execViaTcr,
   getSandboxByName,
   implClassForSnapshot,
   listAppSandboxes,
@@ -1117,6 +1118,8 @@ export type SandboxExperimentalPauseParams = {
    * experimental option it was created with, or 60 seconds.
    */
   drainTimeoutMs?: number;
+  /** Wait for the session to stop before returning. Defaults to false. */
+  wait?: boolean;
 };
 
 /** Optional parameters for {@link SandboxService#list client.sandboxes.list()}. */
@@ -1840,7 +1843,7 @@ export class Sandbox {
     containerId?: string,
   ): Promise<ContainerProcess> {
     this.#ensureAttached();
-    return await this.#impl.exec(command, params, containerId);
+    return await execViaTcr(this.#impl, command, params, containerId);
   }
 
   async #getCommandRouter(
@@ -1901,11 +1904,17 @@ export class Sandbox {
   }
 
   /**
-   * Stop the Sandbox's current container, keeping its state so it can be
-   * resumed. Running commands may finish first, for up to
-   * `params.drainTimeoutMs`.
+   * Save the Sandbox's state and stop its current session.
    *
-   * Only supported for experimental persistent Sandboxes.
+   * Only supported for persistent Sandboxes, which are created with
+   * `experimentalPersistent: true`. If the Sandbox is already paused, this
+   * method has no effect.
+   *
+   * Running exec commands have up to `params.drainTimeoutMs` to finish. Call
+   * `experimentalResume()` to resume a paused Sandbox.
+   *
+   * By default, returns when the pause request is accepted. Pass
+   * `wait: true` to wait until the session being paused has fully stopped.
    *
    * EXPERIMENTAL: the API is subject to change.
    */
@@ -1913,7 +1922,7 @@ export class Sandbox {
     params: SandboxExperimentalPauseParams = {},
   ): Promise<void> {
     this.#ensureAttached();
-    await this.#impl.pause(params.drainTimeoutMs);
+    await this.#impl.pause(params.drainTimeoutMs, params.wait ?? false);
   }
 
   /**

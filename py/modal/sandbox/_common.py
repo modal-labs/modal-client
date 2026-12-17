@@ -11,7 +11,7 @@ import typing
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from google.protobuf.message import Message
 from grpclib import Status
@@ -41,7 +41,6 @@ from .._utils.sandbox_fs_utils import is_absolute_sandbox_path
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount
 from ..config import config, logger
-from ..container_process import _ContainerProcess
 from ..exception import (
     ConflictError,
     ExecutionError,
@@ -57,8 +56,7 @@ from ..exception import (
 from ..io_streams import StreamReader, StreamWriter
 from ..mount import _Mount
 from ..proxy import _Proxy
-from ..secret import _resolvable_secrets, _Secret, _secret_sources
-from ..stream_type import StreamType
+from ..secret import _Secret
 from ..types import SandboxRuntime, SandboxStatus
 from ..volume import _Volume, _volume_to_mount_proto
 from ._snapshot import _SandboxSnapshot
@@ -67,6 +65,8 @@ from ._task_command_router_client import TaskCommandRouterClient
 if TYPE_CHECKING:
     import modal.app
 
+    from ._impl_v1 import SandboxImplV1
+    from ._impl_v2 import SandboxImplV2
     from ._sandbox import Probe
 
 
@@ -757,7 +757,6 @@ class SandboxImpl(Protocol):
     sandbox_id: str
     # The Sandbox's final result once known; `None` while it is running.
     result: api_pb2.GenericResult | None
-    app_id: str
 
     @property
     def is_hydrated(self) -> bool: ...
@@ -827,7 +826,7 @@ class SandboxImpl(Protocol):
 
     async def terminate(self) -> None: ...
 
-    async def pause(self, drain_timeout: int | None) -> None: ...
+    async def pause(self, drain_timeout: int | None, *, wait: bool) -> None: ...
 
     async def resume(self) -> None: ...
 
@@ -902,20 +901,9 @@ class SandboxImpl(Protocol):
         # Reload one container's Volumes; empty `container_id` targets the main container.
         ...
 
-    async def exec(
-        self,
-        *args: str,
-        pty_info: api_pb2.PTYInfo | None,
-        stdout: StreamType,
-        stderr: StreamType,
-        timeout: int | None,
-        workdir: str | None,
-        env: dict[str, str | None] | None,
-        secrets: Collection[_Secret] | None,
-        text: bool,
-        bufsize: Literal[-1, 1],
-        container_id: str | None,
-    ) -> _ContainerProcess[bytes] | _ContainerProcess[str]: ...
+    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
+        """Bind the request to a task, start it, and return the router for the resulting process."""
+        ...
 
     async def create_sidecar(
         self,
@@ -965,7 +953,7 @@ def wait_poll_request(sandbox_id: str) -> tuple[api_pb2.SandboxWaitRequest, Retr
     return req, Retry(attempt_timeout=_WAIT_LONG_POLL_TIMEOUT + _WAIT_POLL_DEADLINE_MARGIN)
 
 
-def apply_wait_response(impl: SandboxImpl, resp: api_pb2.SandboxWaitResponse) -> None:
+def apply_wait_response(impl: "SandboxImplV1 | SandboxImplV2", resp: api_pb2.SandboxWaitResponse) -> None:
     impl.app_id = resp.metadata.app_id or impl.app_id
     if resp.result.status:
         impl.result = resp.result
@@ -1016,11 +1004,13 @@ def new_snapshot_handle(
     return obj
 
 
-async def command_router(impl: SandboxImpl) -> tuple[str, TaskCommandRouterClient]:
+async def command_router(
+    impl: SandboxImpl, *, raise_if_task_complete: bool = False
+) -> tuple[str, TaskCommandRouterClient]:
     # Checked before waiting for the task ID, so a closed Sandbox fails fast instead of polling
     # for a task that may not be scheduled yet.
     impl.ensure_attached()
-    task_id = await impl.get_task_id()
+    task_id = await impl.get_task_id(raise_if_task_complete=raise_if_task_complete)
     return task_id, await impl.get_command_router_client(task_id)
 
 
@@ -1188,90 +1178,6 @@ async def reload_volumes_via_tcr(impl: SandboxImpl, *, timeout: int, container_i
         raise InvalidError("The `timeout` argument to `reload_volumes` must be positive.")
     task_id, command_router_client = await command_router(impl)
     await command_router_client.reload_volumes(task_id, timeout=float(timeout), container_id=container_id)
-
-
-async def exec_via_tcr(
-    impl: SandboxImpl,
-    client: _Client,
-    *args: str,
-    pty_info: api_pb2.PTYInfo | None,
-    stdout: StreamType,
-    stderr: StreamType,
-    timeout: int | None,
-    workdir: str | None,
-    env: dict[str, str | None] | None,
-    secrets: Collection[_Secret] | None,
-    text: bool,
-    bufsize: Literal[-1, 1],
-    container_id: str | None,
-) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
-    _validate_workdir(workdir)
-    _validate_exec_args(args)
-
-    secrets = list(secrets or [])
-    resolvable_secrets = _resolvable_secrets(secrets)
-
-    # Force explicit secret resolution so we can pass the secret IDs to the backend.
-    secret_coros = [secret.hydrate(client=client) for secret in resolvable_secrets]
-    await TaskContext.gather(*secret_coros)
-
-    env_dict = {k: v for k, v in (env or {}).items() if v is not None}
-
-    task_id = await impl.get_task_id(raise_if_task_complete=True)
-
-    # NB: This must come after the task ID is set, since the sandbox must be
-    # scheduled before we can create a router client.
-    command_router_client = await impl.get_command_router_client(task_id)
-
-    # The exec ID also serves as the idempotency key.
-    exec_id = uuid.uuid4().hex
-    if stdout == StreamType.PIPE:
-        stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
-    elif stdout == StreamType.DEVNULL:
-        stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_DEVNULL
-    elif stdout == StreamType.STDOUT:
-        # Stream stdout to the client so that it can be printed locally in the reader.
-        stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
-    else:
-        raise ValueError("Unsupported StreamType for stdout")
-
-    if stderr == StreamType.PIPE:
-        stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_PIPE
-    elif stderr == StreamType.DEVNULL:
-        stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_DEVNULL
-    elif stderr == StreamType.STDOUT:
-        # Stream stderr to the client so that it can be printed locally in the reader.
-        stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_PIPE
-    else:
-        raise ValueError("Unsupported StreamType for stderr")
-
-    # Start the process.
-    start_req = sr_pb2.TaskExecStartRequest(
-        task_id=task_id,
-        exec_id=exec_id,
-        command_args=args,
-        stdout_config=stdout_config,
-        stderr_config=stderr_config,
-        timeout_secs=timeout,
-        workdir=workdir,
-        secret_sources=_secret_sources(secrets, env_dict),
-        pty_info=pty_info,
-        runtime_debug=config.get("function_runtime_debug"),
-        container_id=container_id or "",
-    )
-    _ = await command_router_client.exec_start(start_req)
-
-    return _ContainerProcess(
-        exec_id,
-        task_id,
-        client,
-        command_router_client=command_router_client,
-        stdout=stdout,
-        stderr=stderr,
-        text=text,
-        by_line=bufsize == 1,
-        exec_deadline=time.monotonic() + int(timeout) if timeout else None,
-    )
 
 
 async def get_sidecar_via_tcr(impl: SandboxImpl, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:

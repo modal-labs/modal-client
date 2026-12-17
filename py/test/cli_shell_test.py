@@ -211,7 +211,6 @@ def test_shell_into_paused_persistent_sandbox_does_not_resume(servicer, set_env_
     sandbox._experimental_pause()
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
-        ctx.add_response("SandboxGetCommandRouterAccess", GRPCError(Status.FAILED_PRECONDITION, "Sandbox has finished"))
         run_cli_command(
             ["shell", "--no-pty", "--cmd", "echo hi", sandbox.object_id],
             expected_exit_code=1,
@@ -219,6 +218,7 @@ def test_shell_into_paused_persistent_sandbox_does_not_resume(servicer, set_env_
         )
 
     assert not ctx.get_requests("SxSandboxResume")
+    assert not ctx.get_requests("SandboxGetCommandRouterAccess")
     assert not tcr_ctx.get_requests("TaskExecStart")
 
 

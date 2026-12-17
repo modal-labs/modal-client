@@ -199,7 +199,7 @@ func (s *sandboxImplV1) terminate(ctx context.Context) error {
 	return err
 }
 
-func (s *sandboxImplV1) pause(ctx context.Context, drainTimeout time.Duration) error {
+func (s *sandboxImplV1) pause(ctx context.Context, drainTimeout time.Duration, wait bool) error {
 	return InvalidError{Exception: persistentOnlyMessage("ExperimentalPause")}
 }
 
@@ -415,8 +415,8 @@ func (s *sandboxImplV1) reloadVolumes(ctx context.Context, containerID string, t
 	return reloadVolumesViaTcr(ctx, s, containerID, timeout)
 }
 
-func (s *sandboxImplV1) exec(ctx context.Context, command []string, params *SandboxExecParams, containerID string) (*ContainerProcess, error) {
-	return execViaTcr(ctx, s, command, params, containerID)
+func (s *sandboxImplV1) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
+	return startExecViaTcr(ctx, s, req)
 }
 
 func (s *sandboxImplV1) stdin() io.WriteCloser {

@@ -21,7 +21,7 @@ from .._image import _Image
 from .._object import _get_environment_name, _Object
 from .._outbound_policy import _OutboundPolicy
 from .._output.pty import get_pty_info
-from .._utils.async_utils import deprecate_aio_usage, synchronizer
+from .._utils.async_utils import TaskContext, deprecate_aio_usage, synchronizer
 from .._utils.deprecation import deprecation_warning
 from .._utils.name_utils import check_object_name
 from ..client import _Client
@@ -31,7 +31,7 @@ from ..container_process import _ContainerProcess
 from ..exception import ClientClosed, ConflictError, ExecutionError, InvalidError, NotFoundError, TimeoutError
 from ..io_streams import _StreamReader, _StreamWriter
 from ..proxy import _Proxy
-from ..secret import _Secret
+from ..secret import _resolvable_secrets, _Secret, _secret_sources
 from ..stream_type import StreamType
 from ..types import SandboxConnectCredentials, SandboxRuntime, SandboxStats, SandboxStatus
 from ..volume import _Volume
@@ -47,6 +47,7 @@ from ._common import (
     _is_v1_sandbox_id as _is_v1_sandbox_id,
     _resolve_encryption_key,
     _result_returncode,
+    _validate_exec_args,
     check_experimental_outbound_policy_type,
     check_outbound_policy_type,
     default_pty_info,
@@ -1155,19 +1156,25 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             return self.returncode
         return None
 
-    async def _experimental_pause(self, drain_timeout: int | None = None) -> None:
-        """Stop the Sandbox's current container, keeping its state so it can be resumed.
+    async def _experimental_pause(self, drain_timeout: int | None = None, *, wait: bool = False) -> None:
+        """Save the Sandbox's state and stop its current session.
 
-        Running exec commands may finish first, for up to `drain_timeout` seconds, or by default
-        for the Sandbox's own drain timeout, the `drain_timeout_secs` experimental option it was
-        created with (60 seconds unless set). New exec commands are refused meanwhile.
+        Only supported for persistent Sandboxes, which are created with `_experimental_persistent=True`.
+        If the Sandbox is already paused, this method has no effect.
 
-        Only supported for experimental persistent Sandboxes.
+        Running exec commands have up to `drain_timeout` seconds to finish. Call
+        `_experimental_resume()` to resume a paused Sandbox.
+
+        By default, returns when the pause request is accepted. Pass `wait=True` to wait until
+        the session being paused has fully stopped.
         """
-        await self._impl.pause(drain_timeout)
+        await self._impl.pause(drain_timeout, wait=wait)
 
     async def _experimental_resume(self) -> None:
         """Resume a paused Sandbox from its saved state.
+
+        If another handle already resumed the Sandbox, this handle adopts the running session.
+        Subsequent commands use that session.
 
         Only supported for experimental persistent Sandboxes.
         """
@@ -1356,18 +1363,67 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         This method exposes some internal arguments (currently `pty_info`) which are not in the public API.
         """
         self._ensure_attached()
-        return await self._impl.exec(
-            *args,
+        client = await self._impl._get_client()
+        if workdir is not None and not workdir.startswith("/"):
+            raise InvalidError(f"workdir must be an absolute path, got: {workdir}")
+        _validate_exec_args(args)
+
+        secrets = list(secrets or [])
+        resolvable_secrets = _resolvable_secrets(secrets)
+
+        # Force explicit secret resolution so we can pass the secret IDs to the backend.
+        secret_coros = [secret.hydrate(client=client) for secret in resolvable_secrets]
+        await TaskContext.gather(*secret_coros)
+
+        env_dict = {k: v for k, v in (env or {}).items() if v is not None}
+
+        # The exec ID also serves as the idempotency key.
+        exec_id = uuid.uuid4().hex
+        if stdout == StreamType.PIPE:
+            stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
+        elif stdout == StreamType.DEVNULL:
+            stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_DEVNULL
+        elif stdout == StreamType.STDOUT:
+            # Stream stdout to the client so that it can be printed locally in the reader.
+            stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
+        else:
+            raise ValueError("Unsupported StreamType for stdout")
+
+        if stderr == StreamType.PIPE:
+            stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_PIPE
+        elif stderr == StreamType.DEVNULL:
+            stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_DEVNULL
+        elif stderr == StreamType.STDOUT:
+            # Stream stderr to the client so that it can be printed locally in the reader.
+            stderr_config = sr_pb2.TaskExecStderrConfig.TASK_EXEC_STDERR_CONFIG_PIPE
+        else:
+            raise ValueError("Unsupported StreamType for stderr")
+
+        # Start the process.
+        start_req = sr_pb2.TaskExecStartRequest(
+            exec_id=exec_id,
+            command_args=args,
+            stdout_config=stdout_config,
+            stderr_config=stderr_config,
+            timeout_secs=timeout,
+            workdir=workdir,
+            secret_sources=_secret_sources(secrets, env_dict),
             pty_info=pty_info,
+            runtime_debug=config.get("function_runtime_debug"),
+            container_id=container_id or "",
+        )
+        command_router_client = await self._impl.start_exec(start_req)
+
+        return _ContainerProcess(
+            exec_id,
+            start_req.task_id,
+            client,
+            command_router_client=command_router_client,
             stdout=stdout,
             stderr=stderr,
-            timeout=timeout,
-            workdir=workdir,
-            env=env,
-            secrets=secrets,
             text=text,
-            bufsize=bufsize,
-            container_id=container_id,
+            by_line=bufsize == 1,
+            exec_deadline=time.monotonic() + int(timeout) if timeout else None,
         )
 
     async def _experimental_snapshot(self) -> _SandboxSnapshot:

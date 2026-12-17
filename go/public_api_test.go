@@ -184,6 +184,7 @@ var excludedTypes = map[string]string{
 	"SandboxSnapshot":                 "data type, no public methods",
 	"SandboxState":                    "string enum, no public methods",
 	"SandboxStatus":                   "data type, no public methods",
+	"SandboxTerminatedError":          "implements the error interface",
 	"SandboxTerminationReason":        "string enum, no public methods",
 	"Secret":                          "data type, no public methods",
 	"StdioBehavior":                   "string enum type",

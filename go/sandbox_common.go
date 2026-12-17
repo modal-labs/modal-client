@@ -56,7 +56,7 @@ type sandboxImpl interface {
 
 	terminate(ctx context.Context) error
 	// pause stops the current session of a persistent Sandbox, keeping its state.
-	pause(ctx context.Context, drainTimeout time.Duration) error
+	pause(ctx context.Context, drainTimeout time.Duration, wait bool) error
 	// resume resumes a paused persistent Sandbox from its saved state.
 	resume(ctx context.Context) error
 	// close releases local resources (e.g. connections); the Sandbox keeps running.
@@ -88,7 +88,7 @@ type sandboxImpl interface {
 	// reloadVolumes reloads one container's Volumes; an empty containerID
 	// targets the main container. A zero timeout selects the default.
 	reloadVolumes(ctx context.Context, containerID string, timeout time.Duration) error
-	exec(ctx context.Context, command []string, params *SandboxExecParams, containerID string) (*ContainerProcess, error)
+	startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error)
 
 	createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error)
 }
@@ -587,6 +587,16 @@ func reloadVolumesViaTcr(ctx context.Context, impl sandboxImpl, containerID stri
 	}.Build(), timeout)
 }
 
+func startExecViaTcr(ctx context.Context, impl sandboxImpl, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
+	taskID, router, err := impl.getCommandRouter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req.SetTaskId(taskID)
+	_, err = router.ExecStart(ctx, req)
+	return router, err
+}
+
 // execViaTcr starts a command in the Sandbox over the command router.
 func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params *SandboxExecParams, containerID string) (*ContainerProcess, error) {
 	if params == nil {
@@ -609,18 +619,13 @@ func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params 
 		return nil, err
 	}
 
-	taskID, commandRouterClient, err := impl.getCommandRouter(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	execID := strings.ReplaceAll(uuid.NewString(), "-", "")
-	req, err := buildTaskExecStartRequestProto(taskID, execID, command, *params, containerID)
+	req, err := buildTaskExecStartRequestProto("", execID, command, *params, containerID)
 	if err != nil {
 		return nil, err
 	}
 
-	_, err = commandRouterClient.ExecStart(ctx, req)
+	commandRouterClient, err := impl.startExec(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -637,7 +642,7 @@ func execViaTcr(ctx context.Context, impl sandboxImpl, command []string, params 
 		deadline = &d
 	}
 
-	return newContainerProcess(commandRouterClient, impl.modalClient().logger, taskID, execID, *params, deadline, nil), nil
+	return newContainerProcess(commandRouterClient, impl.modalClient().logger, req.GetTaskId(), execID, *params, deadline, nil), nil
 }
 
 // pollExitSnapshot polls rpcGetExitSnapshot until the exit snapshot of impl's
@@ -752,7 +757,7 @@ func pollExitSnapshot(ctx context.Context, impl sandboxImpl, params *SandboxExpe
 // newSandboxImplFromID constructs a lazy persistent or session implementation from an ID.
 func newSandboxImplFromID(client *Client, sandboxID string) sandboxImpl {
 	if strings.HasPrefix(sandboxID, "sx-") {
-		return newSandboxImplPersistent(client, sandboxID, sandboxImplPersistentParams{})
+		return newSandboxImplPersistent(client, sandboxID, nil)
 	}
 	return newSandboxImpl(client, sandboxID, sandboxImplParams{})
 }
@@ -863,7 +868,7 @@ func sandboxImplForEntry(client *Client, entry *pb.SandboxEntry) sandboxImpl {
 			result: info.GetMetadata().GetResult(),
 		})
 	case pb.SandboxEntry_SxSandbox_case:
-		return newSandboxImplPersistent(client, entry.GetSxSandbox().GetSxId(), sandboxImplPersistentParams{})
+		return newSandboxImplPersistent(client, entry.GetSxSandbox().GetSxId(), nil)
 	default:
 		return nil
 	}

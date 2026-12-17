@@ -6,9 +6,9 @@ import logging
 import time
 import uuid
 import weakref
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from google.protobuf.message import Message
 
@@ -25,7 +25,6 @@ from .._utils.name_utils import check_object_name
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount, cloud_bucket_mounts_to_proto
 from ..config import config, logger
-from ..container_process import _ContainerProcess
 from ..exception import ConflictError, InternalError, InvalidError, NotFoundError, ServiceError
 from ..io_streams import (
     StreamReader,
@@ -33,8 +32,7 @@ from ..io_streams import (
     _StreamReaderThroughSandboxCommandRouterParams,
     _StreamWriterThroughCommandRouterSandboxParams,
 )
-from ..secret import _resolvable_secrets, _Secret, _secret_sources
-from ..stream_type import StreamType
+from ..secret import _resolvable_secrets, _secret_sources
 from ..types import SandboxState, SandboxStatus
 from ._common import (
     _PERSISTENT_ONLY_MESSAGE,
@@ -48,7 +46,6 @@ from ._common import (
     apply_wait_response,
     auth_metadata,
     command_router,
-    exec_via_tcr,
     get_sidecar_via_tcr,
     list_sidecars_via_tcr,
     mount_image_via_tcr,
@@ -277,7 +274,7 @@ class SandboxImplV2:
         return metadata
 
     @classmethod
-    async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImpl":
+    async def lookup_by_id(cls, client: _Client, sandbox_id: str) -> "SandboxImplV2":
         req = api_pb2.SandboxWaitRequest(sandbox_id=sandbox_id, timeout=0)
         resp = await client._stub.SandboxWaitV2(req, metadata=await auth_metadata(client))
         impl = cls(client, sandbox_id)
@@ -399,7 +396,7 @@ class SandboxImplV2:
         req = api_pb2.SandboxTerminateRequest(sandbox_id=self.sandbox_id)
         await client._stub.SandboxTerminateV2(req, metadata=await self._metadata(client))
 
-    async def pause(self, drain_timeout: int | None) -> None:
+    async def pause(self, drain_timeout: int | None, *, wait: bool) -> None:
         raise NotImplementedError(_PERSISTENT_ONLY_MESSAGE.format("_experimental_pause()"))
 
     async def resume(self) -> None:
@@ -604,36 +601,10 @@ class SandboxImplV2:
         # Reload one container's Volumes; empty `container_id` targets the main container.
         await reload_volumes_via_tcr(self, timeout=timeout, container_id=container_id)
 
-    async def exec(
-        self,
-        *args: str,
-        pty_info: api_pb2.PTYInfo | None,
-        stdout: StreamType,
-        stderr: StreamType,
-        timeout: int | None,
-        workdir: str | None,
-        env: dict[str, str | None] | None,
-        secrets: Collection[_Secret] | None,
-        text: bool,
-        bufsize: Literal[-1, 1],
-        container_id: str | None,
-    ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
-        client = await self._get_client()
-        return await exec_via_tcr(
-            self,
-            client,
-            *args,
-            pty_info=pty_info,
-            stdout=stdout,
-            stderr=stderr,
-            timeout=timeout,
-            workdir=workdir,
-            env=env,
-            secrets=secrets,
-            text=text,
-            bufsize=bufsize,
-            container_id=container_id,
-        )
+    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
+        request.task_id, router = await command_router(self, raise_if_task_complete=True)
+        await router.exec_start(request)
+        return router
 
     async def get_sidecar(self, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:
         return await get_sidecar_via_tcr(self, name, include_terminated)

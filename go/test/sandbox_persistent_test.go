@@ -37,14 +37,14 @@ func TestPersistentSandboxFromIDMock(t *testing.T) {
 				if state == "missing" {
 					return nil, status.Error(codes.NotFound, "unknown")
 				}
-				resp := pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID}
+				metadata := pb.SxSandboxInfo_builder{AppId: "ap-lookup"}
 				if state == "running" || state == "stale" {
-					resp.CurrentSandboxId = proto.String(persistentSessionID)
+					metadata.CurrentSandboxId = proto.String(persistentSessionID)
 				}
 				if state == "terminated" {
-					resp.TerminatedAt = timestamppb.New(time.Unix(0, 0))
+					metadata.TerminatedAt = timestamppb.New(time.Unix(0, 0))
 				}
-				return resp.Build(), nil
+				return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: metadata.Build()}.Build(), nil
 			}
 			grpcmock.HandleUnary(mock, "SxSandboxGet", get)
 			sb, err := mock.Sandboxes.FromID(ctx, persistentSandboxID, nil)
@@ -65,6 +65,7 @@ func TestPersistentSandboxFromIDMock(t *testing.T) {
 					g.Expect(err).NotTo(gomega.HaveOccurred())
 					_, err = createSidecar(t, sb)
 					g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("has been terminated")))
+					g.Expect(err).To(gomega.BeAssignableToTypeOf(modal.SandboxTerminatedError{}))
 					g.Expect(sb.ExperimentalPause(ctx, nil)).To(gomega.HaveOccurred())
 					g.Expect(sb.ExperimentalResume(ctx, nil)).To(gomega.HaveOccurred())
 				} else {
@@ -78,17 +79,17 @@ func TestPersistentSandboxFromIDMock(t *testing.T) {
 					if state != "running" {
 						if state == "stale" {
 							handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.NotFound, "task gone"))
+							grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+								return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{}.Build()}.Build(), nil
+							})
 						}
-						grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-							return pb.SxSandboxGetResponse_builder{}.Build(), nil
-						})
 						_, err := createSidecar(t, sb)
 						var paused modal.SandboxPaused
 						g.Expect(errors.As(err, &paused)).To(gomega.BeTrue())
 						g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
 						grpcmock.HandleUnary(mock, "SxSandboxResume", func(req *pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
 							g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-							return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID}.Build(), nil
+							return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID, Sandbox: sxMetadata(persistentSecondSessionID)}.Build(), nil
 						})
 						g.Expect(sb.ExperimentalResume(ctx, nil)).To(gomega.Succeed())
 						sessionID = persistentSecondSessionID
@@ -118,6 +119,7 @@ func mockPersistentSandboxCreate(t *testing.T, g *gomega.WithT, mock *grpcmock.M
 			return pb.SxSandboxCreateResponse_builder{
 				SxId:      persistentSandboxID,
 				SandboxId: persistentSessionID,
+				Sandbox:   pb.SxSandboxInfo_builder{AppId: req.GetAppId(), CurrentSandboxId: proto.String(persistentSessionID)}.Build(),
 			}.Build(), nil
 		})
 
@@ -397,11 +399,11 @@ func TestPersistentSandboxPauseAndResumeMock(t *testing.T) {
 				Result: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
 			}.Build(), nil
 		})
-	g.Expect(sb.ExperimentalPause(ctx, nil)).To(gomega.Succeed())
+	g.Expect(sb.ExperimentalPause(ctx, &modal.SandboxExperimentalPauseParams{Wait: true})).To(gomega.Succeed())
 
 	// Pausing a session doesn't finish the persistent Sandbox.
 	grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-		return pb.SxSandboxGetResponse_builder{}.Build(), nil
+		return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{}.Build()}.Build(), nil
 	})
 	code, err := sb.Poll(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -410,7 +412,7 @@ func TestPersistentSandboxPauseAndResumeMock(t *testing.T) {
 	grpcmock.HandleUnary(mock, "SxSandboxResume",
 		func(req *pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
 			g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-			return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID}.Build(), nil
+			return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID, Sandbox: sxMetadata(persistentSecondSessionID)}.Build(), nil
 		})
 	g.Expect(sb.ExperimentalResume(ctx, nil)).To(gomega.Succeed())
 
@@ -428,8 +430,10 @@ func TestPersistentSandboxPauseAndResumeMock(t *testing.T) {
 func handlePersistentPause(mock *grpcmock.MockClient, g *gomega.WithT, sessionID string) {
 	grpcmock.HandleUnary(mock, "SxSandboxPause", func(req *pb.SxSandboxPauseRequest) (*pb.SxSandboxPauseResponse, error) {
 		g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-		resp := pb.SxSandboxPauseResponse_builder{}.Build()
+		resp := pb.SxSandboxPauseResponse_builder{Sandbox: pb.SxSandboxInfo_builder{}.Build()}.Build()
 		if sessionID != "" {
+			resp.SetSandbox(sxMetadata(sessionID))
+			resp.GetSandbox().SetCurrentSessionExpired(true)
 			resp.SetSandboxId(sessionID)
 		}
 		return resp, nil
@@ -440,7 +444,7 @@ func handlePersistentPause(mock *grpcmock.MockClient, g *gomega.WithT, sessionID
 // paused persistent Sandbox if it is empty.
 func handlePersistentGet(mock *grpcmock.MockClient, sessionID string) {
 	grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-		return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, CurrentSandboxId: proto.String(sessionID)}.Build(), nil
+		return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(sessionID)}.Build()}.Build(), nil
 	})
 }
 
@@ -459,7 +463,7 @@ func TestPersistentSandboxPauseWaitsForSessionStartedElsewhereMock(t *testing.T)
 				Result: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
 			}.Build(), nil
 		})
-	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
+	g.Expect(sb.ExperimentalPause(t.Context(), &modal.SandboxExperimentalPauseParams{Wait: true})).To(gomega.Succeed())
 }
 
 func TestPersistentSandboxPauseDoesNotResumeMock(t *testing.T) {
@@ -468,10 +472,12 @@ func TestPersistentSandboxPauseDoesNotResumeMock(t *testing.T) {
 	mock := newGRPCMockClient(t)
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
-	// Pausing a paused Sandbox stops nothing, so no other request is made.
-	handlePersistentPause(mock, g, "")
+	// The default returns as soon as the pause is accepted, even when a session is draining.
+	handlePersistentPause(mock, g, persistentSessionID)
 	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
-	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+	_, err := sb.Exec(t.Context(), []string{"true"}, nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(modal.SandboxPaused{}))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
 }
 
 func TestPersistentSandboxPauseRetriesWhileStartingMock(t *testing.T) {
@@ -490,7 +496,7 @@ func TestPersistentSandboxPauseRetriesWhileStartingMock(t *testing.T) {
 			Result: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
 		}.Build(), nil
 	})
-	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
+	g.Expect(sb.ExperimentalPause(t.Context(), &modal.SandboxExperimentalPauseParams{Wait: true})).To(gomega.Succeed())
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
@@ -509,29 +515,34 @@ func TestPersistentSandboxExitSnapshotRequiresTerminationMock(t *testing.T) {
 
 func TestPersistentSandboxExitSnapshotAfterTerminateMock(t *testing.T) {
 	t.Parallel()
-	for _, terminatedBy := range []string{"this handle", "another handle"} {
+	for _, terminatedBy := range []string{"this handle", "another handle", "resume"} {
 		t.Run(terminatedBy, func(t *testing.T) {
 			t.Parallel()
 			g := gomega.NewWithT(t)
 			mock := newGRPCMockClient(t)
 			ctx := t.Context()
-			sb, err := mock.Sandboxes.FromID(ctx, persistentSandboxID, nil)
-			g.Expect(err).ToNot(gomega.HaveOccurred())
+			sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
-			if terminatedBy == "this handle" {
+			switch terminatedBy {
+			case "this handle":
 				// Terminating reports the last session, so no lookup is needed.
 				grpcmock.HandleUnary(mock, "SxSandboxTerminate",
 					func(*pb.SxSandboxTerminateRequest) (*pb.SxSandboxTerminateResponse, error) {
-						return pb.SxSandboxTerminateResponse_builder{LastSessionSandboxId: proto.String(persistentSecondSessionID)}.Build(), nil
+						return pb.SxSandboxTerminateResponse_builder{LastSessionSandboxId: proto.String(persistentSecondSessionID), Sandbox: sxTerminatedMetadata(persistentSecondSessionID)}.Build(), nil
 					})
-				_, err = sb.Terminate(ctx, nil)
+				_, err := sb.Terminate(ctx, nil)
 				g.Expect(err).ToNot(gomega.HaveOccurred())
-			} else {
+			case "resume":
+				grpcmock.HandleUnary(mock, "SxSandboxResume", func(*pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
+					return nil, status.Error(codes.FailedPrecondition, "terminated")
+				})
 				grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-					return pb.SxSandboxGetResponse_builder{
-						CurrentSandboxId: proto.String(persistentSecondSessionID),
-						TerminatedAt:     timestamppb.Now(),
-					}.Build(), nil
+					return pb.SxSandboxGetResponse_builder{Sandbox: sxTerminatedMetadata(persistentSecondSessionID)}.Build(), nil
+				})
+				g.Expect(sb.ExperimentalResume(ctx, nil)).To(gomega.MatchError(gomega.ContainSubstring("has been terminated")))
+			default:
+				grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+					return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSecondSessionID), TerminatedAt: timestamppb.Now()}.Build()}.Build(), nil
 				})
 			}
 			grpcmock.HandleUnary(mock, "SandboxGetExitSnapshotV2",
@@ -548,6 +559,46 @@ func TestPersistentSandboxExitSnapshotAfterTerminateMock(t *testing.T) {
 			g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 		})
 	}
+}
+
+func TestPersistentSandboxLatePollAfterResumeMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	ctx := t.Context()
+	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
+	grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+		g.Expect(sb.ExperimentalResume(ctx, nil)).To(gomega.Succeed())
+		return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{
+			CurrentSandboxId: proto.String(persistentSessionID), CurrentSessionExpired: true,
+		}.Build()}.Build(), nil
+	})
+	grpcmock.HandleUnary(mock, "SxSandboxResume", func(*pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
+		return pb.SxSandboxResumeResponse_builder{Sandbox: sxMetadata(persistentSecondSessionID)}.Build(), nil
+	})
+	_, err := sb.Poll(ctx, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	handleSidecarCreate(mock, g, persistentSecondSessionID, nil)
+	id, err := createSidecar(t, sb)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(id).To(gomega.Equal(persistentSidecarID))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+}
+
+func TestPersistentSandboxTerminatedWithoutSessionMock(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	ctx := t.Context()
+	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
+	grpcmock.HandleUnary(mock, "SxSandboxTerminate", func(*pb.SxSandboxTerminateRequest) (*pb.SxSandboxTerminateResponse, error) {
+		return pb.SxSandboxTerminateResponse_builder{Sandbox: pb.SxSandboxInfo_builder{TerminatedAt: timestamppb.Now()}.Build()}.Build(), nil
+	})
+	_, err := sb.Terminate(ctx, nil)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	_, err = sb.ExperimentalGetExitSnapshot(ctx, nil)
+	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("terminated without a session")))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
 }
 
 func TestPersistentSandboxLogsDoNotResumeMock(t *testing.T) {
@@ -569,10 +620,8 @@ func TestPersistentSandboxLogsSpanSessionsMock(t *testing.T) {
 	mock := newGRPCMockClient(t)
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
-	grpcmock.HandleUnary(mock, "SandboxWaitV2", func(*pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
-		return pb.SandboxWaitResponse_builder{Metadata: pb.SandboxHandleMetadata_builder{AppId: "ap-1"}.Build()}.Build(), nil
-	})
 	grpcmock.HandleUnary(mock, "AppFetchLogs", func(req *pb.AppFetchLogsRequest) (*pb.AppFetchLogsResponse, error) {
+		g.Expect(req.GetAppId()).To(gomega.Equal("ap-1"))
 		g.Expect(req.GetSandboxId()).To(gomega.Equal(persistentSandboxID))
 		g.Expect(req.GetTaskId()).To(gomega.BeEmpty())
 		return pb.AppFetchLogsResponse_builder{Batches: []*pb.TaskLogsBatch{
@@ -644,17 +693,7 @@ func TestPersistentSandboxRequiresExplicitResumeMock(t *testing.T) {
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
 		func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
 			g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-			return pb.SxSandboxGetResponse_builder{
-				SxId:             persistentSandboxID,
-				CurrentSandboxId: proto.String(persistentSessionID),
-			}.Build(), nil
-		})
-	grpcmock.HandleUnary(mock, "SandboxWaitV2",
-		func(req *pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
-			g.Expect(req.GetSandboxId()).To(gomega.Equal(persistentSessionID))
-			return pb.SandboxWaitResponse_builder{
-				Result: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_TERMINATED}.Build(),
-			}.Build(), nil
+			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSessionID), CurrentSessionExpired: true}.Build()}.Build(), nil
 		})
 	_, err := createSidecar(t, sb)
 	var paused modal.SandboxPaused
@@ -667,7 +706,7 @@ func TestPersistentSandboxRequiresExplicitResumeMock(t *testing.T) {
 		})
 	grpcmock.HandleUnary(mock, "SxSandboxResume",
 		func(req *pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
-			return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID}.Build(), nil
+			return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID, Sandbox: sxMetadata(persistentSecondSessionID)}.Build(), nil
 		})
 	handleSidecarCreate(mock, g, persistentSecondSessionID, nil)
 
@@ -686,10 +725,7 @@ func TestPersistentSandboxStaleHandleRequiresExplicitResumeMock(t *testing.T) {
 	handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.NotFound, "sandbox not found"))
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
 		func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-			return pb.SxSandboxGetResponse_builder{
-				SxId:             persistentSandboxID,
-				CurrentSandboxId: proto.String(persistentSecondSessionID),
-			}.Build(), nil
+			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSecondSessionID)}.Build()}.Build(), nil
 		})
 	_, err := createSidecar(t, sb)
 	var paused modal.SandboxPaused
@@ -706,14 +742,7 @@ func TestPersistentSandboxDoesNotRetryOnRunningSessionMock(t *testing.T) {
 	handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.Internal, "boom"))
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
 		func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-			return pb.SxSandboxGetResponse_builder{
-				SxId:             persistentSandboxID,
-				CurrentSandboxId: proto.String(persistentSessionID),
-			}.Build(), nil
-		})
-	grpcmock.HandleUnary(mock, "SandboxWaitV2",
-		func(req *pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
-			return pb.SandboxWaitResponse_builder{}.Build(), nil
+			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSessionID)}.Build()}.Build(), nil
 		})
 
 	_, err := createSidecar(t, sb)
@@ -728,7 +757,7 @@ func TestPersistentSandboxTerminateMock(t *testing.T) {
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
 	grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-		return pb.SxSandboxGetResponse_builder{CurrentSandboxId: proto.String(persistentSessionID)}.Build(), nil
+		return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSessionID)}.Build()}.Build(), nil
 	})
 	code, err := sb.Poll(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -737,7 +766,7 @@ func TestPersistentSandboxTerminateMock(t *testing.T) {
 	grpcmock.HandleUnary(mock, "SxSandboxTerminate",
 		func(req *pb.SxSandboxTerminateRequest) (*pb.SxSandboxTerminateResponse, error) {
 			g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-			return pb.SxSandboxTerminateResponse_builder{}.Build(), nil
+			return pb.SxSandboxTerminateResponse_builder{Sandbox: sxTerminatedMetadata("")}.Build(), nil
 		})
 	exitCode, err := sb.Terminate(ctx, &modal.SandboxTerminateParams{Wait: true})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -748,11 +777,11 @@ func TestPersistentSandboxTerminateMock(t *testing.T) {
 	g.Expect(code).To(gomega.HaveValue(gomega.Equal(137)))
 
 	// Operations fail without a request to the last session.
-	var invalid modal.InvalidError
+	var terminated modal.SandboxTerminatedError
 	_, err = createSidecar(t, sb)
-	g.Expect(errors.As(err, &invalid)).To(gomega.BeTrue())
+	g.Expect(errors.As(err, &terminated)).To(gomega.BeTrue())
 
-	g.Expect(errors.As(sb.ExperimentalResume(ctx, nil), &invalid)).To(gomega.BeTrue())
+	g.Expect(errors.As(sb.ExperimentalResume(ctx, nil), &terminated)).To(gomega.BeTrue())
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
@@ -766,14 +795,14 @@ func TestPersistentSandboxExternalTerminationMock(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				defer cancel()
 				get := func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-					return pb.SxSandboxGetResponse_builder{CurrentSandboxId: proto.String(sessionID)}.Build(), nil
+					return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(sessionID)}.Build()}.Build(), nil
 				}
 				sandboxA, err := mock.Sandboxes.FromID(ctx, persistentSandboxID, nil)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
 				sandboxB, err := mock.Sandboxes.FromID(ctx, persistentSandboxID, nil)
 				g.Expect(err).NotTo(gomega.HaveOccurred())
 				grpcmock.HandleUnary(mock, "SxSandboxTerminate", func(*pb.SxSandboxTerminateRequest) (*pb.SxSandboxTerminateResponse, error) {
-					return pb.SxSandboxTerminateResponse_builder{}.Build(), nil
+					return pb.SxSandboxTerminateResponse_builder{Sandbox: sxTerminatedMetadata("")}.Build(), nil
 				})
 				if operation == "poll" {
 					grpcmock.HandleUnary(mock, "SxSandboxGet", get)
@@ -790,7 +819,7 @@ func TestPersistentSandboxExternalTerminationMock(t *testing.T) {
 					})
 				}
 				grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-					return pb.SxSandboxGetResponse_builder{TerminatedAt: timestamppb.New(time.Unix(0, 0))}.Build(), nil
+					return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{TerminatedAt: timestamppb.New(time.Unix(0, 0))}.Build()}.Build(), nil
 				})
 				if operation == "wait" {
 					code, err := sandboxB.Wait(ctx, nil)
@@ -822,7 +851,7 @@ func TestPersistentSandboxRefreshErrorMock(t *testing.T) {
 			grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
 				if operation == "cancel" {
 					cancel()
-					return pb.SxSandboxGetResponse_builder{}.Build(), nil
+					return pb.SxSandboxGetResponse_builder{Sandbox: pb.SxSandboxInfo_builder{}.Build()}.Build(), nil
 				}
 				return nil, wantErr
 			})
@@ -960,10 +989,18 @@ func TestPersistentSandboxExecReportsStoppedSessionItCannotReachMock(t *testing.
 	handleRouterAccess(persistentSessionID, status.Error(codes.FailedPrecondition, "Sandbox has finished"))
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
 		func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
-			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID}.Build(), nil
+			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{}.Build()}.Build(), nil
 		})
 	_, err := sb.Exec(ctx, []string{"echo", "hello"}, nil)
 	var paused modal.SandboxPaused
 	g.Expect(errors.As(err, &paused)).To(gomega.BeTrue())
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+}
+
+func sxMetadata(sessionID string) *pb.SxSandboxInfo {
+	return pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(sessionID)}.Build()
+}
+
+func sxTerminatedMetadata(sessionID string) *pb.SxSandboxInfo {
+	return pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(sessionID), TerminatedAt: timestamppb.Now()}.Build()
 }

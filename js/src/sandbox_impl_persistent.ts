@@ -8,11 +8,13 @@ import {
   SxSandboxCreateConnectTokenRequest,
   SxSandboxCreateRequest,
   SxSandboxGetRequest,
+  type SxSandboxInfo,
   SxSandboxPauseRequest,
   SxSandboxResumeRequest,
   SxSandboxTerminateRequest,
   SxSandboxTunnelsListRequest,
 } from "../proto/modal_proto/api";
+import type { TaskExecStartRequest } from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import type { ModalClient } from "./client";
 import {
@@ -20,15 +22,14 @@ import {
   ClientClosedError,
   InvalidError,
   SandboxPaused,
+  SandboxTerminatedError,
   TimeoutError,
 } from "./errors";
 import type { Image } from "./image";
 import type { ExperimentalOutboundPolicy } from "./experimental_outbound_policy";
 import {
-  type ContainerProcess,
   type SandboxCreateConnectCredentials,
   type SandboxCreateParams,
-  type SandboxExecParams,
   type SandboxExperimentalGetExitSnapshotParams,
   type SandboxMountImageParams,
   type SandboxReloadVolumesParams,
@@ -174,7 +175,11 @@ const PAUSED_MESSAGE =
 
 /** Errors caused by the caller rather than by the session, which a new session can't fix. */
 function isNonRecoverableError(err: unknown): boolean {
-  return err instanceof InvalidError || err instanceof ClientClosedError;
+  return (
+    err instanceof InvalidError ||
+    err instanceof SandboxTerminatedError ||
+    err instanceof ClientClosedError
+  );
 }
 
 const STOPPING_TASK_STATES: ReadonlySet<TaskErrorDetail_TaskState> = new Set([
@@ -198,35 +203,6 @@ function canReportPaused(err: unknown): boolean {
 }
 
 /**
- * A failure to reach a session's command router, which comes before the
- * command is sent to it.
- */
-class ExecNotSentError extends Error {
-  constructor(readonly inner: unknown) {
-    super(String(inner));
-  }
-}
-
-/**
- * Whether a failed exec certainly didn't run its command, so it can be started
- * on another session.
- */
-function execNeverRan(err: unknown): boolean {
-  // Reaching the router takes no input from the caller, so only a closed
-  // client is their doing.
-  if (err instanceof ExecNotSentError) {
-    return !(err.inner instanceof ClientClosedError);
-  }
-  if (err instanceof TaskShuttingDownError || requestNotStarted(err)) {
-    return true;
-  }
-  // A NOT_FOUND status means the session was gone before the command could
-  // reach it. Any other failure, including a dropped connection, may come
-  // after the command started.
-  return err instanceof ClientError && err.code === Status.NOT_FOUND;
-}
-
-/**
  * Backs a persistent Sandbox, whose object ID is its persistent Sandbox ID.
  *
  * A stopped session requires an explicit resume before running more work.
@@ -238,20 +214,35 @@ export class SandboxImplPersistent implements SandboxImpl {
   readonly client: ModalClient;
   /** The persistent Sandbox ID. */
   readonly sandboxId: string;
+  /**
+   * What the server last reported about the Sandbox, or undefined if it
+   * hasn't yet. Every lifecycle call returns all of it, so each response
+   * replaces it.
+   */
+  #metadata: SxSandboxInfo | undefined;
+  #lookup: Promise<void> | undefined;
 
+  /**
+   * The current session, which this handle sends work to. It may reject work
+   * at any time, since it can expire without this handle knowing. After
+   * termination, it is the last session.
+   */
   #session: SandboxImplV2 | undefined;
-  #terminated = false;
+  /**
+   * Set once this handle knows that the current session has expired. Only a
+   * new current session clears it.
+   */
+  #expired = false;
   #closed = false;
 
-  constructor(
-    client: ModalClient,
-    sandboxId: string,
-    params: { session?: SandboxImplV2; terminated?: boolean },
-  ) {
+  constructor(client: ModalClient, sandboxId: string, info?: SxSandboxInfo) {
     this.client = client;
     this.sandboxId = sandboxId;
-    this.#session = params.session;
-    this.#terminated = params.terminated ?? false;
+    if (info) this.#applyMetadata(info);
+  }
+
+  get #terminated(): boolean {
+    return this.#metadata?.terminatedAt !== undefined;
   }
 
   /** Create a persistent Sandbox and return the implementation for its first session. */
@@ -364,9 +355,7 @@ export class SandboxImplPersistent implements SandboxImpl {
       "sandbox_id",
       resp.sandboxId,
     );
-    return new SandboxImplPersistent(client, resp.sxId, {
-      session: new SandboxImplV2(client, resp.sandboxId),
-    });
+    return new SandboxImplPersistent(client, resp.sxId, resp.sandbox);
   }
 
   /** The session operations are currently forwarded to. */
@@ -376,127 +365,109 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   // Session lookup and resume
 
-  async #currentSession(): Promise<SandboxImplV2> {
+  /**
+   * Return the Sandbox's metadata, looking it up unless this handle already
+   * has it. The metadata may be out of date.
+   */
+  async #ensureMetadata(): Promise<SxSandboxInfo> {
+    if (!this.#metadata) await this.#refreshMetadata();
+    if (!this.#metadata)
+      throw new Error(`Persistent Sandbox ${this.sandboxId} has no metadata.`);
+    return this.#metadata;
+  }
+
+  /**
+   * Return the session to send work to, going by metadata that may be out of
+   * date. The returned session may still reject the work.
+   */
+  async #sessionForWork(): Promise<SandboxImplV2> {
     this.#checkOpen();
-    const session = await this.#sessionForReads();
+    await this.#ensureMetadata();
+    const session = this.#session;
     this.#checkNotTerminated();
-    if (!session) throw new SandboxPaused(PAUSED_MESSAGE);
+    if (!session || this.#expired) throw new SandboxPaused(PAUSED_MESSAGE);
     return session;
   }
 
   /** Report a session that stopped accepting work if the operation can safely be retried. */
-  async #run<T>(
-    op: (session: SandboxImplV2) => Promise<T>,
-    canReport: (err: unknown) => boolean = canReportPaused,
-  ): Promise<T> {
-    const session = await this.#currentSession();
+  async #run<T>(op: (session: SandboxImplV2) => Promise<T>): Promise<T> {
+    const session = await this.#sessionForWork();
     try {
       return await op(session);
     } catch (err) {
-      if (
-        !this.#terminated &&
-        canReport(err) &&
-        (await this.#sessionHasStopped(session, err))
-      ) {
-        throw new SandboxPaused(PAUSED_MESSAGE);
-      }
+      if (canReportPaused(err))
+        await this.#checkSessionAfterError(session, err);
       throw err;
     }
   }
 
-  async #sessionHasStopped(
+  async #checkSessionAfterError(
     session: SandboxImplV2,
     err: unknown,
-  ): Promise<boolean> {
-    try {
-      const sessionId = await this.#getCurrentSessionId();
-      if (this.#terminated) return false;
-      if (sessionId !== session.sandboxId || sessionStopping(err)) return true;
+  ): Promise<void> {
+    if (this.#session === session && !this.#terminated) {
+      if (sessionStopping(err)) this.#expired = true;
       try {
-        return (await session.poll()) !== null;
-      } catch (pollError) {
-        return (
-          pollError instanceof ClientError &&
-          pollError.code === Status.NOT_FOUND
-        );
+        await this.#refreshMetadata();
+      } catch {
+        // Preserve the operation error when the status lookup fails.
       }
-    } catch {
-      // Preserve the operation's error if its session status could not be checked.
-      return false;
     }
+    this.#checkNotTerminated();
+    if (session !== this.#session || this.#expired)
+      throw new SandboxPaused(PAUSED_MESSAGE);
   }
 
   /**
-   * Look up the most recent session, which may have finished already. Returns
-   * "" if there has never been one. Only termination is final: whether the
-   * session is still running is learned from the session itself.
+   * Look up the persistent Sandbox and replace what this handle knows about
+   * it. A live status update can expire the current session. A terminal
+   * response identifies the session for exit reads.
    */
-  async #getCurrentSessionId(): Promise<string> {
+  async #refreshMetadata(): Promise<void> {
+    // Concurrent callers share one lookup.
+    this.#lookup ??= this.#lookUp().finally(() => {
+      this.#lookup = undefined;
+    });
+    return await this.#lookup;
+  }
+
+  async #lookUp(): Promise<void> {
+    const observed = this.#session;
     const resp = await this.client.cpClient.sxSandboxGet(
       SxSandboxGetRequest.create({
         sxId: this.sandboxId,
       }),
     );
-    if (resp.terminatedAt !== undefined) this.#terminated = true;
-    if (this.#terminated && resp.currentSandboxId !== undefined) {
-      // The last session, which holds the exit snapshot and logs.
-      this.#setSession(resp.currentSandboxId);
-    }
-    return resp.currentSandboxId ?? "";
+    if (observed === this.#session || resp.sandbox?.terminatedAt)
+      this.#applyMetadata(resp.sandbox);
   }
 
-  /** Resume the persistent Sandbox, returning the ID of its running session. */
-  async #resumeSession(): Promise<string> {
-    const req = SxSandboxResumeRequest.create({
-      sxId: this.sandboxId,
-    });
-    const resp = await retryWhileBusy(
-      Date.now() + RESUME_RETRY_TIMEOUT_MS,
-      () => this.client.cpClient.sxSandboxResume(req, { retries: 0 }),
-    );
-    return resp.sandboxId;
-  }
-
-  /**
-   * Make `sessionId` the current session and close the session it replaces.
-   *
-   * Every session switch goes through here, so a replaced session never keeps
-   * a connection open, and a detached Sandbox only ever holds closed sessions.
-   */
-  #setSession(sessionId: string): SandboxImplV2 {
-    const previous = this.#session;
-    if (previous?.sandboxId === sessionId) return previous;
-    this.client.logger.debug(
-      "Switching persistent Sandbox to session",
-      "persistent_sandbox_id",
-      this.sandboxId,
-      "sandbox_id",
-      sessionId,
-    );
-    const session = new SandboxImplV2(this.client, sessionId);
-    this.#session = session;
-    previous?.close();
-    if (this.#closed) session.close();
-    return session;
-  }
-
-  /** Return the last known session for reading its logs or metadata, without resuming. */
-  async #sessionForReads(): Promise<SandboxImplV2 | undefined> {
-    if (!this.#session && !this.#terminated) {
-      const sessionId = await this.#getCurrentSessionId();
-      if (!this.#session && sessionId) this.#setSession(sessionId);
-    }
-    return this.#session;
-  }
-
-  async #sessionForLogs(): Promise<SandboxImplV2> {
-    const session = await this.#sessionForReads();
-    if (!session) {
-      throw new InvalidError(
-        `Persistent Sandbox ${this.sandboxId} has no session to read logs from.`,
+  /** Discovery and explicit resume assign a live session. Termination identifies the session for exit reads. */
+  #applyMetadata(info: SxSandboxInfo | undefined, resume = false): void {
+    if (!info)
+      throw new Error(
+        `Persistent Sandbox ${this.sandboxId} response has no metadata.`,
       );
+    if (this.#terminated) return;
+    const previous = this.#session;
+    const terminal = info.terminatedAt !== undefined;
+    const assign = !this.#metadata || resume || terminal;
+    this.#metadata = info;
+    if (
+      previous &&
+      (previous.sandboxId !== info.currentSandboxId ||
+        info.currentSessionExpired ||
+        terminal)
+    ) {
+      this.#expired = true;
     }
-    return session;
+    if (!assign || previous?.sandboxId === info.currentSandboxId) return;
+    this.#session = info.currentSandboxId
+      ? new SandboxImplV2(this.client, info.currentSandboxId)
+      : undefined;
+    this.#expired = info.currentSessionExpired || terminal;
+    previous?.close();
+    if (this.#closed) this.#session?.close();
   }
 
   #checkOpen(): void {
@@ -509,7 +480,7 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   #checkNotTerminated(): void {
     if (this.#terminated) {
-      throw new InvalidError(
+      throw new SandboxTerminatedError(
         `Persistent Sandbox ${this.sandboxId} has been terminated.`,
       );
     }
@@ -523,7 +494,7 @@ export class SandboxImplPersistent implements SandboxImpl {
     this.#checkOpen();
     throw new InvalidError(
       "Reading or writing the entrypoint's stdin, stdout or stderr isn't supported for persistent Sandboxes yet. " +
-        "Use `exec()` to run commands, and `logs` to read the entrypoint's output.",
+        "Use `exec()` to run commands.",
     );
   }
 
@@ -600,23 +571,22 @@ export class SandboxImplPersistent implements SandboxImpl {
         sxId: this.sandboxId,
       }),
     );
-    this.#terminated = true;
-    // The last session, which holds the exit snapshot and logs.
-    if (resp.lastSessionSandboxId !== undefined) {
-      this.#setSession(resp.lastSessionSandboxId);
-    }
+    this.#applyMetadata(resp.sandbox);
   }
 
   /**
    * Stop the current session, which saves its state for the next `resume`,
-   * and wait for it to stop. The session first lets running commands finish,
+   * and optionally wait for it to stop. The session first lets running commands finish,
    * for up to `drainTimeoutMs`, or for the Sandbox's own drain timeout if it's
    * undefined.
    *
    * Does nothing if the Sandbox is already paused. A paused Sandbox is never
    * resumed in order to pause it.
    */
-  async pause(drainTimeoutMs: number | undefined): Promise<void> {
+  async pause(
+    drainTimeoutMs: number | undefined,
+    wait: boolean,
+  ): Promise<void> {
     this.#checkNotTerminated();
     if (
       drainTimeoutMs !== undefined &&
@@ -628,6 +598,7 @@ export class SandboxImplPersistent implements SandboxImpl {
         `drainTimeoutMs must be a multiple of 1000 between 1000 and ${PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT_MS}, got ${drainTimeoutMs}`,
       );
     }
+    const observed = this.#session;
     const req = SxSandboxPauseRequest.create({
       sxId: this.sandboxId,
       drainTimeoutSecs:
@@ -636,16 +607,46 @@ export class SandboxImplPersistent implements SandboxImpl {
     const resp = await retryWhileBusy(Date.now() + PAUSE_RETRY_TIMEOUT_MS, () =>
       this.client.cpClient.sxSandboxPause(req, { retries: 0 }),
     );
-    if (resp.sandboxId === undefined) return;
+    if (observed === this.#session || resp.sandbox?.terminatedAt)
+      this.#applyMetadata(resp.sandbox);
+    if (!wait || !resp.sandboxId) return;
     // Wait on the session the pause stops, even if another handle has resumed
     // the Sandbox since.
-    await this.#setSession(resp.sandboxId).wait();
+    await new SandboxImplV2(this.client, resp.sandboxId).wait();
   }
 
   /** Start a session from the latest saved state, unless one is already running. */
   async resume(): Promise<void> {
     this.#checkNotTerminated();
-    this.#setSession(await this.#resumeSession());
+    const req = SxSandboxResumeRequest.create({
+      sxId: this.sandboxId,
+    });
+    const resp = await retryWhileBusy(
+      Date.now() + RESUME_RETRY_TIMEOUT_MS,
+      async () => {
+        try {
+          return await this.client.cpClient.sxSandboxResume(req, {
+            retries: 0,
+          });
+        } catch (err) {
+          if (
+            err instanceof ClientError &&
+            (err.code === Status.FAILED_PRECONDITION ||
+              err.code === Status.ABORTED)
+          ) {
+            // A terminated Sandbox can't be resumed. The original error is
+            // kept if the status lookup itself fails.
+            await this.#refreshMetadata().catch(() => {});
+            this.#checkNotTerminated();
+          }
+          throw err;
+        }
+      },
+    );
+    this.#applyMetadata(resp.sandbox, true);
+    this.#checkNotTerminated();
+    if (this.#expired || !this.#session)
+      throw new SandboxPaused(PAUSED_MESSAGE);
   }
 
   close(): void {
@@ -661,10 +662,7 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   async poll(): Promise<number | null> {
-    if (!this.#terminated) {
-      if (this.#session) await this.#getCurrentSessionId();
-      else await this.#sessionForReads();
-    }
+    if (!this.#terminated) await this.#refreshMetadata();
     return this.#terminated ? getReturnCode(TERMINATED_RESULT) : null;
   }
 
@@ -675,7 +673,7 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   async waitForScheduling(timeoutMs: number): Promise<void> {
-    await (await this.#currentSession()).waitForScheduling(timeoutMs);
+    await (await this.#sessionForWork()).waitForScheduling(timeoutMs);
   }
 
   async tunnels(_timeoutMs: number): Promise<Record<number, Tunnel>> {
@@ -689,10 +687,8 @@ export class SandboxImplPersistent implements SandboxImpl {
     return tunnelsFromProtos(resp.tunnels);
   }
 
-  // The app ID for logs is read from the last known session, so reading logs
-  // never resumes a paused Sandbox.
   async getAppId(): Promise<string> {
-    return await (await this.#sessionForLogs()).getAppId();
+    return (await this.#ensureMetadata()).appId;
   }
 
   async logFilters(): Promise<SandboxLogFilters> {
@@ -806,22 +802,24 @@ export class SandboxImplPersistent implements SandboxImpl {
     await this.#run((s) => s.reloadVolumes(containerId, params));
   }
 
-  async exec(
-    command: string[],
-    params: SandboxExecParams | undefined,
-    containerId?: string,
-  ): Promise<ContainerProcess> {
+  async startExec(
+    request: TaskExecStartRequest,
+  ): Promise<TaskCommandRouterClientImpl> {
+    const session = await this.#sessionForWork();
+    let router: TaskCommandRouterClientImpl | undefined;
     try {
-      return await this.#run(async (s) => {
-        try {
-          await s.getCommandRouter();
-        } catch (err) {
-          throw new ExecNotSentError(err);
-        }
-        return await s.exec(command, params, containerId);
-      }, execNeverRan);
+      [request.taskId, router] = await session.getCommandRouter();
+      await router.execStart(request);
+      return router;
     } catch (err) {
-      throw err instanceof ExecNotSentError ? err.inner : err;
+      const setupFailed = !router && !(err instanceof ClientClosedError);
+      const rejected =
+        err instanceof TaskShuttingDownError ||
+        requestNotStarted(err) ||
+        (err instanceof ClientError && err.code === Status.NOT_FOUND);
+      if (setupFailed || rejected)
+        await this.#checkSessionAfterError(session, err);
+      throw err;
     }
   }
 

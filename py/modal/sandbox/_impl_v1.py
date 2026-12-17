@@ -5,9 +5,9 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from google.protobuf.message import Message
 
@@ -24,7 +24,6 @@ from .._utils.grpc_utils import RetryTimeoutError
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount, cloud_bucket_mounts_to_proto
 from ..config import config, logger
-from ..container_process import _ContainerProcess
 from ..exception import (
     ConflictError,
     ExecutionError,
@@ -42,7 +41,6 @@ from ..io_streams import (
     _StreamWriterThroughServerParams,
 )
 from ..secret import _Secret
-from ..stream_type import StreamType
 from ..types import SandboxState, SandboxStatus
 from ._common import (
     _PERSISTENT_ONLY_MESSAGE,
@@ -56,7 +54,6 @@ from ._common import (
     apply_wait_response,
     auth_metadata,
     command_router,
-    exec_via_tcr,
     get_sidecar_via_tcr,
     list_sidecars_via_tcr,
     mount_image_via_tcr,
@@ -345,7 +342,7 @@ class SandboxImplV1:
         req = api_pb2.SandboxTerminateRequest(sandbox_id=self.sandbox_id)
         await client._stub.SandboxTerminate(req)
 
-    async def pause(self, drain_timeout: int | None) -> None:
+    async def pause(self, drain_timeout: int | None, *, wait: bool) -> None:
         raise NotImplementedError(_PERSISTENT_ONLY_MESSAGE.format("_experimental_pause()"))
 
     async def resume(self) -> None:
@@ -530,36 +527,10 @@ class SandboxImplV1:
         # Reload one container's Volumes; empty `container_id` targets the main container.
         await reload_volumes_via_tcr(self, timeout=timeout, container_id=container_id)
 
-    async def exec(
-        self,
-        *args: str,
-        pty_info: api_pb2.PTYInfo | None,
-        stdout: StreamType,
-        stderr: StreamType,
-        timeout: int | None,
-        workdir: str | None,
-        env: dict[str, str | None] | None,
-        secrets: Collection[_Secret] | None,
-        text: bool,
-        bufsize: Literal[-1, 1],
-        container_id: str | None,
-    ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
-        client = await self._get_client()
-        return await exec_via_tcr(
-            self,
-            client,
-            *args,
-            pty_info=pty_info,
-            stdout=stdout,
-            stderr=stderr,
-            timeout=timeout,
-            workdir=workdir,
-            env=env,
-            secrets=secrets,
-            text=text,
-            bufsize=bufsize,
-            container_id=container_id,
-        )
+    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
+        request.task_id, router = await command_router(self, raise_if_task_complete=True)
+        await router.exec_start(request)
+        return router
 
     async def create_sidecar(
         self,

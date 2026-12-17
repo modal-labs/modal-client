@@ -28,6 +28,7 @@ import {
 import {
   TaskReloadVolumesRequest,
   TaskSetExperimentalOutboundPolicyRequest,
+  type TaskExecStartRequest,
   TaskSetNetworkAccessRequest,
   TaskSnapshotFilesystemRequest,
   TaskUnmountDirectoryRequest,
@@ -131,7 +132,7 @@ export function newSandboxImplFromId(
   sandboxId: string,
 ): SandboxImpl {
   if (sandboxId.startsWith("sx-")) {
-    return new SandboxImplPersistent(client, sandboxId, {});
+    return new SandboxImplPersistent(client, sandboxId);
   }
   return newSandboxImpl(client, sandboxId);
 }
@@ -368,7 +369,7 @@ export interface SandboxImpl {
 
   terminate(): Promise<void>;
   /** Stop the current session of a persistent Sandbox, keeping its state. */
-  pause(drainTimeoutMs: number | undefined): Promise<void>;
+  pause(drainTimeoutMs: number | undefined, wait: boolean): Promise<void>;
   /** Resume a paused persistent Sandbox from its saved state. */
   resume(): Promise<void>;
   /** Release local resources (e.g. connections); the Sandbox keeps running. */
@@ -421,11 +422,9 @@ export interface SandboxImpl {
     containerId: string,
     params: SandboxReloadVolumesParams | undefined,
   ): Promise<void>;
-  exec(
-    command: string[],
-    params: SandboxExecParams | undefined,
-    containerId?: string,
-  ): Promise<ContainerProcess>;
+  startExec(
+    request: TaskExecStartRequest,
+  ): Promise<TaskCommandRouterClientImpl>;
 
   createSidecar(request: SidecarCreateRequest): Promise<SidecarCreateResult>;
 }
@@ -1143,6 +1142,17 @@ export async function reloadVolumesViaTcr(
 }
 
 /** @internal @hidden */
+export async function startExecViaTcr(
+  impl: SandboxImpl,
+  request: TaskExecStartRequest,
+): Promise<TaskCommandRouterClientImpl> {
+  const [taskId, router] = await impl.getCommandRouter();
+  request.taskId = taskId;
+  await router.execStart(request);
+  return router;
+}
+
+/** @internal @hidden */
 export async function execViaTcr(
   impl: SandboxImpl,
   command: string[],
@@ -1157,18 +1167,16 @@ export async function execViaTcr(
   validateEnvVarKeys(params?.env ?? {});
   await hydrateSecrets(impl.client, resolvableSecrets(params?.secrets ?? []));
 
-  const [taskId, commandRouterClient] = await impl.getCommandRouter();
-
   const execId = uuidv4().replace(/-/g, "");
   const request = buildTaskExecStartRequestProto(
-    taskId,
+    "",
     execId,
     command,
     params,
     containerId,
   );
 
-  await commandRouterClient.execStart(request);
+  const commandRouterClient = await impl.startExec(request);
 
   impl.client.logger.debug(
     "Created ContainerProcess",
@@ -1185,7 +1193,7 @@ export async function execViaTcr(
   const deadline = params?.timeoutMs ? Date.now() + params.timeoutMs : null;
 
   return new ContainerProcess(
-    taskId,
+    request.taskId,
     execId,
     commandRouterClient,
     params,

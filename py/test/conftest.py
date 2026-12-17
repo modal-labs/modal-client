@@ -1138,7 +1138,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.sandbox_create_v2_requests: list[api_pb2.SandboxCreateV2Request] = []
         self.persistent_sandbox_create_requests: list[api_pb2.SxSandboxCreateRequest] = []
         self.persistent_sandbox_pause_requests: list[api_pb2.SxSandboxPauseRequest] = []
-        self.persistent_sandbox_terminated: set[str] = set()
+        self.persistent_sandbox_terminated: dict[str, Timestamp] = {}
         # Names of the persistent Sandboxes created with one, by ID.
         self.persistent_sandbox_names: dict[str, str] = {}
         self.persistent_sandbox_resumes = 0
@@ -4025,6 +4025,16 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self._sandbox_terminated = True
         await stream.send_message(api_pb2.SandboxTerminateResponse())
 
+    def _sx_info(self, sx_id):
+        return api_pb2.SxSandboxInfo(
+            sx_id=sx_id,
+            app_id=self.sandbox_app_id,
+            current_sandbox_id=self.persistent_sandbox_session_id,
+            current_session_expired=self._sandbox_terminated,
+            terminated_at=self.persistent_sandbox_terminated.get(sx_id),
+            tags=self.persistent_sandbox_create_requests[int(sx_id.removeprefix("sx-")) - 1].tags,
+        )
+
     async def SxSandboxCreate(self, stream):
         request: api_pb2.SxSandboxCreateRequest = await stream.recv_message()
         sx_id = f"sx-{len(self.persistent_sandbox_create_requests) + 1:025d}"
@@ -4035,22 +4045,19 @@ class MockClientServicer(api_grpc.ModalClientBase):
         self.sandbox_app_id = request.app_id
         self.sandbox_defs.append(request.definition)
         self.sandbox_task_ids["sb-v2-123"] = "ta-v2-123"
-        await stream.send_message(api_pb2.SxSandboxCreateResponse(sx_id=sx_id, sandbox_id="sb-v2-123"))
+        await stream.send_message(
+            api_pb2.SxSandboxCreateResponse(sx_id=sx_id, sandbox_id="sb-v2-123", sandbox=self._sx_info(sx_id))
+        )
 
     async def SxSandboxGet(self, stream):
         request: api_pb2.SxSandboxGetRequest = await stream.recv_message()
         known_ids = {f"sx-{i + 1:025d}" for i in range(len(self.persistent_sandbox_create_requests))}
         if request.sx_id not in known_ids:
             raise GRPCError(Status.NOT_FOUND, f"persistent sandbox {request.sx_id} not found")
-        terminated = request.sx_id in self.persistent_sandbox_terminated
-        create_request = self.persistent_sandbox_create_requests[int(request.sx_id.removeprefix("sx-")) - 1]
         await stream.send_message(
             api_pb2.SxSandboxGetResponse(
                 sx_id=request.sx_id,
-                # The most recent session, whether or not it is still running.
-                current_sandbox_id=self.persistent_sandbox_session_id,
-                terminated_at=_timestamp_now() if terminated else None,
-                sandbox=api_pb2.SxSandboxInfo(sx_id=request.sx_id, tags=create_request.tags),
+                sandbox=self._sx_info(request.sx_id),
             )
         )
 
@@ -4089,6 +4096,7 @@ class MockClientServicer(api_grpc.ModalClientBase):
         if not self._sandbox_terminated:
             resp.sandbox_id = self.persistent_sandbox_session_id
         self._sandbox_terminated = True
+        resp.sandbox.CopyFrom(self._sx_info(request.sx_id))
         await stream.send_message(resp)
 
     async def SxSandboxResume(self, stream):
@@ -4101,14 +4109,21 @@ class MockClientServicer(api_grpc.ModalClientBase):
             self.persistent_sandbox_session_id = f"sb-v2-resumed-{self.persistent_sandbox_resumes}"
             self.sandbox_task_ids[self.persistent_sandbox_session_id] = "ta-v2-123"
         self._sandbox_terminated = False
-        await stream.send_message(api_pb2.SxSandboxResumeResponse(sandbox_id=self.persistent_sandbox_session_id))
+        await stream.send_message(
+            api_pb2.SxSandboxResumeResponse(
+                sandbox_id=self.persistent_sandbox_session_id, sandbox=self._sx_info(request.sx_id)
+            )
+        )
 
     async def SxSandboxTerminate(self, stream):
         request: api_pb2.SxSandboxTerminateRequest = await stream.recv_message()
-        self.persistent_sandbox_terminated.add(request.sx_id)
+        self.persistent_sandbox_terminated.setdefault(request.sx_id, _timestamp_now())
         self._sandbox_terminated = True
         await stream.send_message(
-            api_pb2.SxSandboxTerminateResponse(last_session_sandbox_id=self.persistent_sandbox_session_id)
+            api_pb2.SxSandboxTerminateResponse(
+                last_session_sandbox_id=self.persistent_sandbox_session_id,
+                sandbox=self._sx_info(request.sx_id),
+            )
         )
 
     async def SandboxTerminateV2(self, stream):
