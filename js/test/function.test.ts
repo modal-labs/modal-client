@@ -1,14 +1,16 @@
 import { ClientError, Status } from "nice-grpc";
 import { tc } from "../test-support/test-client";
 import { InternalFailure, InvalidError, NotFoundError, Retries } from "modal";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
   createMockModalClients,
   MockGrpcClient,
 } from "../test-support/grpc_mock";
 import { Function_ } from "../src/function";
 import { cborEncode } from "../src/serialization";
+import { sandboxEgressCAFileEnv } from "../src/tls";
 import {
+  BlobCreateResponse,
   FunctionGetTimeRangeStatsRequest,
   FunctionGetTimeRangeStatsResponse,
   StatsPercentileDistribution,
@@ -455,7 +457,9 @@ test("InstanceUsesBoundHandleMetadataThresholds", async () => {
   // return a response without an upload URL so the upload fails deterministically, proving the
   // bound metadata was used. If the bound metadata were ignored (stale 2 MiB base limit), the
   // input would inline and BlobCreate would never be called.
-  mock.handleUnary("BlobCreate", () => ({ blobId: "bl-1" }));
+  mock.handleUnary("BlobCreate", () =>
+    BlobCreateResponse.create({ blobId: "bl-1" }),
+  );
 
   await expect(boundF.remote(["hello"])).rejects.toThrow(
     "Missing upload URL in BlobCreate response",
@@ -861,4 +865,154 @@ test("FunctionRemoteInternalFailureRetries", async () => {
   );
   expect(await ipFunction.remote()).toBe("ok");
   ipMock.assertExhausted();
+});
+
+async function regionalBlobsFunction(regionalBlobsEnabled = true) {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_FILE", "");
+  vi.stubEnv("MODAL_EXTRA_CA_CERT_DIR", "");
+  vi.stubEnv(sandboxEgressCAFileEnv, "");
+  const { mockClient, mockCpClient: cpMock } = createMockModalClients();
+  const ipMock = new MockGrpcClient();
+  vi.spyOn(mockClient, "ipClient").mockReturnValue(ipMock as any);
+  cpMock.handleUnary("FunctionGet", () => ({
+    functionId: "fu-ip",
+    handleMetadata: {
+      supportedInputFormats: [DataFormat.DATA_FORMAT_CBOR],
+      inputPlaneUrl: "https://input-plane.test",
+      regionalBlobsEnabled,
+      maxObjectSizeBytes: 1,
+    },
+  }));
+  const putUrls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method !== "PUT") return new Response(cborEncode("ok"));
+    putUrls.push(url);
+    return new Response(null, { status: url.includes("broken") ? 500 : 200 });
+  });
+  const f = await mockClient.functions.fromName(
+    "libmodal-test-support",
+    "echo_string",
+  );
+  return { f, cpMock, ipMock, putUrls };
+}
+
+function blobOutput(dataBlobId: string) {
+  return {
+    output: {
+      result: {
+        status: GenericResult_GenericStatus.GENERIC_STATUS_SUCCESS,
+        dataBlobId,
+      },
+      dataFormat: DataFormat.DATA_FORMAT_CBOR,
+    },
+  };
+}
+
+test.each(["fp", "bl"])("FunctionRemote %s upload fallback", async (prefix) => {
+  const regional = prefix === "fp";
+  const { f, cpMock, ipMock, putUrls } = await regionalBlobsFunction(regional);
+  const mock = regional ? ipMock : cpMock;
+  mock.handleUnary(regional ? "FunctionBlobCreate" : "BlobCreate", (req) => {
+    if (regional) expect(req).toMatchObject({ functionId: "fu-ip" });
+    return {
+      blobIds: [`${prefix}-broken`, `${prefix}-in`],
+      uploadUrls: { items: ["https://broken.test", "https://upload.test"] },
+    };
+  });
+  ipMock.handleUnary("AttemptStart", (req) => {
+    expect(req).toMatchObject({
+      functionId: "fu-ip",
+      input: { input: { argsBlobId: `${prefix}-in` } },
+    });
+    return { attemptToken: "at-1" };
+  });
+  ipMock.handleUnary("AttemptAwait", () => blobOutput("fp-out"));
+  ipMock.handleUnary("FunctionBlobGet", (req) => {
+    expect(req).toEqual({ blobId: "fp-out", functionId: "fu-ip" });
+    return { downloadUrl: "https://download.test" };
+  });
+  expect(await f.remote(["x"])).toBe("ok");
+  expect([...new Set(putUrls)]).toEqual([
+    "https://broken.test",
+    "https://upload.test",
+  ]);
+  ipMock.assertExhausted();
+});
+
+const controlPlaneBlob = BlobCreateResponse.create({
+  blobId: "bl-in",
+  uploadUrl: "https://upload.test",
+});
+
+test.each([
+  { status: "FAILED_PRECONDITION", regionalBlobsEnabled: true, out: "bl-out" },
+  { status: "UNIMPLEMENTED", regionalBlobsEnabled: true, out: "fp-out" },
+  { status: undefined, regionalBlobsEnabled: false, out: "fp-out" },
+] as const)(
+  "FunctionRemoteUploadsViaControlPlane with status $status, regionalBlobsEnabled $regionalBlobsEnabled",
+  async ({ status, regionalBlobsEnabled, out }) => {
+    const { f, cpMock, ipMock } =
+      await regionalBlobsFunction(regionalBlobsEnabled);
+    if (status) {
+      ipMock.handleUnary("FunctionBlobCreate", () => {
+        throw new ClientError("FunctionBlobCreate", Status[status], "off");
+      });
+    }
+    cpMock.handleUnary("BlobCreate", () => controlPlaneBlob);
+    ipMock.handleUnary("AttemptStart", (req) => {
+      expect(req).toMatchObject({ input: { input: { argsBlobId: "bl-in" } } });
+      return { attemptToken: "at-1" };
+    });
+    ipMock.handleUnary("AttemptAwait", () => blobOutput(out));
+    // Output blobs follow their ID prefix, whatever the upload path was.
+    const [getMock, getRpc, getReq] = out.startsWith("fp-")
+      ? [ipMock, "FunctionBlobGet", { blobId: out, functionId: "fu-ip" }]
+      : [cpMock, "BlobGet", { blobId: out }];
+    getMock.handleUnary(getRpc, (req) => {
+      expect(req).toEqual(getReq);
+      return { downloadUrl: "https://download.test" };
+    });
+    expect(await f.remote(["x"])).toBe("ok");
+    cpMock.assertExhausted();
+    ipMock.assertExhausted();
+  },
+);
+
+test("FunctionSpawnUploadsViaControlPlane", async () => {
+  const { f, cpMock } = await regionalBlobsFunction();
+  cpMock.handleUnary("BlobCreate", () => controlPlaneBlob);
+  cpMock.handleUnary("FunctionMap", (req) => {
+    expect(req).toHaveProperty("pipelinedInputs.0.input.argsBlobId", "bl-in");
+    return { functionCallId: "fc-1" };
+  });
+  const call = await f.spawn(["x"]);
+  cpMock.handleUnary("FunctionGetOutputs", () => ({
+    outputs: [blobOutput("fp-out").output],
+  }));
+  await expect(call.get()).rejects.toThrow(
+    "Cannot download function blob fp-out without function context",
+  );
+  cpMock.assertExhausted();
+});
+
+test("FunctionRemoteFailsOnFunctionBlobCreateError", async () => {
+  const { f, ipMock, putUrls } = await regionalBlobsFunction();
+  ipMock.handleUnary("FunctionBlobCreate", () => {
+    throw new ClientError("FunctionBlobCreate", Status.PERMISSION_DENIED, "");
+  });
+  await expect(f.remote(["x"])).rejects.toMatchObject({
+    code: Status.PERMISSION_DENIED,
+  });
+  ipMock.handleUnary("FunctionBlobCreate", () => ({
+    blobIds: ["fp-in", "fp-extra"],
+    uploadUrls: { items: ["https://upload.test"] },
+  }));
+  await expect(f.remote(["x"])).rejects.toThrow(
+    "Mismatched upload URL and blob ID counts",
+  );
+  expect(putUrls).toEqual([]);
 });

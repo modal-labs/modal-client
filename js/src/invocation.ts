@@ -17,7 +17,7 @@ import {
   RemoteError,
 } from "./errors";
 import { cborDecode } from "./serialization";
-import { blobDownload } from "./blob";
+import { blobDownload, type BlobTarget } from "./blob";
 import type { Logger } from "./logger";
 import type { Profile } from "./config";
 
@@ -180,10 +180,12 @@ export class InputPlaneInvocation implements Invocation {
   }
 
   async awaitOutput(timeoutMs?: number): Promise<any> {
+    const { cpClient, ipClient, functionId } = this;
+    const target = { cpClient, ipClient, functionId };
     for (let retryCount = 0; ; retryCount++) {
       try {
         return await pollFunctionOutput(
-          this.cpClient,
+          target,
           this.logger,
           this.profile,
           (timeoutMs: number) => this.#getOutput(timeoutMs),
@@ -247,7 +249,7 @@ type GetOutput = (
  * value is greater than 55 seconds.
  */
 async function pollFunctionOutput(
-  cpClient: ModalGrpcClient,
+  target: BlobTarget,
   logger: Logger,
   profile: Profile,
   getOutput: GetOutput,
@@ -263,7 +265,7 @@ async function pollFunctionOutput(
     const output = await getOutput(pollTimeoutMs);
     if (output) {
       return await processResult(
-        cpClient,
+        target,
         profile,
         output.result,
         output.dataFormat,
@@ -282,7 +284,7 @@ async function pollFunctionOutput(
 }
 
 async function processResult(
-  cpClient: ModalGrpcClient,
+  target: BlobTarget,
   profile: Profile,
   result: GenericResult | undefined,
   dataFormat: DataFormat,
@@ -295,7 +297,7 @@ async function processResult(
   if (result.data !== undefined) {
     data = result.data;
   } else if (result.dataBlobId) {
-    data = await blobDownload(cpClient, profile, result.dataBlobId);
+    data = await blobDownload(target, profile, result.dataBlobId);
   }
 
   switch (result.status) {

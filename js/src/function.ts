@@ -1298,7 +1298,7 @@ export class Function_ {
     const maxAsyncObjectSize =
       this.#handleMetadata?.maxAsyncObjectSizeBytes ?? maxAsyncObjectSizeBytes;
 
-    let argsBlobId: string | undefined = undefined;
+    let argsBlobId: string | undefined;
     if (
       shouldUpload(
         payload.length,
@@ -1307,11 +1307,20 @@ export class Function_ {
         invocationType,
       )
     ) {
-      argsBlobId = await blobUpload(
-        this.#client.cpClient,
-        this.#client.profile,
-        payload,
-      );
+      const { cpClient, profile } = this.#client;
+      const inputPlaneUrl = this.#handleMetadata?.inputPlaneUrl;
+      const target =
+        invocationType ===
+          FunctionCallInvocationType.FUNCTION_CALL_INVOCATION_TYPE_SYNC &&
+        this.#handleMetadata?.regionalBlobsEnabled &&
+        inputPlaneUrl
+          ? {
+              cpClient,
+              ipClient: this.#client.ipClient(inputPlaneUrl),
+              functionId: this.functionId,
+            }
+          : cpClient;
+      argsBlobId = await blobUpload(target, profile, payload);
     }
 
     return {
