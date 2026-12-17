@@ -4367,6 +4367,7 @@ detach_error_funcs = {
     "mount_image": lambda sb: sb.mount_image("/mnt", modal._image._Image.from_scratch()),
     "unmount_image": lambda sb: sb.unmount_image("/mnt"),
     "_experimental_snapshot": lambda sb: sb._experimental_snapshot(),
+    "_experimental_windows_seal": lambda sb: sb._experimental_windows_seal(),
     "_experimental_sidecars": lambda sb: sb._experimental_sidecars,
     "stdout": lambda sb: sb.stdout,
     "stderr": lambda sb: sb.stderr,

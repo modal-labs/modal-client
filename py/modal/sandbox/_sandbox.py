@@ -1,6 +1,7 @@
 # Copyright Modal Labs 2022
 import json
 import os
+import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount
 from ..config import config, logger as logger
 from ..container_process import _ContainerProcess
-from ..exception import ClientClosed, ConflictError, ExecutionError, InvalidError, NotFoundError
+from ..exception import ClientClosed, ConflictError, ExecutionError, InvalidError, NotFoundError, TimeoutError
 from ..io_streams import _StreamReader, _StreamWriter
 from ..proxy import _Proxy
 from ..secret import _Secret
@@ -75,6 +76,9 @@ if TYPE_CHECKING:
 
 # How long `Sandbox.create` waits for capacity before giving up.
 _SANDBOX_SCHEDULING_TIMEOUT: float = 21 * 60
+
+# What a Windows Sandbox runs to seal itself. It shuts itself down once it has answered.
+_WINDOWS_SEAL_COMMAND = "/__modal/.bin/modal-windows-seal"
 
 
 def impl_class_for_sandbox_id(sandbox_id: str) -> type[SandboxImpl]:
@@ -859,6 +863,44 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         if timeout is not None and timeout < 0:
             raise InvalidError("timeout must be non-negative or None")
         return await self._impl.get_exit_snapshot(timeout)
+
+    async def _experimental_windows_seal(self, *, timeout: int = 600) -> _Image:
+        """Shut down this Windows Sandbox and return a sealed `Image`.
+
+        Use this for a reusable template. Use `snapshot_filesystem()` to keep the machine's secrets.
+
+        Create the Sandbox with `experimental_options={"enable_exit_snapshot": True}`.
+        Restart it first if updates are pending.
+
+        Each Sandbox started from the `Image` gets its own machine GUID, Administrator password and DPAPI keys.
+        It cannot decrypt data protected by DPAPI before sealing.
+        The `Image` may keep a key file from this Sandbox that no Sandbox can use.
+
+        Args:
+            timeout: Total seconds to wait for sealing, shutdown and the snapshot.
+
+        Returns:
+            The sealed `Image`, which expires with the exit snapshot.
+
+        Raises:
+            InvalidError: Exit snapshots are disabled.
+            ExecutionError: Sealing failed or is unsupported. The Sandbox keeps running with any partial changes.
+            TimeoutError: The exit snapshot was not ready in time.
+            SnapshotCreationError: The Sandbox exited without an `Image`.
+        """
+        self._ensure_attached()
+        deadline = time.monotonic() + timeout
+        try:
+            await self._impl.get_exit_snapshot(0)
+        except TimeoutError:
+            pass  # The snapshot is pending, as it is for a running Sandbox that will take one.
+        seal = await self.exec(_WINDOWS_SEAL_COMMAND, stdout=StreamType.DEVNULL, timeout=timeout)
+        failure = (await seal.stderr.read()).strip()
+        if (code := await seal.wait()) != 0:
+            if code == 128 and not failure:
+                raise ExecutionError("This Sandbox does not support sealing.")
+            raise ExecutionError(f"Sealing the Sandbox failed with exit code {code}: {failure}")
+        return await self._impl.get_exit_snapshot(max(0.0, deadline - time.monotonic()))
 
     async def snapshot_filesystem(
         self,
