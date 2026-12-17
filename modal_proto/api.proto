@@ -3549,6 +3549,12 @@ message ImageMetadata {
   // The image's CMD: the default arguments to the entrypoint when a container is
   // started without any, including a CMD inherited from a base image. Empty if unset.
   repeated string cmd = 7;
+
+  // CPU architecture the image runs on. ARCH_UNSPECIFIED means x86_64.
+  Arch arch = 8;
+
+  // Operating system the image runs. OS_UNSPECIFIED means Linux.
+  Os os = 9;
 }
 
 message ImageNameDeleteRequest {
