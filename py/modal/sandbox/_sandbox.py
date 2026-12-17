@@ -78,8 +78,8 @@ if TYPE_CHECKING:
 # How long `Sandbox.create` waits for capacity before giving up.
 _SANDBOX_SCHEDULING_TIMEOUT: float = 21 * 60
 
-# What a Windows Sandbox runs to seal itself. It shuts itself down once it has answered.
-_WINDOWS_SEAL_COMMAND = "/__modal/.bin/modal-windows-seal"
+# Keep the command spelling compatible with existing Windows Sandboxes.
+_WINDOWS_GENERALIZE_COMMAND = "/__modal/.bin/modal-windows-seal"
 
 
 def impl_class_for_sandbox_id(sandbox_id: str) -> type[SandboxImpl]:
@@ -865,8 +865,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             raise InvalidError("timeout must be non-negative or None")
         return await self._impl.get_exit_snapshot(timeout)
 
-    async def _experimental_windows_seal(self, *, timeout: int = 600) -> _Image:
-        """Shut down this Windows Sandbox and return a sealed `Image`.
+    async def _experimental_windows_generalize(self, *, timeout: int = 600) -> _Image:
+        """Shut down this Windows Sandbox and return a generalized `Image`.
 
         Use this for a reusable template. Use `snapshot_filesystem()` to keep the machine's secrets.
 
@@ -874,18 +874,18 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         Restart it first if updates are pending.
 
         Each Sandbox started from the `Image` gets its own machine GUID, Administrator password and DPAPI keys.
-        It cannot decrypt data protected by DPAPI before sealing.
+        It cannot decrypt data protected by DPAPI before generalization.
         The `Image` may keep a key file from this Sandbox that no Sandbox can use.
 
         Args:
-            timeout: Total seconds to wait for sealing, shutdown and the snapshot.
+            timeout: Total seconds to wait for generalization, shutdown and the snapshot.
 
         Returns:
-            The sealed `Image`, which expires with the exit snapshot.
+            The generalized `Image`, which expires with the exit snapshot.
 
         Raises:
             InvalidError: Exit snapshots are disabled.
-            ExecutionError: Sealing failed or is unsupported. The Sandbox keeps running with any partial changes.
+            ExecutionError: Generalization failed or is unsupported. The Sandbox keeps running with any partial changes.
             TimeoutError: The exit snapshot was not ready in time.
             SnapshotCreationError: The Sandbox exited without an `Image`.
         """
@@ -895,12 +895,12 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             await self._impl.get_exit_snapshot(0)
         except TimeoutError:
             pass  # The snapshot is pending, as it is for a running Sandbox that will take one.
-        seal = await self.exec(_WINDOWS_SEAL_COMMAND, stdout=StreamType.DEVNULL, timeout=timeout)
-        failure = (await seal.stderr.read()).strip()
-        if (code := await seal.wait()) != 0:
+        process = await self.exec(_WINDOWS_GENERALIZE_COMMAND, stdout=StreamType.DEVNULL, timeout=timeout)
+        failure = (await process.stderr.read()).strip()
+        if (code := await process.wait()) != 0:
             if code == 128 and not failure:
-                raise ExecutionError("This Sandbox does not support sealing.")
-            raise ExecutionError(f"Sealing the Sandbox failed with exit code {code}: {failure}")
+                raise ExecutionError("This Sandbox does not support generalization.")
+            raise ExecutionError(f"Generalizing the Sandbox failed with exit code {code}: {failure}")
         return await self._impl.get_exit_snapshot(max(0.0, deadline - time.monotonic()))
 
     async def snapshot_filesystem(
