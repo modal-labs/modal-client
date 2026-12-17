@@ -406,6 +406,7 @@ def test_shell_forbids_config_args_with_function_ref(
     ],
 )
 def test_shell_forbids_image_args_with_image_id(servicer, set_env_client, forbidden_args):
+    servicer.images["im-abc123"] = api_pb2.Image()
     run_cli_command(
         ["shell", "im-abc123"] + forbidden_args,
         expected_exit_code=1,
@@ -534,6 +535,7 @@ def mock_shell_routing(monkeypatch):
 
     monkeypatch.setattr("modal.cli.shell._function_spec_from_ref", Mock(return_value=Mock()))
     monkeypatch.setattr("modal.image.Image.from_id", Mock(return_value=Mock()))
+    monkeypatch.setattr("modal.cli.shell._any_windows", Mock(return_value=False))
     monkeypatch.setattr("modal.image.Image.from_registry", Mock(return_value=Mock()))
 
     return mocks

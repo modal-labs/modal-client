@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- `modal shell <image-id>` starts a PowerShell session when the Image runs Windows Server. `--add-local`, `--cloud`, and `--gpu` are not supported with such an Image.
 
 ## JS
 

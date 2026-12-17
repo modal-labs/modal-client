@@ -8,9 +8,13 @@ from typing import Any, get_args
 import click
 from click import ClickException
 
+from modal_proto import api_pb2
+
 from .._environments import ensure_env
 from .._functions import _FunctionSpec
+from .._utils.async_utils import synchronizer
 from ..app import App
+from ..client import _Client
 from ..container_process import ContainerProcess
 from ..exception import InvalidError, NotFoundError
 from ..functions import Function
@@ -155,6 +159,14 @@ def _start_shell_in_running_container(ref: str, cmd: str, pty: bool) -> None:
         raise ClickException(f"Container '{ref}' not found (is it still running?)")
     except Exception as e:
         raise ClickException(f"Error connecting to container '{ref}': {str(e)}")
+
+
+@synchronizer.create_blocking
+async def _any_windows(image_id: str) -> bool:
+    """Look up a built Image and report whether its operating system is Windows Server."""
+    client = await _Client.from_env()
+    response = await client._stub.ImageFromId(api_pb2.ImageFromIdRequest(image_id=image_id))
+    return response.metadata.os == api_pb2.OS_WINDOWS_SERVER
 
 
 def _function_spec_from_ref(ref: str, use_module_mode: bool) -> _FunctionSpec:
@@ -465,7 +477,12 @@ def shell(
     env = ensure_env(env)
     app = App("modal shell")
 
-    windows = image_platform == "windows/amd64"
+    if image_platform and image_platform.startswith("windows") and image_platform != "windows/amd64":
+        raise ClickException(f"Invalid platform '{image_platform}'. Windows Server runs only on 'windows/amd64'.")
+
+    windows = image_platform == "windows/amd64" or (
+        ref is not None and _is_valid_modal_id(ref, "im-") and _any_windows(ref)
+    )
     if windows:
         cmds = ["powershell.exe", "-NoLogo"]
         if cmd is not None:
@@ -508,13 +525,6 @@ def shell(
             )
         modal_image = Image.from_id(ref)
     elif windows:
-        ctx = click.get_current_context()
-        if passed_forbidden := _passed_forbidden_args(
-            shell.params, ctx, locals(), allowed=lambda p: p not in {"add_local", "add_python", "cloud", "gpu", "image"}
-        ):
-            raise ClickException(
-                f"Cannot specify {', '.join(passed_forbidden)} argument(s) with --platform {image_platform}."
-            )
         modal_image = Image.from_name("modal/base/windows-server:latest")
     elif image:
         modal_image = Image.from_registry(image, add_python=add_python, platform=image_platform)
@@ -522,6 +532,15 @@ def shell(
         modal_image = Image.debian_slim(platform=image_platform)
     else:
         modal_image = None
+
+    if windows:
+        ctx = click.get_current_context()
+        if passed_forbidden := _passed_forbidden_args(
+            shell.params, ctx, locals(), allowed=lambda p: p not in {"add_local", "add_python", "cloud", "gpu", "image"}
+        ):
+            raise ClickException(
+                f"Cannot specify {', '.join(passed_forbidden)} argument(s) with a Windows Server Image."
+            )
 
     _start_shell_from_image(
         app,
@@ -541,6 +560,6 @@ def shell(
         parsed_experimental_options,
         v2,
         runtime,
-        # The Windows Server Image stays running without a command, ready for the PowerShell exec.
+        # Windows Server images don't need (nor can run) `sleep`.
         args=() if windows else ("sleep", "100000"),
     )
