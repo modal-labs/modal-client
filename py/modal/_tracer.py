@@ -7,31 +7,45 @@ that says how many records were emitted and dropped.
 
 A tracer is a naming convention over Streams in one environment. Its settings Stream, `<name>_settings`, holds
 the sample rate and retention `configure` saves for every process that records under the name, each record
-changing only the settings it names. A Stream's retention is fixed when it is created, so a handle records
-nothing until it knows its retention.
+changing only the settings it names. Finished traces record a `completion` summary in a daily completion Stream,
+`<name>_completions_<yyyymmdd>_<seconds>`, which `list` reads newest day first. A Stream's retention is fixed
+when it is created, so a handle records nothing until it knows its retention.
 """
 
 import asyncio
 import atexit
+import builtins
 import concurrent.futures
 import contextvars
+import json
 import os
 import re
 import secrets
 import threading
 import time
 import weakref
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from ._object import _get_environment_name
-from ._stream import Entry, _Budget, _check_metadata, _check_retention, _Stream, _StreamWriter
+from ._stream import (
+    WRITER_ENTRY_OVERHEAD_BYTES,
+    AppendResult,
+    Entry,
+    _Budget,
+    _check_metadata,
+    _check_retention,
+    _serialize,
+    _Stream,
+    _StreamWriter,
+)
 from ._utils.async_utils import synchronize_api, synchronizer
 from .client import _Client
 from .config import logger
-from .exception import InvalidError, NotFoundError
+from .exception import InvalidError, NotFoundError, PermissionDeniedError
 
 # Stream names are at most 64 characters, reserving `_` and a 32-character trace ref inside the limit.
 TRACER_NAME = re.compile(r"[A-Za-z0-9-]{1,31}")
@@ -47,7 +61,11 @@ ERROR_MAX_CHARS = 1000
 # Held for each recording trace until its end is written, and enough for an end without attributes or names (an
 # error escapes each character to at most 6 bytes), so every trace that starts recording can write its end.
 TRACE_RESERVED_BYTES: int = 8 * 1024
+# Bounds how long a finished trace waits on the streams service, once for its own Stream and once for its
+# completion record.
 TRACE_CLOSE_TIMEOUT_S = 5.0
+# Bounds concurrent shard reads when listing completion Streams.
+READ_CONCURRENCY = 8
 RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
 
 SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "custom"]
@@ -58,6 +76,25 @@ _forks = 0
 _current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = contextvars.ContextVar(
     "modal_tracer_current", default=()
 )
+
+
+@dataclass(frozen=True)
+class TraceSummary:
+    """A finished trace as its completion record states it. Records whose write was cut off by the close timeout
+    count as dropped even if the service stored them, so a trace can be incomplete here while its own Stream holds
+    every record."""
+
+    trace_ref: str
+    name: str | None
+    session_id: str | None
+    attrs: dict[str, Any]
+    status: Literal["ok", "error"]
+    error: str | None
+    start_ns: int
+    end_ns: int
+    complete: bool
+    records_emitted: int
+    records_dropped: int
 
 
 class _Tracer:
@@ -86,6 +123,7 @@ class _Tracer:
         self._loading_soon: concurrent.futures.Future[None] | None = None
         self._lock = threading.Lock()
         self._finishing: set[concurrent.futures.Future[None]] = set()
+        self._shared: dict[str, _Stream] = {}
         _tracers.add(self)
 
     @property
@@ -254,8 +292,111 @@ class _Tracer:
     def _stream_name(self, suffix: str) -> str:
         return f"{self.name}_{suffix}"
 
+    async def list(
+        self,
+        *,
+        limit: int = 100,
+        session_id: str | None = None,
+        attrs: dict[str, Any] | None = None,
+        status: Literal["ok", "error"] | None = None,
+    ) -> builtins.list[TraceSummary]:
+        """Up to `limit` finished traces, newest first, that match every filter given; `attrs` names the exact
+        values required. Walks daily completion Streams newest day first until `limit` matches are collected."""
+        if limit < 1:
+            raise InvalidError("`limit` must be positive.")
+        # Recorded values went through JSON, which turns dictionary keys into strings, so the filter does too.
+        attrs = None if attrs is None else json.loads(_serialize(attrs))
+        found: builtins.list[TraceSummary] = []
+        async for entries in self._completion_days():
+            for entry in sorted(entries, key=lambda e: (e.value["end_ns"], e.value["trace_id"]), reverse=True):
+                done = entry.value
+                if (
+                    (session_id is not None and done["session_id"] != session_id)
+                    or (status is not None and done["status"] != status)
+                    or not _matches(done["attrs"], attrs)
+                ):
+                    continue
+                found.append(_summary(done))
+                if len(found) == limit:
+                    return found
+        return found
+
+    # The stub writes `builtins.list` as `list`, which below `list` names the method, so helpers return `Sequence`.
+    async def _read_streams(self, names: Iterable[str]) -> Sequence[Entry]:
+        """Read `names` with bounded concurrency."""
+        sem = asyncio.Semaphore(READ_CONCURRENCY)
+
+        async def _one(name: str) -> builtins.list[Entry]:
+            async with sem:
+                return await self._read_all(name)
+
+        streams = await asyncio.gather(*(_one(name) for name in names))
+        return [entry for entries in streams for entry in entries]
+
+    async def _completion_days(self) -> AsyncIterator[Sequence[Entry]]:
+        if self._retention is None:
+            await self._ensure_settings()
+        prefix = self._stream_name("completions_")
+        infos = await _Stream.objects.list(prefix=prefix, environment_name=self._environment_name, client=self._client)
+        names = {info.name for info in infos}
+        retentions = {_seconds(TRACE_RETENTION)} | (set() if self.retention is None else {_seconds(self.retention)})
+        # A newly created Stream can lag Stream listing, so recent UTC day shards are also checked by name.
+        now_ns = max(0, time.time_ns())
+        for day_ns in (now_ns, max(0, now_ns - 86_400_000_000_000)):
+            day = _utc_day(day_ns)
+            for ret_s in retentions:
+                names.add(self._stream_name(f"completions_{day}_{ret_s}"))
+        by_day: dict[str, builtins.list[str]] = {}
+        for name in sorted(names):
+            rest = name.removeprefix(prefix)
+            if len(rest) > 8 and rest[:8].isdigit() and rest[8] == "_" and rest[9:].isdigit():
+                by_day.setdefault(rest[:8], []).append(name)
+        for day in sorted(by_day, reverse=True):
+            yield await self._read_streams(by_day[day])
+
+    def _completions_name(self, end_ns: int, retention: timedelta) -> str:
+        return self._stream_name(f"completions_{_utc_day(end_ns)}_{_seconds(retention)}")
+
+    async def _append_shared(self, name: str, value: Any, key: str, retention: timedelta, kind: str) -> AppendResult:
+        """Append to a Stream this handle keeps writing, creating it again if it expired."""
+        try:
+            return await self._shared_stream(name, retention, kind).append(value, idempotency_key=key)
+        except NotFoundError:
+            # A handle creates its Stream only on its first request, so a new one creates an expired Stream again.
+            self._shared.pop(name, None)
+            return await self._shared_stream(name, retention, kind).append(value, idempotency_key=key)
+
+    def _shared_stream(self, name: str, retention: timedelta, kind: str) -> _Stream:
+        if (stream := self._shared.get(name)) is None:
+            # Bound cached shard handles on a long-lived Tracer across rotating UTC days and months.
+            if len(self._shared) >= 64:
+                self._shared.clear()
+            stream = self._shared[name] = _Stream.from_name(
+                name,
+                environment_name=self._environment_name,
+                create_if_missing=True,
+                retention=retention,
+                metadata={"tracer": self.name, "kind": kind},
+                client=self._client,
+            )
+        return stream
+
 
 _tracers: weakref.WeakSet[_Tracer] = weakref.WeakSet()
+
+
+class _WriteState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.records_written = 0
+        self.end_written = False
+
+    def on_written(self, key: str, _result: AppendResult) -> None:
+        with self.lock:
+            if key == "end":
+                self.end_written = True
+            else:
+                self.records_written += 1
 
 
 # Not wrapped by synchronicity, which runs async methods on its own event loop rather than the caller's context.
@@ -289,6 +430,7 @@ class Trace:
         self._metadata = metadata
         self._tracer = tracer
         self._writer: _StreamWriter | None = None
+        self._retention = TRACE_RETENTION
         self._lock = threading.Lock()
         self._emitted = 0
         self._dropped = 0
@@ -346,7 +488,7 @@ class Trace:
         ):
             if tracer._budget.take(TRACE_RESERVED_BYTES):
                 try:
-                    self._writer = self._open_writer(retention)
+                    self._writer, self._retention = self._open_writer(retention), retention
                 except BaseException:
                     tracer._budget.give(TRACE_RESERVED_BYTES)
                     raise
@@ -384,7 +526,8 @@ class Trace:
             metadata=metadata,
             client=tracer._client,
         )
-        return _StreamWriter(stream, tracer._budget, "drop", None, None, None)
+        self._writes = _WriteState()
+        return _StreamWriter(stream, tracer._budget, "drop", self._writes.on_written, None, None)
 
     @property
     def _span_lock(self) -> AbstractContextManager[bool]:
@@ -417,9 +560,11 @@ class Trace:
             "session_id": self.session_id,
         }
         writer, tracer = self._writer, self._tracer
-        if self._queue_end(writer, end) is None:
+        snapshot = self._queue_end(writer, end)
+        if snapshot is None:
             tracer._budget.give(TRACE_RESERVED_BYTES)
-        finish = _finish(writer, self.ref)
+            snapshot = {**end, "complete": False, "attrs": {}, "name": None, "session_id": None}
+        finish = _finish(tracer, self._writes, writer, snapshot, self._retention)
         tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
 
     def _queue_end(self, writer: _StreamWriter, end: dict[str, Any]) -> dict[str, Any] | None:
@@ -574,12 +719,72 @@ class Span:
         self.__exit__(exc_type, exc, tb)
 
 
-async def _finish(writer: _StreamWriter, ref: str) -> None:
-    """Write what a trace queued, its end last, without holding the trace."""
+async def _finish(
+    tracer: _Tracer, writes: _WriteState, writer: _StreamWriter, end: dict[str, Any], retention: timedelta
+) -> None:
+    """Write what a trace queued, its end last, then its completion record, without holding the trace."""
+    ref = end["trace_id"]
     try:
         await writer.close(timeout=TRACE_CLOSE_TIMEOUT_S)
     except Exception as exc:
         logger.debug(f"Trace '{ref}' was not written: {exc}")
+    with writes.lock:
+        queued = end["records_emitted"] - end["records_dropped"]
+        records_unwritten = max(0, queued - writes.records_written)
+        end_written = writes.end_written
+    completion = {
+        **end,
+        "kind": "completion",
+        "complete": end["complete"] and end_written and records_unwritten == 0,
+        "records_dropped": end["records_dropped"] + records_unwritten,
+    }
+    comp_bytes = len(_serialize(completion)) + WRITER_ENTRY_OVERHEAD_BYTES
+    taken = tracer._budget.take(comp_bytes)
+    if not taken:
+        completion = {**completion, "complete": False, "attrs": {}, "name": None, "session_id": None}
+        comp_bytes = len(_serialize(completion)) + WRITER_ENTRY_OVERHEAD_BYTES
+        taken = tracer._budget.take(comp_bytes)
+    try:
+        append = tracer._append_shared(
+            tracer._completions_name(end["end_ns"], retention), completion, ref, retention, "completions"
+        )
+        await asyncio.wait_for(append, TRACE_CLOSE_TIMEOUT_S)
+    except PermissionDeniedError as exc:
+        logger.warning(f"Trace '{ref}' could not write to shared completion Stream: {exc}")
+    except Exception as exc:
+        logger.debug(f"Trace '{ref}' has no completion record, so `Tracer.list` will miss it: {exc}")
+    finally:
+        if taken:
+            tracer._budget.give(comp_bytes)
+
+
+def _summary(done: dict[str, Any]) -> TraceSummary:
+    return TraceSummary(
+        trace_ref=done["trace_id"],
+        name=done["name"],
+        session_id=done["session_id"],
+        attrs=done["attrs"],
+        status=done["status"],
+        error=done["error"],
+        start_ns=done["start_ns"],
+        end_ns=done["end_ns"],
+        complete=done["complete"],
+        records_emitted=done["records_emitted"],
+        records_dropped=done["records_dropped"],
+    )
+
+
+def _utc_day(ns: int) -> str:
+    return datetime.fromtimestamp(max(0, ns) / 1_000_000_000, tz=UTC).strftime("%Y%m%d")
+
+
+def _matches(have: dict[str, Any], want: dict[str, Any] | None) -> bool:
+    return all(key in have and _canonical(have[key]) == _canonical(value) for key, value in (want or {}).items())
+
+
+def _canonical(value: Any) -> str:
+    """Distinguishes 1, 1.0, and True, which compare equal in Python."""
+    return json.dumps(value, sort_keys=True)
 
 
 def _check_settings(sample_rate: Any, retention: timedelta | None) -> None:
@@ -623,6 +828,7 @@ def _after_fork_in_child() -> None:
         tracer._finishing = set()
         tracer._loading = tracer._loading_soon = None
         tracer._budget = _Budget(tracer._budget.limit, strict=True)
+        tracer._shared = {}
 
 
 if hasattr(os, "register_at_fork"):

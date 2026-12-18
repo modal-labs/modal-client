@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2026
 import asyncio
+import concurrent.futures
 import contextvars
 import os
 import pytest
@@ -7,12 +8,16 @@ import random
 import re
 import signal
 import threading
+import time
+import types
 import warnings
 from datetime import timedelta
+from typing import Any
 
+from modal import _stream
 from modal._serialization import deserialize, serialize
-from modal._stream import Stream
-from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Tracer
+from modal._stream import Stream, _Stream, _StreamWriter
+from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Tracer, TraceSummary
 from modal.exception import InvalidError
 from test import stream_test
 
@@ -413,3 +418,172 @@ async def test_a_trace_records_only_under_a_known_retention(client, service):
         assert await tracer.flush.aio(timeout=10)
     assert random.getstate() == rng_state
     assert not any(name.startswith(("u_", "v_")) and name != "u_settings" for name in service.runs)
+
+
+@pytest.mark.asyncio
+async def test_pending_completions_stay_within_budget_and_strip_oversized_attrs(client, service, monkeypatch):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=TRACE_RETENTION, client=client)
+    with tracer.trace() as oversized:
+        oversized.attrs["transcript"] = "x" * _stream.MAX_VALUE_BYTES
+    assert await tracer.flush.aio(timeout=10)
+    [summary] = await tracer.list.aio()
+    assert not summary.complete and summary.attrs == {}
+
+    tight = Tracer.from_name(
+        "u", sample_rate=1, retention=TRACE_RETENTION, max_pending_bytes=TRACE_RESERVED_BYTES + 2000, client=client
+    )
+    stalled, release, comp_done, closed, resume_finish = (concurrent.futures.Future[None]() for _ in range(5))
+    orig_append, orig_close = _Stream.append, _StreamWriter.close
+
+    async def hook_append(self, value, *args, **kwargs):
+        if self.name.startswith("u_completions_"):
+            if not stalled.done():
+                stalled.set_result(None)
+            await asyncio.wrap_future(release)
+        elif self.name.startswith("w_completions_"):
+            try:
+                return await orig_append(self, value, *args, **kwargs)
+            finally:
+                if not comp_done.done():
+                    comp_done.set_result(None)
+        return await orig_append(self, value, *args, **kwargs)
+
+    async def pause_after_close(writer_self, *args, **kwargs):
+        res = await orig_close(writer_self, *args, **kwargs)
+        if writer_self._stream.name.startswith("w_") and not closed.done():
+            closed.set_result(None)
+            await asyncio.wrap_future(resume_finish)
+        return res
+
+    monkeypatch.setattr(_Stream, "append", hook_append)
+    monkeypatch.setattr(_StreamWriter, "close", pause_after_close)
+    with tight.trace(attrs={"p": "x" * 3000}) as first_trace:
+        pass
+    await asyncio.wrap_future(stalled)
+    with tight.trace() as refused:
+        pass
+    release.set_result(None)
+    assert await tight.flush.aio(timeout=10)
+    assert tight.refused == 1 and f"u_{refused.ref}" not in service.runs
+    [u_summary] = await tight.list.aio()
+    assert u_summary.trace_ref == first_trace.ref and u_summary.attrs == {"p": "x" * 3000}
+
+    w = Tracer.from_name(
+        "w", sample_rate=1, retention=TRACE_RETENTION, max_pending_bytes=TRACE_RESERVED_BYTES, client=client
+    )
+    with w.trace(attrs={"k": "v"}) as w1:
+        pass
+    await asyncio.wrap_future(closed)
+    with w.trace() as w2:
+        resume_finish.set_result(None)
+        await asyncio.wrap_future(comp_done)
+    assert await w.flush.aio(timeout=10)
+    by_ref = {s.trace_ref: s for s in await w.list.aio()}
+    assert not by_ref[w1.ref].complete and by_ref[w1.ref].attrs == {} and w2.ref in by_ref
+
+
+@pytest.mark.asyncio
+async def test_list_reads_every_handles_completions_newest_first(client, service, monkeypatch):
+    now_ns = 1_000_000_000
+
+    def tick_ns() -> int:
+        nonlocal now_ns
+        now_ns += 1_000_000
+        return now_ns
+
+    monkeypatch.setattr(
+        "modal._tracer.time",
+        types.SimpleNamespace(monotonic=time.monotonic, time_ns=tick_ns, monotonic_ns=tick_ns),
+    )
+    first, second = (Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client) for _ in "12")
+    steps = {2: "retry", 10: "done"}
+    with first.trace(name="a", session_id="s1", attrs={"env": "prod", "steps": steps}) as a:
+        a.log_event("e")
+    # The completion record is written later from a copy taken when the trace was left.
+    a.attrs["env"] = "changed"
+    with pytest.raises(ValueError):
+        with second.trace(name="b", session_id="s2") as b:
+            raise ValueError("boom")
+    with first.trace(name="c", session_id="s1", attrs={"env": "dev"}) as c:
+        pass
+    for tracer in (first, second):
+        assert await tracer.flush.aio(timeout=10)
+    completions = [name for name in service.runs if name.startswith("t_completions_")]
+    assert completions == ["t_completions_19700101_86400"]
+    assert service.runs[completions[0]]["retention_s"] == timedelta(days=1).total_seconds()
+    summaries = await first.list.aio()
+    assert [s.trace_ref for s in summaries] == [c.ref, b.ref, a.ref]
+    end = _records(service, a.ref)[-1]
+    assert summaries[2] == TraceSummary(
+        trace_ref=a.ref,
+        name="a",
+        session_id="s1",
+        attrs={"env": "prod", "steps": {"2": "retry", "10": "done"}},
+        status="ok",
+        error=None,
+        start_ns=end["start_ns"],
+        end_ns=end["end_ns"],
+        complete=True,
+        records_emitted=1,
+        records_dropped=0,
+    )
+    assert (summaries[1].status, summaries[1].error) == ("error", "ValueError: boom")
+    checks: list[tuple[dict[str, Any], list[str]]] = [
+        ({"session_id": "s1"}, [c.ref, a.ref]),
+        ({"attrs": {"env": "prod", "steps": steps}}, [a.ref]),
+        ({"status": "error"}, [b.ref]),
+        ({"limit": 1}, [c.ref]),
+    ]
+    for kwargs, refs in checks:
+        assert [s.trace_ref for s in await second.list.aio(**kwargs)] == refs
+
+    # A trace whose own writes are refused counts what it lost.
+    with first.trace() as refused:
+        service.failures[f"POST /v1/runs/t_{refused.ref}/append"] = [403]
+        refused.log_event("e")
+    assert await first.flush.aio(timeout=10)
+    [summary] = await first.list.aio(limit=1)
+    assert (summary.trace_ref, summary.complete, summary.records_emitted, summary.records_dropped) == (
+        refused.ref,
+        False,
+        1,
+        1,
+    )
+
+    # Circular attributes cannot serialize and are left out rather than raised from leaving the trace.
+    deep: list = []
+    deep.append(deep)
+    with first.trace() as too_deep:
+        too_deep.attrs["deep"] = deep
+    assert await first.flush.aio(timeout=10)
+    [summary] = await first.list.aio(limit=1)
+    assert (summary.trace_ref, summary.complete, summary.attrs) == (too_deep.ref, False, {})
+
+    # A completion Stream that expired is created again.
+    await Stream.objects.delete.aio("t_completions_19700101_86400", client=client)
+    with first.trace() as after_expiry:
+        pass
+    assert await first.flush.aio(timeout=10)
+    assert [s.trace_ref for s in await first.list.aio()] == [after_expiry.ref]
+
+    # Moving to the next UTC day opens a new daily shard, and `list(limit=1)` stops without reading older days.
+    now_ns += 86_400 * 1_000_000_000
+    with first.trace() as next_day:
+        pass
+    assert await first.flush.aio(timeout=10)
+    assert sorted(n for n in service.runs if n.startswith("t_completions_")) == [
+        "t_completions_19700101_86400",
+        "t_completions_19700102_86400",
+    ]
+    service.failures["GET /v1/runs/t_completions_19700101_86400/events"] = [403]
+    assert [s.trace_ref for s in await first.list.aio(limit=1)] == [next_day.ref]
+    service.failures.pop("GET /v1/runs/t_completions_19700101_86400/events", None)
+    assert [s.trace_ref for s in await first.list.aio(limit=3)] == [next_day.ref, after_expiry.ref]
+
+    # Deterministic today/yesterday lookup finds recent completions even if Stream listing lags.
+    async def empty_list(self, *args, **kwargs):
+        return []
+
+    monkeypatch.setattr("modal._stream._StreamManager.list", empty_list)
+    fresh = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    assert [s.trace_ref for s in await fresh.list.aio()] == [next_day.ref, after_expiry.ref]
