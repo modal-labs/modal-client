@@ -1,23 +1,31 @@
 # Copyright Modal Labs 2026
 import asyncio
 import base64
+import gc
 import hashlib
 import json
 import os
 import pytest
 import time
 import uuid
+import weakref
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
+from unittest.mock import AsyncMock, Mock
 
 import aiohttp.web
 import jwt
 import pytest_asyncio
+from grpclib import GRPCError, Status
+from grpclib.exceptions import StreamTerminatedError
 
-from modal import App, Sandbox
+from modal import App, Sandbox, _stream
 from modal._stream import MAX_VALUE_BYTES, AppendResult, IdempotencyConflict, Stream, StreamInfo, StreamToken
+from modal._utils.async_utils import synchronizer
+from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
 from modal._utils.http_utils import run_temporary_http_server
-from modal.client import Client
+from modal.client import Client, _Client
 from modal.exception import (
     AlreadyExistsError,
     AuthError,
@@ -44,6 +52,7 @@ class FakeStreamsService:
         # Identity tokens the service accepts, by the sandbox each proves.
         self.identities: dict[str, str] = {}
         self.refreshes: list[dict] = []
+        self.failures: dict[str, list[int]] = {}
         self.expired_rejections = 0
         # Refreshes wait while `hold_refreshes` is set.
         self.hold_refreshes: asyncio.Event | None = None
@@ -61,7 +70,7 @@ class FakeStreamsService:
         self.hold_appends: asyncio.Event | None = None
         # Per follow request in order: an error status to send, or 0 to end the response with no entries.
         self.follow_script: list[int] = []
-        # Creates and deletes that apply and then answer 503, as if the response were lost.
+        # Creates, deletes and appends that apply and then answer 503, as if the response were lost.
         self.lose_write_responses = 0
         # An error status every listing answers with, if set.
         self.list_status = 0
@@ -104,6 +113,9 @@ class FakeStreamsService:
                 return _error(403, "permission_denied")
             if grant["access"] == "read" and request.method != "GET":
                 return _error(403, "permission_denied")
+        if failures := self.failures.get(request.method + " " + request.path):
+            status = failures.pop(0)
+            return _error(status, {401: "token_expired", 413: "too_large"}.get(status, "unavailable"))
         return await handler(request)
 
     async def mint_token(self, request):
@@ -246,7 +258,7 @@ class FakeStreamsService:
                 results.append({"seq": prior["seq"], "deduped": True})
         async with self.changed:
             self.changed.notify_all()
-        return aiohttp.web.json_response({"results": results})
+        return self._maybe_lose(aiohttp.web.json_response({"results": results}))
 
     async def presign_put(self, request):
         body, run_id = await request.json(), f"st-{request.match_info['run']}"
@@ -648,33 +660,50 @@ async def test_follow_gives_up_on_repeated_errors(client, service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_writer_reports_written_and_conflicts(client, service):
+async def test_writer_reports_written_and_rejected(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     await stream.append.aio("taken", idempotency_key="dup")
     written: list[tuple[str, AppendResult]] = []
-    conflicts: list[IdempotencyConflict] = []
-    async with stream.writer(on_written=lambda k, r: written.append((k, r)), on_conflict=conflicts.append) as w:
+    rejected: list[_stream.Rejected] = []
+
+    def on_reject(r: _stream.Rejected):
+        rejected.append(r)
+        return None if r.key == "k3" else (f"gap-{r.key}", r.reason * 100)
+
+    limit = 5 * (_stream.WRITER_ENTRY_OVERHEAD_BYTES + 5)
+    async with stream.writer(
+        max_pending_bytes=limit, on_written=lambda k, r: written.append((k, r)), on_reject=on_reject
+    ) as w:
         await w.append.aio("a", idempotency_key="k1")
         await w.flush.aio()
         service.hold_appends, service.append_arrived = asyncio.Event(), asyncio.Event()
         await w.append.aio("b", idempotency_key="k2")
         await service.append_arrived.wait()
-        # Queued behind "b", these go in one batch up to the reused "k3"; the conflicting "dup" is dropped from it.
         for key, value in [("k3", "c"), ("dup", "other"), ("k4", "d"), ("k3", "not c")]:
             await w.append.aio(value, idempotency_key=key)
         service.hold_appends.set()
         await w.flush.aio()
-        assert written == [
-            ("k1", AppendResult(2, False)),
-            ("k2", AppendResult(3, False)),
-            ("k3", AppendResult(4, False)),
-            ("k4", AppendResult(5, False)),
-        ]
-        assert [(c.idempotency_key, c.seq) for c in conflicts] == [("dup", 1), ("k3", 4)]
+        service.max_blob_bytes = MAX_VALUE_BYTES
+        await w.append.aio("x" * MAX_VALUE_BYTES, idempotency_key="big")
+        await w.flush.aio()
+        await w.append.aio("\ud800", idempotency_key="surrogate")
+    keys = ["k1", "k2", "k3", "gap-dup", "k4", "gap-big", "gap-surrogate"]
+    assert written == [(key, AppendResult(i, False)) for i, key in enumerate(keys, 2)]
+    assert [(r.key, r.reason, r.value[:5]) for r in rejected] == [
+        ("dup", "conflict", "other"),
+        ("k3", "conflict", "not c"),
+        ("big", "too_large", "xxxxx"),
+        ("surrogate", "unstorable", "\ud800"),
+    ]
+    assert isinstance(rejected[0].error, IdempotencyConflict) and rejected[0].error.seq == 1
+    values = [e["value"] for e in service.runs["s"]["events"]]
+    assert values[3:] == ["c", "conflict" * 100, "d", "too_large" * 100, "unstorable" * 100]
     with pytest.raises(InvalidError, match="closed"):
         await w.append.aio("late")
 
     writer = stream.writer()
+    with pytest.raises(InvalidError):
+        await writer.append.aio("\ud800")
     await writer.append.aio("other", idempotency_key="dup")
     with pytest.raises(IdempotencyConflict):
         await writer.flush.aio()
@@ -682,6 +711,20 @@ async def test_writer_reports_written_and_conflicts(client, service):
         await writer.append.aio("next")
     with pytest.raises(IdempotencyConflict):
         await writer.close.aio()
+
+    service.hold_appends, service.append_arrived = asyncio.Event(), asyncio.Event()
+    writer = stream.writer(on_reject=Mock(side_effect=TimeoutError("refused")))
+    await writer.append.aio("held")
+    await asyncio.wait_for(service.append_arrived.wait(), 5)
+    for call in (writer.append.aio("\ud800"), writer.flush.aio(timeout=0), writer.close.aio()):
+        with pytest.raises(TimeoutError, match="refused"):
+            await call
+    service.hold_appends.set()
+
+    writer = stream.writer(on_reject=lambda r: (r.key, "another"))
+    await writer.append.aio("other", idempotency_key="dup")
+    with pytest.raises(InvalidError, match="different idempotency key"):
+        await asyncio.wait_for(writer.flush.aio(), 10)
 
     # An empty key is sent as given, as `Stream.append` sends it.
     with pytest.raises(InvalidError):
@@ -693,11 +736,85 @@ async def test_writer_reports_written_and_conflicts(client, service):
 
 
 @pytest.mark.asyncio
-async def test_writer_waits_while_full(client, service, monkeypatch):
-    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 1)
+async def test_writer_retries_transient_failures(client, service, monkeypatch):
+    monkeypatch.setattr("modal._stream.WRITER_RETRY_MAX_DELAY_S", 0.01)
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    await stream.append.aio("first")
+    hashes = Mock(wraps=hashlib)
+    monkeypatch.setattr(_stream, "hashlib", hashes)
+    service.hold_uploads = asyncio.Event()
+    value = "x" * MAX_VALUE_BYTES
+    service.failures["POST /v1/runs/s/blobs"] = [413, 503, 503]
+    w = stream.writer(on_reject=lambda r: (r.key, value))
+    rejected = OrderedDict(data="y" * MAX_VALUE_BYTES)
+    ref = weakref.ref(rejected)
+    try:
+        await asyncio.wait_for(w.append.aio(rejected), 2)
+        del rejected
+        async with service.changed:
+            await asyncio.wait_for(service.changed.wait_for(lambda: service.uploading == 1), 5)
+        gc.collect()
+        assert ref() is None
+        await asyncio.wait_for(w.append.aio("b"), 2)
+        assert not await w.flush.aio(timeout=0)
+        service.failures["POST /v1/runs/s/append"], service.lose_write_responses = [429, 500, 502], 1
+    finally:
+        service.hold_uploads.set()
+    assert await w.flush.aio(timeout=10)
+    assert hashes.sha256.call_count == 2
+    assert await w.flush.aio(timeout=0)
+    assert sum(r.method == "PUT" for r in service.requests) == 1
+    assert [e.value async for e in stream.read.aio()] == ["first", value, "b"]
+    service.failures["POST /v1/runs/s/append"] = [503] * 10_000
+    await w.append.aio("c")
+    flushed, unwritten = await asyncio.gather(w.flush.aio(), w.close.aio(timeout=0))
+    assert not flushed and unwritten == 1
+    assert not await w.flush.aio(timeout=0)
+    service.failures.clear()
+    assert await w.close.aio(timeout=5) == 1
+    assert len(service.runs["s"]["events"]) == 3
+    assert _stream._backoff(2_000, 30.0) == 30.0
+
+
+@pytest.mark.parametrize(
+    "method, status, expired",
+    [
+        ("EnvironmentGetOrCreate", Status.INTERNAL, False),
+        ("AuthTokenGet", Status.RESOURCE_EXHAUSTED, False),
+        ("AuthTokenGet", Status.INTERNAL, True),
+        ("AuthTokenGet", Status.UNAUTHENTICATED, False),
+        ("AuthTokenGet", None, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_writer_retries_lookups(client, servicer, service, monkeypatch, method, status, expired):
+    w = Stream.from_name("s", create_if_missing=True, client=client).writer()
+    manager = cast(_Client, synchronizer._translate_in(client))._auth_token_manager
+    assert manager is not None
+    if expired:
+        manager._token = servicer.auth_token
+        manager._set_expiry(0.0)
+    with servicer.intercept() as ctx:
+        if status is None:
+            failures = [StreamTerminatedError(), AttributeError(name="_write_appdata"), servicer.auth_token]
+            monkeypatch.setattr(manager, "_fetch", AsyncMock(side_effect=failures))
+        else:
+            for _ in range(1 if status == Status.UNAUTHENTICATED else DEFAULT_MAX_RETRIES + 1):
+                ctx.add_response(method, GRPCError(status, "Modal is failing"))
+        await w.append.aio("a")
+        if status == Status.UNAUTHENTICATED:
+            with pytest.raises(AuthError):
+                await w.flush.aio()
+            return
+        assert await w.close.aio(timeout=10) == 0
+    assert [e["value"] for e in service.runs["s"]["events"]] == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_writer_waits_while_full(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     service.hold_appends = asyncio.Event()
-    async with stream.writer() as w:
+    async with stream.writer(max_pending_bytes=1) as w:
         await w.append.aio("a")
         await service.append_arrived.wait()
         second = asyncio.ensure_future(w.append.aio("b"))
@@ -709,10 +826,9 @@ async def test_writer_waits_while_full(client, service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_writer_sync_append_from_threads(client, service, monkeypatch):
-    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 20)
+async def test_writer_sync_append_from_threads(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
-    w = stream.writer()
+    w = stream.writer(max_pending_bytes=20 * _stream.WRITER_ENTRY_OVERHEAD_BYTES)
 
     def produce(i: int) -> None:
         for n in range(50):
@@ -741,11 +857,10 @@ async def test_writer_close_again_after_a_cancelled_close(client, service):
 
 
 @pytest.mark.asyncio
-async def test_writer_close_rejects_waiting_append(client, service, monkeypatch):
-    monkeypatch.setattr("modal._stream.WRITER_MAX_PENDING", 1)
+async def test_writer_close_rejects_waiting_append(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     service.hold_appends = asyncio.Event()
-    w = stream.writer()
+    w = stream.writer(max_pending_bytes=1)
     await w.append.aio("a")
     await service.append_arrived.wait()
     waiting = asyncio.ensure_future(w.append.aio("b"))
@@ -881,6 +996,24 @@ async def test_token_refresh_needs_a_bound_token_and_identity(client, service, s
     monkeypatch.setenv("MODAL_IDENTITY_TOKEN", "identity")
     assert await Stream.from_token(bound, name="s").append.aio("a") == AppendResult(1, False)
 
+    monkeypatch.setattr("modal._stream.RETRY_DEADLINE_S", 0)
+    service.failures["POST /v1/tokens/refresh"] = [503] * 3
+    service.failures["GET /v1/runs/s"] = [503, 401]
+    before = len(service.requests)
+    async with Stream.from_token(bound, name="s").writer() as w:
+        await w.append.aio("x" * MAX_VALUE_BYTES)
+        await w.append.aio("b")
+    assert sum(r.path == "/v1/tokens/refresh" for r in service.requests[before:]) == 5
+    assert service.runs["s"]["events"][-1]["value"] == "b"
+    for token in (unbound, bound):
+        service.failures["GET /v1/runs/s"] = [401]
+        w = Stream.from_token(token, name="s").writer()
+        await w.append.aio("refused")
+        with pytest.raises(AuthError, match="token_expired"):
+            await asyncio.wait_for(w.flush.aio(), 5)
+        with pytest.raises(AuthError):
+            await w.append.aio("late")
+
 
 @pytest.mark.asyncio
 async def test_large_values_are_uploaded(client, service, monkeypatch):
@@ -923,7 +1056,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_writer_uploads_large_values_before_queueing(client, service, monkeypatch):
+async def test_writer_uploads_large_values_in_order(client, service, monkeypatch):
     monkeypatch.setattr("modal._stream.MAX_CONCURRENT_UPLOADS", 2)
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     values = [f"{n}" * MAX_VALUE_BYTES for n in range(5)]
@@ -942,6 +1075,12 @@ async def test_writer_uploads_large_values_before_queueing(client, service, monk
     events = service.runs["s"]["events"]
     assert [e.get("value") for e in events[5:]] == ["small", None, "last"]
     assert [e.value async for e in stream.read.aio(6)] == ["small", values[0] + "!", "last"]
+
+    service.max_blob_bytes = MAX_VALUE_BYTES
+    w = stream.writer(on_reject=lambda r: ("still-too-large", values[2]))
+    await w.append.aio(values[1])
+    with pytest.raises(InvalidError, match="too large to store"):
+        await asyncio.wait_for(w.flush.aio(), 5)
 
 
 @pytest.mark.asyncio
