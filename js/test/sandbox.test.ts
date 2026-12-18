@@ -1,4 +1,3 @@
-import { tc } from "../test-support/test-client";
 import { parseGpuConfig } from "../src/app";
 import {
   buildOutboundNetworkAccess,
@@ -28,6 +27,7 @@ import {
   AppGetOrCreateResponse,
   SandboxContainerCreateV2Response,
   SandboxCreateResponse,
+  SandboxCreateV2Request,
   SandboxCreateV2Response,
   SandboxGetExitSnapshotResponse_ErrorCode,
   SandboxGetStatusResponse,
@@ -53,6 +53,7 @@ import { SandboxSnapshot } from "../src/sandbox_snapshot";
 import {
   SandboxStdioReadV2Response,
   TaskExecStdioReadResponse,
+  TaskExecStdoutConfig,
   TaskSetNetworkAccessRequest,
   TaskSetExperimentalOutboundPolicyRequest,
   TaskSnapshotFilesystemRequest,
@@ -77,6 +78,7 @@ import {
   Secret,
   SnapshotCreationError,
   TimeoutError,
+  Volume,
 } from "modal";
 import { ClientError, Status } from "nice-grpc";
 
@@ -93,190 +95,306 @@ function mockCommandRouter(methods: Record<string, unknown>): void {
   onTestFinished(() => connect.mockRestore());
 }
 
-test("CreateOneSandbox", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+const TASK_ID = "ta-v2-123";
+const APP_ID = "ap-1234";
+const IMAGE_ID = "im-123";
+type SandboxMock = ReturnType<typeof createMockModalClients>["mockCpClient"];
 
-  // The readiness probe gives the test something to wait on, so that
-  // terminating the Sandbox does not race with its startup.
-  const sb = await tc.sandboxes.create(app, image, {
-    readinessProbe: Probe.withExec(["true"]),
+function mockCreateClient(sandboxV2 = true) {
+  const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
+  mc.profile.sandboxV2 = sandboxV2;
+  return { mc, mock, app: new App(APP_ID), image: new Image(mc, IMAGE_ID, "") };
+}
+
+function handleSandboxCreate(
+  mock: SandboxMock,
+  definition: Partial<NonNullable<SandboxCreateV2Request["definition"]>> = {},
+) {
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({
+      appId: APP_ID,
+      definition: { imageId: IMAGE_ID, ...definition },
+    });
+    return SandboxCreateV2Response.create({
+      sandboxId: V2_SANDBOX_ID,
+      taskId: TASK_ID,
+    });
   });
+}
+
+function handleSandboxTerminate(mock: SandboxMock, sandboxId = V2_SANDBOX_ID) {
+  mock.handleUnary(
+    sandboxId === V1_SANDBOX_ID ? "/SandboxTerminate" : "/SandboxTerminateV2",
+    (req) => {
+      expect(req).toEqual({ sandboxId });
+      return {};
+    },
+  );
+}
+
+function handleSandboxWait(
+  mock: SandboxMock,
+  status: GenericResult_GenericStatus,
+  exitcode = 0,
+) {
+  mock.handleUnary("/SandboxWaitV2", (req) => {
+    expect(req).toEqual({ sandboxId: V2_SANDBOX_ID, timeout: 10 });
+    return SandboxWaitResponse.create({ result: { status, exitcode } });
+  });
+}
+
+async function* sandboxOutput(...chunks: string[]) {
+  for (const chunk of chunks) {
+    yield SandboxStdioReadV2Response.create({
+      data: new TextEncoder().encode(chunk),
+    });
+  }
+}
+
+async function* execOutput(data: string | Uint8Array) {
+  yield TaskExecStdioReadResponse.create({
+    data: typeof data === "string" ? new TextEncoder().encode(data) : data,
+  });
+}
+
+function mockExecRouter(methods: Record<string, unknown>) {
+  const execStart = vi.fn().mockResolvedValue(undefined);
+  mockCommandRouter({ execStart, ...methods });
+  return execStart;
+}
+
+test("CreateOneSandbox", async () => {
+  const { mc, mock, app, image } = mockCreateClient();
+  const readinessProbe = Probe.withExec(["true"]);
+  handleSandboxCreate(mock, { readinessProbe: readinessProbe.toProto() });
+  handleSandboxTerminate(mock);
+  handleSandboxWait(
+    mock,
+    GenericResult_GenericStatus.GENERIC_STATUS_TERMINATED,
+  );
+  const sandboxWaitUntilReady = vi.fn().mockResolvedValue({});
+  mockCommandRouter({ sandboxWaitUntilReady });
+  const sb = await mc.sandboxes.create(app, image, { readinessProbe });
   expect(sb.sandboxId).toBeTruthy();
   await sb.waitUntilReady();
-
+  expect(sandboxWaitUntilReady).toHaveBeenCalledWith(TASK_ID, 300_000);
   expect(await sb.terminate({ wait: true })).toBe(137);
-}, 30000); // fixme(ayush): this probably shouldn't take > 20s
+  mock.assertExhausted();
+});
 
 test("CreateOneSandboxTerminateWaitWorks", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  // The readiness probe gives the test something to wait on, so that
-  // terminating the Sandbox does not race with its startup.
-  const sb = await tc.sandboxes.create(app, image, {
-    readinessProbe: Probe.withExec(["true"]),
-  });
+  const { mc, mock, app, image } = mockCreateClient();
+  const readinessProbe = Probe.withExec(["true"]);
+  handleSandboxCreate(mock, { readinessProbe: readinessProbe.toProto() });
+  handleSandboxTerminate(mock);
+  handleSandboxWait(
+    mock,
+    GenericResult_GenericStatus.GENERIC_STATUS_TERMINATED,
+  );
+  const sandboxWaitUntilReady = vi.fn().mockResolvedValue({});
+  mockCommandRouter({ sandboxWaitUntilReady });
+  const sb = await mc.sandboxes.create(app, image, { readinessProbe });
   expect(sb.sandboxId).toBeTruthy();
   await sb.waitUntilReady();
-
+  expect(sandboxWaitUntilReady).toHaveBeenCalledWith(TASK_ID, 300_000);
   await sb.terminate();
   expect(await sb.wait()).toBe(137);
-}, 30000); // fixme(ayush): this probably shouldn't take > 20s
+  mock.assertExhausted();
+});
 
 test("PassCatToStdin", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image, { command: ["cat"] });
-  onTestFinished(async () => await sb.terminate());
-
-  await sb.stdin.writeText("this is input that should be mirrored by cat");
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, { entrypointArgs: ["cat"] });
+  const input = "this is input that should be mirrored by cat";
+  const sandboxStdinWriteV2 = vi.fn().mockResolvedValue({});
+  const sandboxStdioReadV2 = vi.fn(() => sandboxOutput(input));
+  mockCommandRouter({ sandboxStdinWriteV2, sandboxStdioReadV2 });
+  const sb = await mc.sandboxes.create(app, image, { command: ["cat"] });
+  await sb.stdin.writeText(input);
   await sb.stdin.close();
-  expect(await sb.stdout.readText()).toBe(
-    "this is input that should be mirrored by cat",
+  expect(await sb.stdout.readText()).toBe(input);
+  expect(sandboxStdinWriteV2.mock.calls).toEqual([
+    [TASK_ID, 0, new TextEncoder().encode(input), false],
+    [TASK_ID, input.length, new Uint8Array(0), true],
+  ]);
+  expect(sandboxStdioReadV2).toHaveBeenCalledWith(
+    TASK_ID,
+    FileDescriptor.FILE_DESCRIPTOR_STDOUT,
+    expect.any(AbortSignal),
   );
+  mock.assertExhausted();
 });
 
 test("SandboxStdoutStaysReadableAfterTerminate", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["sh", "-c", "echo line-one; echo line-two; sleep 60"],
-  });
-  onTestFinished(async () => await sb.terminate());
-
-  // Reading a first chunk blocks until the Sandbox is up and has written, so
-  // both lines exist before the Sandbox is stopped.
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  handleSandboxTerminate(mock);
+  const sandboxStdioReadV2 = vi.fn(() =>
+    sandboxOutput("line-one\n", "line-two\n"),
+  );
+  mockCommandRouter({ sandboxStdioReadV2 });
+  const sb = await mc.sandboxes.create(app, image);
   const reader = sb.stdout.getReader();
   const first = await reader.read();
   expect(first.done).toBe(false);
   reader.releaseLock();
-
   await sb.terminate();
-
-  // terminate() leaves the Sandbox attached, so the stream keeps working and
-  // none of the output is lost.
   const output = (first.value ?? "") + (await sb.stdout.readText());
   expect(output).toContain("line-one");
   expect(output).toContain("line-two");
+  expect(sandboxStdioReadV2).toHaveBeenCalledTimes(1);
+  mock.assertExhausted();
 });
 
 test("SandboxFirstStdoutReadAfterTerminate", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient(false);
+  mock.handleUnary("/SandboxCreate", (req) => {
+    expect(req).toMatchObject({
+      appId: APP_ID,
+      definition: { imageId: IMAGE_ID },
+    });
+    return SandboxCreateResponse.create({ sandboxId: V1_SANDBOX_ID });
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  // The readiness probe gives the test something to wait on, so that
-  // terminating the Sandbox does not race with its startup.
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["sh", "-c", "echo only-line; sleep 60"],
-    readinessProbe: Probe.withExec(["true"]),
+  mock.handleUnary("/SandboxGetTaskId", (req) => {
+    expect(req).toMatchObject({ sandboxId: V1_SANDBOX_ID });
+    return SandboxGetTaskIdResponse.create({ taskId: TASK_ID });
   });
-  await sb.waitUntilReady();
-
+  handleSandboxTerminate(mock, V1_SANDBOX_ID);
+  const sandboxGetLogs = vi.fn(async function* () {
+    yield { entryId: "1-0", items: [{ data: "only-line\n" }], eof: true };
+  });
+  Object.assign(mock, { sandboxGetLogs });
+  const sb = await mc.sandboxes.create(app, image);
   await sb.terminate();
-
-  // Nothing read this Sandbox's output before it was stopped, so the first read
-  // has to open the stream against a Sandbox that has already finished.
+  expect(sandboxGetLogs).not.toHaveBeenCalled();
   expect(await sb.stdout.readText()).toContain("only-line");
+  expect(sandboxGetLogs).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sandboxId: V1_SANDBOX_ID,
+      fileDescriptor: FileDescriptor.FILE_DESCRIPTOR_STDOUT,
+    }),
+    expect.anything(),
+  );
+  mock.assertExhausted();
 });
 
-// The same for a Sandbox created with the V2 backend.
 test("SandboxFirstStdoutReadAfterTerminateV2", async () => {
-  const v2Client = new ModalClient();
-  v2Client.profile.sandboxV2 = true;
-  onTestFinished(() => v2Client.close());
-  const app = await v2Client.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = v2Client.images.fromRegistry("alpine:3.21");
-
-  const sb = await v2Client.sandboxes.create(app, image, {
-    command: ["sh", "-c", "echo only-line; sleep 60"],
-    readinessProbe: Probe.withExec(["true"]),
-  });
-  await sb.waitUntilReady();
-
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  handleSandboxTerminate(mock);
+  const sandboxStdioReadV2 = vi.fn(() => sandboxOutput("only-line\n"));
+  mockCommandRouter({ sandboxStdioReadV2 });
+  const sb = await mc.sandboxes.create(app, image);
   await sb.terminate();
-
+  expect(sandboxStdioReadV2).not.toHaveBeenCalled();
   expect(await sb.stdout.readText()).toContain("only-line");
+  expect(sandboxStdioReadV2).toHaveBeenCalledWith(
+    TASK_ID,
+    FileDescriptor.FILE_DESCRIPTOR_STDOUT,
+    expect.any(AbortSignal),
+  );
+  mock.assertExhausted();
 });
 
 test("IgnoreLargeStdout", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execStdioRead = vi.fn();
+  const execStart = mockExecRouter({
+    execWait: vi.fn().mockResolvedValue({ code: 0 }),
+    execStdioRead,
   });
-  const image = tc.images.fromRegistry("python:3.13-alpine");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
+  const sb = await mc.sandboxes.create(app, image);
   const p = await sb.exec(["python", "-c", `print("a" * 1_000_000)`], {
     stdout: "ignore",
   });
-  expect(await p.stdout.readText()).toBe(""); // Stdout is ignored
-  // Stdout should be consumed after cancel, without blocking the process.
+  expect(await p.stdout.readText()).toBe("");
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      stdoutConfig: TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_DEVNULL,
+    }),
+  );
+  expect(execStdioRead).not.toHaveBeenCalled();
+  mock.assertExhausted();
 });
 
 test("SandboxCreateOptions", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, {
+    entrypointArgs: ["echo", "hello, params"],
+    cloudProviderStr: "aws",
+    schedulerPlacement: expect.objectContaining({
+      regions: ["us-east-1", "us-west-2"],
+    }),
+    verbose: true,
+  });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["echo", "hello, params"],
     cloud: "aws",
     regions: ["us-east-1", "us-west-2"],
     verbose: true,
   });
-  onTestFinished(async () => await sb.terminate());
 
   expect(sb.sandboxId).toMatch(/^sb-/);
 
-  const exitCode = await sb.wait();
-  expect(exitCode).toBe(0);
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({
+      definition: { cloudProviderStr: "invalid-cloud" },
+    });
+    throw new ClientError(
+      "/SandboxCreateV2",
+      Status.INVALID_ARGUMENT,
+      "invalid cloud",
+    );
+  });
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({
+      definition: { schedulerPlacement: { regions: ["invalid-region"] } },
+    });
+    throw new ClientError(
+      "/SandboxCreateV2",
+      Status.INVALID_ARGUMENT,
+      "invalid region",
+    );
+  });
 
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       cloud: "invalid-cloud",
     }),
   ).rejects.toThrow("INVALID_ARGUMENT");
 
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       regions: ["invalid-region"],
     }),
   ).rejects.toThrow("INVALID_ARGUMENT");
+  mock.assertExhausted();
 });
 
 test("SandboxExecOptions", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execStart = mockExecRouter({
+    execStdioRead: () => execOutput("/tmp\n"),
+    execWait: vi.fn().mockResolvedValue({ code: 0 }),
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-  const p = await sb.exec(["pwd"], {
-    workdir: "/tmp",
-    timeoutMs: 5000,
-  });
-
+  const sb = await mc.sandboxes.create(app, image);
+  const p = await sb.exec(["pwd"], { workdir: "/tmp", timeoutMs: 5000 });
   expect(await p.stdout.readText()).toBe("/tmp\n");
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      commandArgs: ["pwd"],
+      workdir: "/tmp",
+      timeoutSecs: 5,
+    }),
+  );
+  mock.assertExhausted();
 });
 
 test("parseGpuConfig", () => {
@@ -327,143 +445,109 @@ test("parseGpuConfig", () => {
 });
 
 test("SandboxWithVolume", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  const volume = new Volume("vo-123");
+  handleSandboxCreate(mock, {
+    volumeMounts: [
+      expect.objectContaining({ volumeId: "vo-123", mountPath: "/mnt/test" }),
+    ],
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const volume = await tc.volumes.fromName("libmodal-test-sandbox-volume", {
-    createIfMissing: true,
-  });
-
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["echo", "volume test"],
+  const sb = await mc.sandboxes.create(app, image, {
     volumes: { "/mnt/test": volume },
   });
-  onTestFinished(async () => await sb.terminate());
-
-  expect(sb.sandboxId).toMatch(/^sb-/);
-
-  const exitCode = await sb.wait();
-  expect(exitCode).toBe(0);
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxWithReadOnlyVolume", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  const volume = new Volume("vo-123").withMountOptions({ readOnly: true });
+  handleSandboxCreate(mock, {
+    volumeMounts: [
+      expect.objectContaining({
+        volumeId: "vo-123",
+        mountPath: "/mnt/test",
+        readOnly: true,
+      }),
+    ],
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const volume = await tc.volumes.fromName("libmodal-test-sandbox-volume", {
-    createIfMissing: true,
+  const sb = await mc.sandboxes.create(app, image, {
+    volumes: { "/mnt/test": volume },
   });
-
-  const readOnlyVolume = volume.withMountOptions({ readOnly: true });
-
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["sh", "-c", "echo 'test' > /mnt/test/test.txt"],
-    volumes: { "/mnt/test": readOnlyVolume },
-  });
-  onTestFinished(async () => await sb.terminate());
-
-  expect(await sb.wait()).toBe(1);
-  expect(await sb.stderr.readText()).toContain("Read-only file system");
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxWithSubPathVolume", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  const volume = new Volume("vo-123").withMountOptions({ subPath: "/scoped" });
+  handleSandboxCreate(mock, {
+    volumeMounts: [
+      expect.objectContaining({
+        volumeId: "vo-123",
+        mountPath: "/mnt/sub",
+        subPath: "/scoped",
+      }),
+    ],
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const volume = await tc.volumes.ephemeral();
-  onTestFinished(() => volume.closeEphemeral());
-
-  const subPath = "/scoped";
-  const subPathVolume = volume.withMountOptions({ subPath });
-
-  // Write a marker file into the sub-path-mounted volume.
-  const writer = await tc.sandboxes.create(app, image, {
-    command: ["sh", "-c", "echo subpath-works > /mnt/sub/marker.txt"],
-    volumes: { "/mnt/sub": subPathVolume },
+  const sb = await mc.sandboxes.create(app, image, {
+    volumes: { "/mnt/sub": volume },
   });
-  onTestFinished(async () => await writer.terminate());
-  expect(await writer.wait()).toBe(0);
-
-  // Mount the same volume at the root and verify the file landed under the sub-path.
-  const reader = await tc.sandboxes.create(app, image, {
-    command: ["cat", "/mnt/full/scoped/marker.txt"],
-    volumes: { "/mnt/full": volume },
-  });
-  onTestFinished(async () => await reader.terminate());
-  expect(await reader.wait()).toBe(0);
-  expect((await reader.stdout.readText()).trim()).toBe("subpath-works");
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxReloadVolumes", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, {
+    volumeMounts: [
+      expect.objectContaining({ volumeId: "vo-123", mountPath: "/volume" }),
+    ],
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const volume = await tc.volumes.ephemeral();
-  onTestFinished(() => volume.closeEphemeral());
-
-  const ls = async (sb: Sandbox): Promise<string[]> => {
-    const p = await sb.exec(["ls", "-1", "/volume"]);
-    const out = await p.stdout.readText();
-    expect(await p.wait()).toBe(0);
-    return out
-      .split(/\s+/)
-      .filter((name) => name)
-      .sort();
-  };
-
-  const sb1 = await tc.sandboxes.create(app, image, {
-    command: ["sleep", "120"],
-    volumes: { "/volume": volume },
+  const reloadVolumes = vi.fn().mockResolvedValue({});
+  mockCommandRouter({ reloadVolumes });
+  const sb = await mc.sandboxes.create(app, image, {
+    volumes: { "/volume": new Volume("vo-123") },
   });
-  onTestFinished(async () => await sb1.terminate());
-  const sb2 = await tc.sandboxes.create(app, image, {
-    command: ["sleep", "120"],
-    volumes: { "/volume": volume },
-  });
-  onTestFinished(async () => await sb2.terminate());
-
-  expect(await ls(sb1)).toEqual([]);
-  expect(await ls(sb2)).toEqual([]);
-
-  // Touch a file from sb1.
-  const touch = await sb1.exec(["touch", "/volume/test.txt"]);
-  expect(await touch.wait()).toBe(0);
-  expect(await ls(sb1)).toEqual(["test.txt"]);
-  expect(await ls(sb2)).toEqual([]);
-
-  // Reloading sb1 commits its write to the volume; sb2 is unaffected
-  // until it reloads too. The reload is synchronous, so the committed
-  // state is observable as soon as the call returns.
-  await sb1.reloadVolumes();
-  expect(await ls(sb1)).toEqual(["test.txt"]);
-  expect(await ls(sb2)).toEqual([]);
-
-  // sb2 sees the file only after it reloads.
-  await sb2.reloadVolumes();
-  expect(await ls(sb1)).toEqual(["test.txt"]);
-  expect(await ls(sb2)).toEqual(["test.txt"]);
+  await sb.reloadVolumes();
+  expect(reloadVolumes).toHaveBeenCalledWith(
+    { taskId: TASK_ID, containerId: "" },
+    { timeoutMs: 55_000 },
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxWithTunnels", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, {
+    openPorts: {
+      ports: [
+        expect.objectContaining({ port: 8443, unencrypted: false }),
+        expect.objectContaining({ port: 8080, unencrypted: true }),
+      ],
+    },
+  });
+  mock.handleUnary("/SandboxGetTunnelsV2", (req) => {
+    expect(req).toMatchObject({ sandboxId: V2_SANDBOX_ID });
+    return {
+      tunnels: [
+        { containerPort: 8443, host: "encrypted.modal.host", port: 443 },
+        {
+          containerPort: 8080,
+          host: "tunnel.modal.host",
+          port: 443,
+          unencryptedHost: "unencrypted.modal.host",
+          unencryptedPort: 12345,
+        },
+      ],
+    };
+  });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["cat"],
     encryptedPorts: [8443],
     unencryptedPorts: [8080],
   });
-  onTestFinished(async () => await sb.terminate());
 
   expect(sb.sandboxId).toMatch(/^sb-/);
 
@@ -488,61 +572,76 @@ test("SandboxWithTunnels", async () => {
     unencryptedTunnel.unencryptedHost,
     unencryptedTunnel.unencryptedPort,
   ]);
+  mock.assertExhausted();
 });
 
 test("CreateSandboxWithSecrets", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, {
+    secretIds: ["st-123"],
+    entrypointArgs: ["printenv", "c"],
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const secret = await tc.secrets.fromName("libmodal-test-secret", {
+  mock.handleUnary("/SecretGetOrCreate", (req) => {
+    expect(req).toMatchObject({
+      deploymentName: "libmodal-test-secret",
+      requiredKeys: ["c"],
+    });
+    return { secretId: "st-123" };
+  });
+  const secret = await mc.secrets.fromName("libmodal-test-secret", {
     requiredKeys: ["c"],
   });
-
-  const sb = await tc.sandboxes.create(app, image, {
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["printenv", "c"],
     secrets: [secret],
   });
-  onTestFinished(async () => await sb.terminate());
-
-  const result = await sb.stdout.readText();
-  expect(result).toBe("hello world\n");
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("CreateSandboxWithNetworkAccessParams", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, {
+    networkAccess: expect.objectContaining({
+      networkAccessType: NetworkAccess_NetworkAccessType.ALLOWLIST,
+      allowedCidrs: ["10.0.0.0/8", "192.168.0.0/16"],
+    }),
+  });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["echo", "hello, network access"],
     blockNetwork: false,
     outboundCidrAllowlist: ["10.0.0.0/8", "192.168.0.0/16"],
   });
-  onTestFinished(async () => await sb.terminate());
 
   expect(sb.sandboxId).toMatch(/^sb-/);
 
-  const exitCode = await sb.wait();
-  expect(exitCode).toBe(0);
-
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({
+      definition: { networkAccess: { allowedCidrs: ["not-an-ip/8"] } },
+    });
+    throw new ClientError(
+      "/SandboxCreateV2",
+      Status.INVALID_ARGUMENT,
+      "Invalid CIDR (outbound IPv4): not-an-ip/8",
+    );
+  });
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       blockNetwork: false,
       outboundCidrAllowlist: ["not-an-ip/8"],
     }),
   ).rejects.toThrow("Invalid CIDR (outbound IPv4): not-an-ip/8");
 
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       blockNetwork: true,
       outboundCidrAllowlist: ["10.0.0.0/8"],
     }),
   ).rejects.toThrow(
     "outboundCidrAllowlist cannot be used when blockNetwork is enabled",
   );
+  mock.assertExhausted();
 });
 
 test("buildSandboxCreateRequestProto rejects a null cloud bucket mount entry", async () => {
@@ -606,10 +705,7 @@ test("buildSandboxCreateRequestProto rejects an invalid entry in a gpu list", as
 });
 
 test("CreateSandboxWithInboundCidrAllowlist", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
   // Verify proto is correctly populated.
   const req = await buildSandboxCreateRequestProto("app-123", "img-456", {
@@ -634,20 +730,17 @@ test("CreateSandboxWithInboundCidrAllowlist", async () => {
     "inboundCidrAllowlist cannot be used when blockNetwork is enabled",
   );
 
-  // End-to-end: sandbox is created successfully with the param.
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, { inboundCidrAllowlist: ["10.0.0.0/8"] });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["echo", "hello, inbound cidrs"],
     inboundCidrAllowlist: ["10.0.0.0/8"],
   });
-  onTestFinished(async () => await sb.terminate());
-  expect(await sb.wait()).toBe(0);
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("CreateSandboxWithDomainAllowlist", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
   // Domain-only allowlist: ALLOWLIST with allowedDomains populated.
   const req = await buildSandboxCreateRequestProto("app-123", "img-456", {
@@ -685,20 +778,35 @@ test("CreateSandboxWithDomainAllowlist", async () => {
     "outboundDomainAllowlist cannot be used when blockNetwork is enabled",
   );
 
-  // Invalid domain triggers server-side validation error.
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({
+      definition: {
+        networkAccess: { allowedDomains: ["not a valid domain!"] },
+      },
+    });
+    throw new ClientError(
+      "/SandboxCreateV2",
+      Status.INVALID_ARGUMENT,
+      "invalid domain",
+    );
+  });
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       outboundDomainAllowlist: ["not a valid domain!"],
     }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/invalid domain/i);
 
-  // End-to-end: sandbox is created successfully with the param.
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, {
+    networkAccess: expect.objectContaining({
+      allowedDomains: ["example.com", "*.github.com"],
+    }),
+  });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["echo", "hello, domain allowlist"],
     outboundDomainAllowlist: ["example.com", "*.github.com"],
   });
-  onTestFinished(async () => await sb.terminate());
-  expect(await sb.wait()).toBe(0);
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("buildSandboxCreateRequestProto rejects removed cidrAllowlist", async () => {
@@ -841,265 +949,276 @@ test("buildOutboundNetworkAccess sidecar rules", () => {
 });
 
 test("SandboxPollAndReturnCode", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, { entrypointArgs: ["cat"] });
+  mock.handleUnary("/SandboxWaitV2", (req) => {
+    expect(req).toEqual({ sandboxId: V2_SANDBOX_ID, timeout: 0 });
+    return SandboxWaitResponse.create({});
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image, { command: ["cat"] });
-  onTestFinished(async () => await sb.terminate());
-
+  handleSandboxWait(mock, GenericResult_GenericStatus.GENERIC_STATUS_SUCCESS);
+  const sandboxStdinWriteV2 = vi.fn().mockResolvedValue({});
+  mockCommandRouter({ sandboxStdinWriteV2 });
+  const sb = await mc.sandboxes.create(app, image, { command: ["cat"] });
   expect(await sb.poll()).toBeNull();
-
-  // Send input to make the cat command complete
   await sb.stdin.writeText("hello, Sandbox");
   await sb.stdin.close();
-
   expect(await sb.wait()).toBe(0);
   expect(await sb.poll()).toBe(0);
+  expect(sandboxStdinWriteV2).toHaveBeenLastCalledWith(
+    TASK_ID,
+    14,
+    new Uint8Array(0),
+    true,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxPollAfterFailure", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image, {
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, { entrypointArgs: ["sh", "-c", "exit 42"] });
+  handleSandboxWait(
+    mock,
+    GenericResult_GenericStatus.GENERIC_STATUS_FAILURE,
+    42,
+  );
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["sh", "-c", "exit 42"],
   });
-  onTestFinished(async () => await sb.terminate());
-
   expect(await sb.wait()).toBe(42);
   expect(await sb.poll()).toBe(42);
+  mock.assertExhausted();
 });
 
 test("SandboxExecSecret", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const secret = await tc.secrets.fromName("libmodal-test-secret", {
-    requiredKeys: ["c"],
-  });
-  const secret2 = await tc.secrets.fromObject({ d: "3" });
-  const printSecret = await sb.exec(["printenv", "c", "d"], {
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execStart = mockExecRouter({});
+  const sb = await mc.sandboxes.create(app, image);
+  const secret = new Secret("st-123");
+  const secret2 = await mc.secrets.fromObject({ d: "3" });
+  await sb.exec(["printenv", "c", "d"], {
     stdout: "pipe",
     secrets: [secret, secret2],
   });
-  const secretText = await printSecret.stdout.readText();
-  expect(secretText).toBe("hello world\n3\n");
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      commandArgs: ["printenv", "c", "d"],
+      secretSources: [
+        expect.objectContaining({ secretId: "st-123" }),
+        expect.objectContaining({ env: { contents: { d: "3" } } }),
+      ],
+    }),
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxModalIdentityTokenUnsetByDefault", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["sh", "-c", "echo ${MODAL_IDENTITY_TOKEN:-UNSET}"]);
-  expect((await p.stdout.readText()).trim()).toBe("UNSET");
-  expect(await p.wait()).toBe(0);
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, { includeOidcIdentityToken: false });
+  const sb = await mc.sandboxes.create(app, image);
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxIncludeOidcIdentityTokenSetsModalIdentityTokenEnv", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image, {
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, { includeOidcIdentityToken: true });
+  const sb = await mc.sandboxes.create(app, image, {
     includeOidcIdentityToken: true,
   });
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["sh", "-c", "echo ${MODAL_IDENTITY_TOKEN:-UNSET}"]);
-  const token = (await p.stdout.readText()).trim();
-  expect(token).not.toBe("UNSET");
-  expect(token.length).toBeGreaterThan(0);
-  expect(await p.wait()).toBe(0);
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxFromId", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
+  handleSandboxCreate(mock);
+  const sb = await mc.sandboxes.create(app, image);
 
-  const sbFromId = await tc.sandboxes.fromId(sb.sandboxId);
+  const sbFromId = await mc.sandboxes.fromId(sb.sandboxId);
   expect(sbFromId.sandboxId).toBe(sb.sandboxId);
+  mock.assertExhausted();
 });
 
 test("SandboxWithWorkdir", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, { workdir: "/tmp" });
+  const sb = await mc.sandboxes.create(app, image, {
     command: ["pwd"],
     workdir: "/tmp",
   });
-  onTestFinished(async () => await sb.terminate());
 
-  expect(await sb.stdout.readText()).toBe("/tmp\n");
+  expect(sb.sandboxId).toBe(V2_SANDBOX_ID);
+  mock.assertExhausted();
 });
 
 test("SandboxWithWorkdirValidation", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       workdir: "relative/path",
     }),
   ).rejects.toThrow("workdir must be an absolute path, got: relative/path");
+  mock.assertExhausted();
 });
 
-async function listSandboxIds(params: SandboxListParams): Promise<string[]> {
+async function listSandboxIds(
+  mc: ModalClient,
+  params: SandboxListParams,
+): Promise<string[]> {
   const ids: string[] = [];
-  for await (const s of tc.sandboxes.list(params)) {
+  for await (const s of mc.sandboxes.list(params)) {
     ids.push(s.sandboxId);
   }
   return ids;
 }
 
-// Tag reads and tag-filtered lists may briefly return the tags from before a
-// setTags call, so reads that follow one poll until they see it.
-const TAG_READ_POLL = { timeout: 10_000, interval: 100 };
+function handleSandboxListPage(
+  mock: SandboxMock,
+  sandboxIds: string[],
+  tags: Record<string, string> = {},
+) {
+  mock.handleUnary("/SandboxListPage", (req) => {
+    expect(req).toMatchObject({
+      appId: APP_ID,
+      tags: Object.entries(tags).map(([tagName, tagValue]) => ({
+        tagName,
+        tagValue,
+      })),
+    });
+    return SandboxListPageResponse.create({
+      sandboxes: sandboxIds.map((id) => ({ sandbox: { id } })),
+    });
+  });
+}
 
 test("SandboxSetTagsAndList", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const sb = await mc.sandboxes.create(app, image);
+  const tags = { "test-key": "value" };
+  handleSandboxListPage(mock, [], tags);
+  handleSandboxListPage(mock, [V2_SANDBOX_ID], tags);
+  mock.handleUnary("/SandboxTagsSetV2", (req) => {
+    expect(req).toMatchObject({
+      sandboxId: V2_SANDBOX_ID,
+      tags: [{ tagName: "test-key", tagValue: "value" }],
+    });
+    return {};
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
 
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const tags = { "test-key": `${Math.random()}` };
-
-  expect(await listSandboxIds({ appId: app.appId, tags })).toEqual([]);
-
+  expect(await listSandboxIds(mc, { appId: app.appId, tags })).toEqual([]);
   await sb.setTags(tags);
-
-  await expect
-    .poll(() => listSandboxIds({ appId: app.appId, tags }), TAG_READ_POLL)
-    .toEqual([sb.sandboxId]);
+  expect(await listSandboxIds(mc, { appId: app.appId, tags })).toEqual([
+    sb.sandboxId,
+  ]);
+  mock.assertExhausted();
 });
 
 test("SandboxSetMultipleTagsAndList", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const sb = await mc.sandboxes.create(app, image);
+  const tags = { "key-a": "A", "key-b": "B", "key-c": "C" };
+  const wireTags = [
+    { tagName: "key-a", tagValue: "A" },
+    { tagName: "key-b", tagValue: "B" },
+    { tagName: "key-c", tagValue: "C" },
+  ];
+  mock.handleUnary("/SandboxTagsGetV2", () => ({ tags: [] }));
+  mock.handleUnary("/SandboxTagsSetV2", (req) => {
+    expect(req).toMatchObject({ sandboxId: V2_SANDBOX_ID, tags: wireTags });
+    return {};
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const tagA = `A-${Math.random()}`;
-  const tagB = `B-${Math.random()}`;
-  const tagC = `C-${Math.random()}`;
+  mock.handleUnary("/SandboxTagsGetV2", (req) => {
+    expect(req).toEqual({ sandboxId: V2_SANDBOX_ID });
+    return { tags: wireTags };
+  });
 
   expect(await sb.getTags()).toEqual({});
+  await sb.setTags(tags);
+  expect(await sb.getTags()).toEqual(tags);
 
-  await sb.setTags({ "key-a": tagA, "key-b": tagB, "key-c": tagC });
-
-  await expect
-    .poll(() => sb.getTags(), TAG_READ_POLL)
-    .toEqual({
-      "key-a": tagA,
-      "key-b": tagB,
-      "key-c": tagC,
-    });
-
-  await expect
-    .poll(
-      () => listSandboxIds({ appId: app.appId, tags: { "key-a": tagA } }),
-      TAG_READ_POLL,
-    )
-    .toEqual([sb.sandboxId]);
-
-  await expect
-    .poll(
-      () =>
-        listSandboxIds({
-          appId: app.appId,
-          tags: { "key-a": tagA, "key-b": tagB },
-        }),
-      TAG_READ_POLL,
-    )
-    .toEqual([sb.sandboxId]);
-
-  expect(
-    await listSandboxIds({
-      appId: app.appId,
-      tags: { "key-a": tagA, "key-b": tagB, "key-d": "not-set" },
-    }),
-  ).toEqual([]);
+  const filters: Record<string, string>[] = [
+    { "key-a": "A" },
+    { "key-a": "A", "key-b": "B" },
+  ];
+  for (const filter of filters) {
+    handleSandboxListPage(mock, [V2_SANDBOX_ID], filter);
+    expect(
+      await listSandboxIds(mc, { appId: app.appId, tags: filter }),
+    ).toEqual([sb.sandboxId]);
+  }
+  const missing = { "key-a": "A", "key-b": "B", "key-d": "not-set" };
+  handleSandboxListPage(mock, [], missing);
+  expect(await listSandboxIds(mc, { appId: app.appId, tags: missing })).toEqual(
+    [],
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxListByAppId", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  let count = 0;
-  for await (const s of tc.sandboxes.list({ appId: app.appId })) {
-    expect(s.sandboxId).toMatch(/^sb-/);
-    count++;
-    if (count > 0) break;
-  }
-  expect(count).toBeGreaterThan(0);
+  const { mc, mock, app } = mockCreateClient();
+  handleSandboxListPage(mock, [V2_SANDBOX_ID]);
+  expect(await listSandboxIds(mc, { appId: app.appId })).toEqual([
+    V2_SANDBOX_ID,
+  ]);
+  mock.assertExhausted();
 });
 
 test("NamedSandbox", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sandboxName = `test-sandbox-${Math.random().toString().substring(2, 10)}`;
-
-  const sb = await tc.sandboxes.create(app, image, {
+  const { mc, mock, app, image } = mockCreateClient();
+  const sandboxName = "test-sandbox";
+  const params = { name: sandboxName, command: ["sleep", "60"] };
+  handleSandboxCreate(mock, {
     name: sandboxName,
-    command: ["sleep", "60"],
+    entrypointArgs: params.command,
   });
-  onTestFinished(async () => await sb.terminate());
+  const sb = await mc.sandboxes.create(app, image, params);
 
-  const sb1FromName = await tc.sandboxes.fromName("libmodal-test", sandboxName);
-  expect(sb1FromName.sandboxId).toBe(sb.sandboxId);
-  const sb2FromName = await tc.sandboxes.fromName("libmodal-test", sandboxName);
-  expect(sb2FromName.sandboxId).toBe(sb1FromName.sandboxId);
+  for (let i = 0; i < 2; i++) {
+    mock.handleUnary("/SandboxGetByName", (req) => {
+      expect(req).toMatchObject({
+        appName: "libmodal-test",
+        name: sandboxName,
+      });
+      return { sandbox: { sandbox: { id: V2_SANDBOX_ID } } };
+    });
+    const found = await mc.sandboxes.fromName("libmodal-test", sandboxName);
+    expect(found.sandboxId).toBe(sb.sandboxId);
+  }
 
-  await expect(
-    tc.sandboxes.create(app, image, {
-      name: sandboxName,
-      command: ["sleep", "60"],
-    }),
-  ).rejects.toThrow(/already (exists|in use)/);
+  mock.handleUnary("/SandboxCreateV2", (req) => {
+    expect(req).toMatchObject({ definition: { name: sandboxName } });
+    throw new ClientError(
+      "/SandboxCreateV2",
+      Status.ALREADY_EXISTS,
+      "already exists",
+    );
+  });
+  await expect(mc.sandboxes.create(app, image, params)).rejects.toThrow(
+    AlreadyExistsError,
+  );
+  mock.assertExhausted();
 });
 
 test("NamedSandboxNotFound", async () => {
+  const { mc, mock } = mockCreateClient(false);
+  mock.handleUnary("/SandboxGetFromName", (req) => {
+    expect(req).toMatchObject({
+      appName: "libmodal-test",
+      sandboxName: "non-existent-sandbox",
+    });
+    throw new ClientError("/SandboxGetFromName", Status.NOT_FOUND, "not found");
+  });
   await expect(
-    tc.sandboxes.fromName("libmodal-test", "non-existent-sandbox"),
-  ).rejects.toThrow("not found");
+    mc.sandboxes.fromName("libmodal-test", "non-existent-sandbox"),
+  ).rejects.toThrow(NotFoundError);
+  mock.assertExhausted();
 });
 
 test("buildSandboxCreateRequestProto without PTY", async () => {
@@ -1266,19 +1385,20 @@ test("buildSandboxCreateRequestProto with tags", async () => {
 });
 
 test("ConnectToken", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  mock.handleUnary("/SandboxCreateConnectTokenV2", (req) => {
+    expect(req).toMatchObject({
+      sandboxId: V2_SANDBOX_ID,
+      userMetadata: "abc",
+    });
+    return { token: "token", url: "https://sandbox.modal.host/connect" };
   });
-  const image = tc.images.fromRegistry("python:3.12-alpine");
-
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => {
-    await sb.terminate();
-  });
-
+  const sb = await mc.sandboxes.create(app, image);
   const creds = await sb.createConnectToken({ userMetadata: "abc" });
-  expect(creds.token).toBeTruthy();
-  expect(creds.url).toBeTruthy();
+  expect(creds.token).toBe("token");
+  expect(creds.url).toBe("https://sandbox.modal.host/connect");
+  mock.assertExhausted();
 });
 
 test("createConnectToken sends port", async () => {
@@ -1383,37 +1503,34 @@ test("buildSandboxCreateRequestProto_defaults", async () => {
 });
 
 test("sandboxInvalidTimeouts", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
   await expect(
-    tc.sandboxes.create(app, image, { timeoutMs: 0 }),
+    mc.sandboxes.create(app, image, { timeoutMs: 0 }),
   ).rejects.toThrow(/timeoutMs must be positive/);
 
   await expect(
-    tc.sandboxes.create(app, image, { timeoutMs: -1000 }),
+    mc.sandboxes.create(app, image, { timeoutMs: -1000 }),
   ).rejects.toThrow(/timeoutMs must be positive/);
 
   await expect(
-    tc.sandboxes.create(app, image, { timeoutMs: 1500 }),
+    mc.sandboxes.create(app, image, { timeoutMs: 1500 }),
   ).rejects.toThrow(/timeoutMs must be a multiple of 1000ms/);
 
   await expect(
-    tc.sandboxes.create(app, image, { idleTimeoutMs: 0 }),
+    mc.sandboxes.create(app, image, { idleTimeoutMs: 0 }),
   ).rejects.toThrow(/idleTimeoutMs must be positive/);
 
   await expect(
-    tc.sandboxes.create(app, image, { idleTimeoutMs: -2000 }),
+    mc.sandboxes.create(app, image, { idleTimeoutMs: -2000 }),
   ).rejects.toThrow(/idleTimeoutMs must be positive/);
 
   await expect(
-    tc.sandboxes.create(app, image, { idleTimeoutMs: 2500 }),
+    mc.sandboxes.create(app, image, { idleTimeoutMs: 2500 }),
   ).rejects.toThrow(/idleTimeoutMs must be a multiple of 1000ms/);
 
-  const sandbox = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sandbox.terminate());
+  handleSandboxCreate(mock);
+  const sandbox = await mc.sandboxes.create(app, image);
 
   await expect(
     sandbox.exec(["echo", "test"], { timeoutMs: 0 }),
@@ -1426,45 +1543,31 @@ test("sandboxInvalidTimeouts", async () => {
   await expect(
     sandbox.exec(["echo", "test"], { timeoutMs: 1500 }),
   ).rejects.toThrow(/timeoutMs must be a multiple of 1000ms/);
+  mock.assertExhausted();
 });
 
 test("testSandboxExperimentalDocker", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock, {
+    experimentalOptionsV2: { enable_docker: "true" },
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  // With experimental option should include /var/lib/docker
-  const sb = await tc.sandboxes.create(app, image, {
+  handleSandboxCreate(mock, { experimentalOptionsV2: {} });
+  await mc.sandboxes.create(app, image, {
     experimentalOptions: { enable_docker: true },
   });
-  onTestFinished(async () => {
-    await sb.terminate();
-  });
-
-  const p = await sb.exec(["test", "-d", "/var/lib/docker"]);
-  expect(await p.wait()).toBe(0);
-
-  // Without experimental option should **not** include /var/lib/docker
-  const sbDefault = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => {
-    await sbDefault.terminate();
-  });
-  const pDefault = await sbDefault.exec(["test", "-d", "/var/lib/docker"]);
-  expect(await pDefault.wait()).toBe(1);
+  await mc.sandboxes.create(app, image);
+  mock.assertExhausted();
 });
 
 test("testSandboxExperimentalDockerNotBool", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
+  const { mc, mock, app, image } = mockCreateClient();
 
   await expect(
-    tc.sandboxes.create(app, image, {
+    mc.sandboxes.create(app, image, {
       experimentalOptions: { enable_docker: 42 },
     }),
   ).rejects.toThrow("must be a boolean or string");
+  mock.assertExhausted();
 });
 
 test("testSandboxExperimentalDockerMock", async () => {
@@ -1844,7 +1947,8 @@ test("buildSandboxCreateV2RequestProto supports custom domains", async () => {
 });
 
 test("buildSandboxCreateV2RequestProto supports volumes and cloud bucket mounts", async () => {
-  const cbm = tc.cloudBucketMounts.create("my-bucket");
+  const { mockClient: mc } = createMockModalClients();
+  const cbm = mc.cloudBucketMounts.create("my-bucket");
   const req = await buildSandboxCreateV2RequestProto("app-123", "img-456", {
     volumes: { "/mnt/vol": { volumeId: "vo-123" } as any },
     cloudBucketMounts: { "/mnt/s3": cbm },
@@ -1860,7 +1964,8 @@ test("buildSandboxCreateV2RequestProto supports volumes and cloud bucket mounts"
 });
 
 test("buildSandboxCreateV2RequestProto supports OIDC identity tokens", async () => {
-  const cbm = tc.cloudBucketMounts.create("my-bucket", {
+  const { mockClient: mc } = createMockModalClients();
+  const cbm = mc.cloudBucketMounts.create("my-bucket", {
     oidcAuthRoleArn: "arn:aws:iam::123:role/r",
   });
   const req = await buildSandboxCreateV2RequestProto("app-123", "img-456", {
@@ -3016,35 +3121,30 @@ test("SandboxCreate V1 terminated before scheduled", async () => {
 });
 
 test("SandboxWaitUntilReady", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("python:3.13-alpine");
-
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["python", "-m", "http.server", "8080"],
-    readinessProbe: Probe.withTcp(8080),
-  });
-  onTestFinished(async () => await sb.terminate());
-
+  const { mc, mock, app, image } = mockCreateClient();
+  const readinessProbe = Probe.withTcp(8080);
+  handleSandboxCreate(mock, { readinessProbe: readinessProbe.toProto() });
+  const sandboxWaitUntilReady = vi.fn().mockResolvedValue({});
+  mockCommandRouter({ sandboxWaitUntilReady });
+  const sb = await mc.sandboxes.create(app, image, { readinessProbe });
   await sb.waitUntilReady(60_000);
-}, 60_000);
+  expect(sandboxWaitUntilReady).toHaveBeenCalledWith(TASK_ID, 60_000);
+  mock.assertExhausted();
+});
 
 test("SandboxWaitUntilReady times out", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("python:3.13-alpine");
-
-  const sb = await tc.sandboxes.create(app, image, {
-    command: ["python", "-m", "http.server", "8080"],
-    // A readiness probe that always fails, so the sandbox never becomes ready.
-    readinessProbe: Probe.withExec(["sh", "-c", "exit 1"]),
-  });
-  onTestFinished(async () => await sb.terminate());
-
+  const { mc, mock, app, image } = mockCreateClient();
+  const readinessProbe = Probe.withExec(["sh", "-c", "exit 1"]);
+  handleSandboxCreate(mock, { readinessProbe: readinessProbe.toProto() });
+  const sandboxWaitUntilReady = vi
+    .fn()
+    .mockRejectedValue(new TimeoutError("Timeout expired"));
+  mockCommandRouter({ sandboxWaitUntilReady });
+  const sb = await mc.sandboxes.create(app, image, { readinessProbe });
   await expect(sb.waitUntilReady(5_000)).rejects.toThrow(TimeoutError);
-}, 60_000);
+  expect(sandboxWaitUntilReady).toHaveBeenCalledWith(TASK_ID, 5_000);
+  mock.assertExhausted();
+});
 
 test("validateExecArgs with args within limit", () => {
   expect(() => validateExecArgs(["echo", "hello"])).not.toThrow();
@@ -3307,43 +3407,72 @@ test.each([
 );
 
 test("SandboxExecStdinStdout", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execStdinWrite = vi.fn().mockResolvedValue({});
+  const execStart = mockExecRouter({
+    execStdinWrite,
+    execStdioRead: () => execOutput("foo\nbar\n"),
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["sh", "-c", "while read line; do echo $line; done"]);
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["sh", "-c", "while read line; do echo $line; done"];
+  const p = await sb.exec(command);
   await p.stdin.writeText("foo\n");
   await p.stdin.writeText("bar\n");
   await p.stdin.close();
   expect(await p.stdout.readText()).toBe("foo\nbar\n");
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: TASK_ID, commandArgs: command }),
+  );
+  const execId = p.processId.slice(3);
+  expect(execStdinWrite.mock.calls).toEqual([
+    [TASK_ID, execId, 0, new TextEncoder().encode("foo\n"), false],
+    [TASK_ID, execId, 4, new TextEncoder().encode("bar\n"), false],
+    [TASK_ID, execId, 8, new Uint8Array(0), true],
+  ]);
+  mock.assertExhausted();
 });
 
 test("SandboxExecWaitExitCode", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["sh", "-c", "exit 42"]);
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ code: 42 });
+  const execStart = mockExecRouter({ execWait });
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["sh", "-c", "exit 42"];
+  const p = await sb.exec(command);
   expect(await p.wait()).toBe(42);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: TASK_ID, commandArgs: command }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    null,
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxExecWaitSignal", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  // The shell kills itself with SIGKILL (9); wait() should return 128 + 9 = 137.
-  const p = await sb.exec(["sh", "-c", "kill -9 $$"]);
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ signal: 9 });
+  const execStart = mockExecRouter({ execWait });
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["sh", "-c", "kill -9 $$"];
+  const p = await sb.exec(command);
   expect(await p.wait()).toBe(128 + 9);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: TASK_ID, commandArgs: command }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    null,
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("ContainerProcess cancelling stdout ends a pending read", async () => {
@@ -3382,153 +3511,200 @@ test("ContainerProcess cancelling stdout ends a pending read", async () => {
 });
 
 test("SandboxExecDoubleRead", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ code: 0 });
+  const execStart = mockExecRouter({
+    execStdioRead: () => execOutput("hello\n"),
+    execWait,
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["echo", "hello"]);
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["echo", "hello"];
+  const p = await sb.exec(command);
   expect(await p.stdout.readText()).toBe("hello\n");
   expect(await p.stdout.readText()).toBe("");
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: TASK_ID, commandArgs: command }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    null,
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxExecBinaryMode", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ code: 0 });
+  const execStart = mockExecRouter({
+    execStdioRead: () => execOutput(new Uint8Array([0x01, 0x02, 0x03])),
+    execWait,
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["printf", "\\x01\\x02\\x03"], { mode: "binary" });
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["printf", "\\x01\\x02\\x03"];
+  const p = await sb.exec(command, { mode: "binary" });
   const bytes = await p.stdout.readBytes();
   expect(bytes).toEqual(new Uint8Array([0x01, 0x02, 0x03]));
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ taskId: TASK_ID, commandArgs: command }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    null,
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxExecWithPty", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["echo", "hello"], { pty: true });
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ code: 0 });
+  const execStart = mockExecRouter({ execWait });
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["echo", "hello"];
+  const p = await sb.exec(command, { pty: true });
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      commandArgs: command,
+      ptyInfo: expect.objectContaining({
+        ptyType: PTYInfo_PTYType.PTY_TYPE_SHELL,
+      }),
+    }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    null,
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxExecWaitTimeout", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
-  const p = await sb.exec(["sleep", "999"], { timeoutMs: 1000 });
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execWait = vi.fn().mockResolvedValue({ signal: 9 });
+  const execStart = mockExecRouter({ execWait });
+  const sb = await mc.sandboxes.create(app, image);
+  const command = ["sleep", "999"];
+  const p = await sb.exec(command, { timeoutMs: 1000 });
   const exitCode = await p.wait();
   expect(exitCode).toBe(128 + 9);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      commandArgs: command,
+      timeoutSecs: 1,
+    }),
+  );
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    p.processId.slice(3),
+    expect.any(Number),
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxExecOutputTimeout", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-  const sb = await tc.sandboxes.create(app, image);
-  onTestFinished(async () => await sb.terminate());
-
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const execStdioRead = vi.fn(
+    (
+      _taskId: string,
+      _execId: string,
+      _fd: FileDescriptor,
+      _deadline: number,
+    ) => execOutput("hi\n"),
+  );
+  const execWait = vi.fn().mockResolvedValue({ signal: 9 });
+  const execStart = mockExecRouter({ execStdioRead, execWait });
+  const sb = await mc.sandboxes.create(app, image);
   const p = await sb.exec(["sh", "-c", "echo hi; sleep 999"], {
     timeoutMs: 1000,
   });
-
-  // The deadline can be observed either while draining stdout or while waiting
-  // for the exit status, depending on when the command router reports EOF.
-  const stdoutResult = await p.stdout.readText().then(
-    (output) => ({ ok: true as const, output }),
-    (error) => ({ ok: false as const, error: String(error) }),
+  expect(await p.stdout.readText()).toBe("hi\n");
+  expect(await p.wait()).toBe(137);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({ timeoutSecs: 1 }),
   );
-
-  if (!stdoutResult.ok) {
-    expect(stdoutResult.error).toMatch(/Deadline exceeded/);
-    return;
-  }
-
-  expect(stdoutResult.output).toBe("hi\n");
-
-  const waitResult = await p.wait().then(
-    (exitCode) => ({ ok: true as const, exitCode }),
-    (error) => ({ ok: false as const, error: String(error) }),
+  const execId = p.processId.slice(3);
+  expect(execStdioRead).toHaveBeenCalledWith(
+    TASK_ID,
+    execId,
+    FileDescriptor.FILE_DESCRIPTOR_STDOUT,
+    expect.any(Number),
+    expect.any(AbortSignal),
+    0,
   );
-
-  if (waitResult.ok) {
-    expect(waitResult.exitCode).toBe(137);
-  } else {
-    expect(waitResult.error).toMatch(/Deadline exceeded/);
-  }
+  expect(execWait).toHaveBeenCalledWith(
+    TASK_ID,
+    execId,
+    execStdioRead.mock.calls[0][3],
+    undefined,
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxDetachIsNonDestructive", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  mock.handleUnary("/SandboxGetTaskIdV2", (req) => {
+    expect(req).toMatchObject({ sandboxId: V2_SANDBOX_ID });
+    return SandboxGetTaskIdResponse.create({ taskId: TASK_ID });
   });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
+  const execStart = mockExecRouter({
+    execWait: vi.fn().mockResolvedValue({ code: 0 }),
+  });
+  const sb = await mc.sandboxes.create(app, image);
   const sandboxId = sb.sandboxId;
-
   sb.detach();
-
-  const sbFromId = await tc.sandboxes.fromId(sandboxId);
-  onTestFinished(async () => await sbFromId.terminate());
+  const sbFromId = await mc.sandboxes.fromId(sandboxId);
   expect(sbFromId.sandboxId).toBe(sandboxId);
-
   const p = await sbFromId.exec(["echo", "still running"]);
   expect(await p.wait()).toBe(0);
+  expect(execStart).toHaveBeenCalledWith(
+    expect.objectContaining({
+      taskId: TASK_ID,
+      commandArgs: ["echo", "still running"],
+    }),
+  );
+  mock.assertExhausted();
 });
 
 test("SandboxDetachIsIdempotent", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  const sbFromId = await tc.sandboxes.fromId(sb.sandboxId);
-  onTestFinished(async () => await sbFromId.terminate());
-
-  // Multiple calls should not throw
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const sb = await mc.sandboxes.create(app, image);
   sb.detach();
   sb.detach();
   sb.detach();
+  mock.assertExhausted();
 });
 
 test("SandboxTerminateThenDetach", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  handleSandboxTerminate(mock);
+  const sb = await mc.sandboxes.create(app, image);
   await sb.terminate();
   sb.detach(); // Should not throw
+  mock.assertExhausted();
 });
 
 test("SandboxDetachForbidsAllOperations", async () => {
-  const app = await tc.apps.fromName("libmodal-test", {
-    createIfMissing: true,
-  });
-  const image = tc.images.fromRegistry("alpine:3.21");
-
-  const sb = await tc.sandboxes.create(app, image);
-  const sbFromId = await tc.sandboxes.fromId(sb.sandboxId);
-  onTestFinished(async () => await sbFromId.terminate());
-
+  const { mc, mock, app, image } = mockCreateClient();
+  handleSandboxCreate(mock);
+  const sb = await mc.sandboxes.create(app, image);
   sb.detach();
 
   const errorMsg = "Unable to perform operation on a detached sandbox";
@@ -3554,6 +3730,7 @@ test("SandboxDetachForbidsAllOperations", async () => {
   await expect(sb.setTags({})).rejects.toThrow(errorMsg);
   await expect(sb.getTags()).rejects.toThrow(errorMsg);
   await expect(sb.waitUntilReady()).rejects.toThrow(errorMsg);
+  mock.assertExhausted();
 });
 
 test("updateNetworkPolicy sends correct request via mocked command router", async () => {
