@@ -1,20 +1,30 @@
 # Copyright Modal Labs 2026
 """Rollout traces on Modal Streams.
 
+A trace records one rollout (one end-to-end attempt, such as an agent run) in a Stream of its own,
+`<name>_<ref>`: event records, then a `trace_end` marker that says how many records were emitted and dropped.
+
 A tracer is a naming convention over Streams in one environment. Its settings Stream, `<name>_settings`, holds
 the sample rate and retention `configure` saves for every process that records under the name, each record
-changing only the settings it names.
+changing only the settings it names. A Stream's retention is fixed when it is created, so a handle records
+nothing until it knows its retention.
 """
 
 import asyncio
+import atexit
+import concurrent.futures
 import re
+import secrets
+import threading
 import time
+import weakref
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
 from ._object import _get_environment_name
-from ._stream import Entry, _check_retention, _Stream
-from ._utils.async_utils import synchronize_api
+from ._stream import Entry, _check_metadata, _check_retention, _Stream, _StreamWriter
+from ._utils.async_utils import synchronize_api, synchronizer
 from .client import _Client
 from .config import logger
 from .exception import InvalidError, NotFoundError
@@ -26,6 +36,12 @@ TRACE_RETENTION: timedelta = timedelta(days=7)
 # Caps retention below values that overflow Stream timestamp math while Streams enforces no service cap.
 MAX_TRACE_RETENTION: timedelta = timedelta(days=3650)
 SETTINGS_RETRY_S = 60.0
+# Bounds buffered records in memory when a trace outpaces the streams service so tracing cannot OOM the caller.
+TRACE_MAX_PENDING_BYTES = 8 * 1024 * 1024
+# Keeps a long exception message from making a record or a trace's end too large to write.
+ERROR_MAX_CHARS = 1000
+TRACE_CLOSE_TIMEOUT_S = 5.0
+RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
 
 
 class _Tracer:
@@ -48,11 +64,19 @@ class _Tracer:
         self._settings: dict[str, Any] | None = None
         self._settings_retry_at = float("-inf")
         self._loading: asyncio.Task[None] | None = None
+        self._loading_soon: concurrent.futures.Future[None] | None = None
+        self._lock = threading.Lock()
+        self._finishing: set[concurrent.futures.Future[None]] = set()
+        _tracers.add(self)
 
     @property
     def name(self) -> str:
         """Tracer name passed to `from_name`."""
         return self._name
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_from_pickle, (self._name, self._environment_name, self.sample_rate, self.retention))
 
     @staticmethod
     def from_name(
@@ -63,10 +87,12 @@ class _Tracer:
         sample_rate: float | None = None,
         retention: timedelta | None = None,
     ) -> "_Tracer":
-        """Reference a tracer by name; nothing is sent until `hydrate` or `configure` runs.
+        """Reference a tracer by name; nothing is sent until `hydrate`, `configure`, or the first trace runs.
 
-        `sample_rate` and `retention`, when given, override those settings for this handle immediately. Names are
-        1-31 alphanumeric characters and dashes.
+        `sample_rate` and `retention`, when given, override those settings for this handle immediately. A trace
+        decides when it starts whether to record, so until settings load, or while they cannot be read (as in a
+        container that may only write), the handle records nothing unless given both. Names are 1-31
+        alphanumeric characters and dashes.
         """
         if not TRACER_NAME.fullmatch(name):
             raise InvalidError(f"Invalid tracer name: '{name}'. Names are 1-31 alphanumeric characters and dashes.")
@@ -115,6 +141,55 @@ class _Tracer:
         )
         await stream.append({k: v for k, v in changed.items() if v is not None})
 
+    @synchronizer.no_io_translation
+    def trace(
+        self,
+        *,
+        name: str | None = None,
+        session_id: str | None = None,
+        attrs: dict[str, Any] | None = None,
+        metadata: Mapping[str, str] | None = None,
+    ) -> "Trace":
+        """A rollout boundary for `with` or `async with`; see `Trace`."""
+        clean_meta: dict[str, str] = {}
+        if metadata is not None:
+            _check_metadata(metadata)
+            if reserved := RESERVED_TRACE_METADATA & metadata.keys():
+                raise InvalidError(f"`metadata` cannot use reserved keys: {', '.join(sorted(reserved))}.")
+            clean_meta = dict(metadata)
+            _check_metadata({**clean_meta, "tracer": self.name, "kind": "trace", "trace_ref": "0" * 32})
+        return Trace(self, name, session_id, attrs, clean_meta)
+
+    async def flush(self, *, timeout: float | None = None) -> bool:
+        """Wait until pending trace writes finish; False if `timeout` seconds pass first."""
+        with self._lock:
+            waits = [asyncio.wrap_future(finishing) for finishing in self._finishing]
+        if not waits:
+            return True
+        _, late = await asyncio.wait(waits, timeout=timeout)
+        return not late
+
+    def _load_soon(self) -> None:
+        """Start loading unknown settings in the background, from any thread, without waiting for them."""
+        if self._sample_rate is not None and self._retention is not None:
+            return
+        with self._lock:
+            loading = self._loading_soon is not None and not self._loading_soon.done()
+            if self._settings is not None or loading or time.monotonic() < self._settings_retry_at:
+                return
+            self._loading_soon = asyncio.run_coroutine_threadsafe(
+                self._ensure_settings(), synchronizer._get_loop(start=True)
+            )
+
+    def _track(self, finishing: concurrent.futures.Future) -> None:
+        with self._lock:
+            self._finishing.add(finishing)
+        finishing.add_done_callback(self._untrack)
+
+    def _untrack(self, finishing: concurrent.futures.Future) -> None:
+        with self._lock:
+            self._finishing.discard(finishing)
+
     async def _ensure_settings(self) -> None:
         if self._settings is None and time.monotonic() >= self._settings_retry_at:
             if self._loading is None or self._loading.done():
@@ -148,6 +223,174 @@ class _Tracer:
         return f"{self.name}_{suffix}"
 
 
+_tracers: weakref.WeakSet[_Tracer] = weakref.WeakSet()
+
+
+# Not wrapped by synchronicity, which runs async methods on its own event loop rather than the caller's thread.
+class Trace:
+    """One rollout. `ref` is a random 128-bit id, made for every trace whether or not it is recorded.
+
+    A recorded trace writes its own Stream through a drop-mode writer: once a record fails or finds no room, it and
+    subsequent records in this trace are dropped. Leaving the trace returns at once; what it recorded and its
+    `trace_end` marker are written in the background, which `Tracer.flush` waits for.
+    """
+
+    ref: str
+    name: str | None
+    session_id: str | None
+    attrs: dict[str, Any]
+
+    def __init__(
+        self,
+        tracer: _Tracer,
+        name: str | None,
+        session_id: str | None,
+        attrs: dict[str, Any] | None,
+        metadata: dict[str, str],
+    ):
+        self.ref = secrets.token_hex(16)
+        self.name = name
+        self.session_id = session_id
+        self.attrs = dict(attrs or {})
+        self._metadata = metadata
+        self._tracer = tracer
+        self._writer: _StreamWriter | None = None
+        self._lock = threading.Lock()
+        self._emitted = 0
+        self._dropped = 0
+        self._begun = False
+        self._ended = False
+        self._epoch_ns = time.time_ns()
+        self._monotonic_ns = time.monotonic_ns()
+
+    def __enter__(self) -> "Trace":
+        self._begin()
+        return self
+
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
+        self._leave(exc)
+
+    async def __aenter__(self) -> "Trace":
+        self._begin()
+        return self
+
+    async def __aexit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
+        self._leave(exc)
+
+    def log_event(self, name: str, attrs: dict[str, Any] | None = None) -> None:
+        """Record a point in time."""
+        self._record(
+            {
+                "kind": "event",
+                "trace_id": self.ref,
+                "parent_id": None,
+                "name": name,
+                "ts_ns": self._now_ns(),
+                "attrs": dict(attrs or {}),
+            }
+        )
+
+    def _begin(self) -> None:
+        with self._lock:
+            if self._begun:
+                raise InvalidError("A trace can only be entered once. Call tracer.trace() for each rollout.")
+            self._begun = True
+        tracer = self._tracer
+        tracer._load_soon()
+        rate, retention = tracer.sample_rate, tracer.retention
+        # Without a known retention nothing is recorded, so no Stream outlives the retention the settings name.
+        if (
+            rate is not None
+            and retention is not None
+            and (rate >= 1.0 or (rate > 0.0 and int(self.ref[:13], 16) < rate * (1 << 52)))
+        ):
+            self._writer = self._open_writer(retention)
+        self._epoch_ns, self._monotonic_ns = time.time_ns(), time.monotonic_ns()
+
+    def _open_writer(self, retention: timedelta) -> _StreamWriter:
+        tracer = self._tracer
+        base_meta = {**self._metadata, "tracer": tracer.name, "kind": "trace", "trace_ref": self.ref}
+        metadata = {
+            **base_meta,
+            **{k: v for k, v in (("name", self.name), ("session_id", self.session_id)) if v is not None},
+        }
+        try:
+            _check_metadata(metadata)
+        except InvalidError as exc:
+            # Keep caller filter keys and trace identity when optional names exceed stream metadata rules.
+            logger.debug(f"Trace '{self.ref}' omitted name/session_id from Stream metadata: {exc}")
+            metadata = base_meta
+        stream = _Stream.from_name(
+            tracer._stream_name(self.ref),
+            environment_name=tracer._environment_name,
+            create_if_missing=True,
+            retention=retention,
+            metadata=metadata,
+            client=tracer._client,
+        )
+        return stream.writer(max_pending_bytes=TRACE_MAX_PENDING_BYTES, overflow="drop")
+
+    def _leave(self, exc: BaseException | None) -> None:
+        with self._lock:
+            if not self._begun or self._ended:
+                return
+            self._ended = True
+            emitted, dropped = self._emitted, self._dropped
+        if self._writer is None:
+            return
+        end = {
+            "kind": "trace_end",
+            "trace_id": self.ref,
+            "complete": dropped == 0,
+            "records_emitted": emitted,
+            "records_dropped": dropped,
+            "start_ns": self._epoch_ns,
+            "end_ns": self._now_ns(),
+            "status": "ok" if exc is None else "error",
+            "error": _describe(exc),
+            "attrs": self.attrs,
+            "name": self.name,
+            "session_id": self.session_id,
+        }
+        try:
+            try:
+                self._writer.append_nowait(end, idempotency_key="end")
+            except Exception:
+                end.update(complete=False, attrs={}, name=None, session_id=None)
+                self._writer.append_nowait(end, idempotency_key="end")
+        except Exception as queue_exc:
+            logger.debug(f"Trace '{self.ref}' could not queue its end: {queue_exc}")
+        finish = _finish(self._writer, self.ref)
+        self._tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
+
+    def _now_ns(self) -> int:
+        """Epoch nanoseconds that never run backwards within the trace, whatever the wall clock does."""
+        return self._epoch_ns + time.monotonic_ns() - self._monotonic_ns
+
+    def _record(self, value: dict[str, Any]) -> None:
+        if self._writer is None:
+            return
+        with self._lock:
+            if self._ended:
+                return
+            self._emitted += 1
+            if self._dropped == 0:
+                try:
+                    if self._writer.append_nowait(value, idempotency_key=f"r{self._emitted}"):
+                        return
+                except Exception as exc:
+                    logger.debug(f"Trace '{self.ref}' stops recording: {exc}")
+            self._dropped += 1
+
+
+async def _finish(writer: _StreamWriter, ref: str) -> None:
+    """Write what a trace queued, its end last, without holding the trace."""
+    try:
+        await writer.close(timeout=TRACE_CLOSE_TIMEOUT_S)
+    except Exception as exc:
+        logger.debug(f"Trace '{ref}' was not written: {exc}")
+
+
 def _check_settings(sample_rate: Any, retention: timedelta | None) -> None:
     if sample_rate is not None and (
         isinstance(sample_rate, bool) or not isinstance(sample_rate, (int, float)) or not 0 <= sample_rate <= 1
@@ -160,6 +403,32 @@ def _check_settings(sample_rate: Any, retention: timedelta | None) -> None:
 
 def _seconds(retention: timedelta) -> int:
     return int(retention.total_seconds())
+
+
+def _describe(exc: BaseException | None) -> str | None:
+    """The exception as a trace error; lone surrogates, which JSON cannot store, become `?`."""
+    if exc is None:
+        return None
+    try:
+        text = f"{type(exc).__name__}: {exc}"
+    except Exception:
+        text = type(exc).__name__
+    return text[:ERROR_MAX_CHARS].encode(errors="replace").decode()
+
+
+def _finish_at_exit() -> None:
+    """Traces finish on Modal's event loop, which stops at exit, so exit waits for them first."""
+    finishing = [future for tracer in list(_tracers) for future in list(tracer._finishing)]
+    concurrent.futures.wait(finishing, timeout=2 * TRACE_CLOSE_TIMEOUT_S)
+
+
+def _from_pickle(name: str, environment_name: str, sample_rate: float | None, retention: timedelta | None) -> Any:
+    return synchronizer._translate_out(
+        _Tracer.from_name(name, environment_name=environment_name, sample_rate=sample_rate, retention=retention)
+    )
+
+
+atexit.register(_finish_at_exit)
 
 
 Tracer = synchronize_api(_Tracer, target_module=__name__)
