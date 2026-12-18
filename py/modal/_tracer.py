@@ -7,9 +7,9 @@ that says how many records were emitted and dropped.
 
 A tracer is a naming convention over Streams in one environment. Its settings Stream, `<name>_settings`, holds
 the sample rate and retention `configure` saves for every process that records under the name, each record
-changing only the settings it names. Finished traces record a `completion` summary in a daily completion Stream,
-`<name>_completions_<yyyymmdd>_<seconds>`, which `list` reads newest day first. A Stream's retention is fixed
-when it is created, so a handle records nothing until it knows its retention.
+changing only the settings it names. Finished traces record a `completion` summary in
+`<name>_completions_<yyyymmdd>_<seconds>`, and outcomes attach results later in `<name>_outcomes_<yyyymm>_<s>`.
+A Stream's retention is fixed when created, so a handle records nothing until it knows its retention.
 """
 
 import asyncio
@@ -17,6 +17,7 @@ import atexit
 import builtins
 import concurrent.futures
 import contextvars
+import hashlib
 import json
 import os
 import re
@@ -32,6 +33,7 @@ from typing import Any, Literal
 
 from ._object import _get_environment_name
 from ._stream import (
+    MAX_VALUE_BYTES,
     WRITER_ENTRY_OVERHEAD_BYTES,
     AppendResult,
     Entry,
@@ -49,6 +51,7 @@ from .exception import InvalidError, NotFoundError, PermissionDeniedError
 
 # Stream names are at most 64 characters, reserving `_` and a 32-character trace ref inside the limit.
 TRACER_NAME = re.compile(r"[A-Za-z0-9-]{1,31}")
+TRACE_REF = re.compile(r"[0-9a-f]{32}")
 # Trace data must expire, and the streams service keeps a stream without a retention forever.
 TRACE_RETENTION: timedelta = timedelta(days=7)
 # Caps retention below values that overflow Stream timestamp math while Streams enforces no service cap.
@@ -64,11 +67,14 @@ TRACE_RESERVED_BYTES: int = 8 * 1024
 # Bounds how long a finished trace waits on the streams service, once for its own Stream and once for its
 # completion record.
 TRACE_CLOSE_TIMEOUT_S = 5.0
-# Bounds concurrent shard reads when listing completion Streams.
+# Bounds concurrent shard reads when listing completion or outcome Streams.
 READ_CONCURRENCY = 8
+# Bounds outcome Stream scans per list or read call even when a tracer configures multi-year retention.
+OUTCOME_MONTHS = 3
 RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
 
 SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "custom"]
+OutcomeKey = tuple[str, str | None, str | None]
 
 # Counts forks of this process, so a trace can tell it was inherited from a parent.
 _forks = 0
@@ -79,10 +85,36 @@ _current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = conte
 
 
 @dataclass(frozen=True)
+class Outcome:
+    """The value recorded at the highest revision of one outcome scope `(name, target, source)`."""
+
+    name: str
+    value: Any
+    revision: int
+    target: str | None = None
+    source: str | None = None
+
+
+@dataclass(frozen=True)
+class OutcomeConflict:
+    """Disagreeing values at the winning revision of one scope, or across trace-level sources, in write order."""
+
+    name: str
+    revision: int
+    values: tuple[Any, ...]
+    target: str | None = None
+    source: str | None = None
+
+
+_Resolved = tuple[
+    dict[str, Outcome], dict[str, OutcomeConflict], dict[OutcomeKey, Outcome], dict[OutcomeKey, OutcomeConflict]
+]
+
+
+@dataclass(frozen=True)
 class TraceSummary:
-    """A finished trace as its completion record states it. Records whose write was cut off by the close timeout
-    count as dropped even if the service stored them, so a trace can be incomplete here while its own Stream holds
-    every record."""
+    """A finished trace with its outcomes (`outcomes`/`conflicts` collapse trace-level entries; `scoped_*` keeps every
+    `(name, target, source)` entry). Can be incomplete even if its Stream holds all records when `close` timed out."""
 
     trace_ref: str
     name: str | None
@@ -95,6 +127,36 @@ class TraceSummary:
     complete: bool
     records_emitted: int
     records_dropped: int
+    outcomes: dict[str, Outcome]
+    conflicts: dict[str, OutcomeConflict]
+    scoped_outcomes: dict[OutcomeKey, Outcome]
+    scoped_conflicts: dict[OutcomeKey, OutcomeConflict]
+
+
+@dataclass(frozen=True)
+class TraceSnapshot:
+    """A trace read from its own Stream with resolved outcomes (`outcomes`/`conflicts` collapse trace-level
+    entries; `scoped_*` keeps every `(name, target, source)` entry). It is `complete` only if the Stream holds its
+    `trace_end` marker, the marker counts no dropped record, and every record it counts is present. A trace that
+    has not finished has no status or end, and counts the records found."""
+
+    trace_ref: str
+    name: str | None
+    session_id: str | None
+    attrs: dict[str, Any]
+    status: Literal["ok", "error"] | None
+    error: str | None
+    start_ns: int | None
+    end_ns: int | None
+    complete: bool
+    records_emitted: int
+    records_dropped: int
+    outcomes: dict[str, Outcome]
+    conflicts: dict[str, OutcomeConflict]
+    scoped_outcomes: dict[OutcomeKey, Outcome]
+    scoped_conflicts: dict[OutcomeKey, OutcomeConflict]
+    spans: list[dict[str, Any]]
+    events: list[dict[str, Any]]
 
 
 class _Tracer:
@@ -281,12 +343,14 @@ class _Tracer:
             self._settings_retry_at = time.monotonic() + SETTINGS_RETRY_S
             logger.warning(f"Tracer '{self.name}' could not read its settings: {exc}")
 
-    async def _read_all(self, name: str) -> list[Entry]:
-        """Every value in a Stream, or none if it does not exist."""
+    async def _read_all(self, name: str, *, allow_missing: bool = True) -> list[Entry]:
+        """Every value in a Stream, or none if it does not exist and `allow_missing`."""
         stream = _Stream.from_name(name, environment_name=self._environment_name, client=self._client)
         try:
             return [entry async for entry in stream.read() if entry.kind == "value"]
         except NotFoundError:
+            if not allow_missing:
+                raise
             return []
 
     def _stream_name(self, suffix: str) -> str:
@@ -299,14 +363,22 @@ class _Tracer:
         session_id: str | None = None,
         attrs: dict[str, Any] | None = None,
         status: Literal["ok", "error"] | None = None,
+        outcome: dict[str, Any] | None = None,
+        outcome_source: str | None = None,
     ) -> builtins.list[TraceSummary]:
-        """Up to `limit` finished traces, newest first, that match every filter given; `attrs` names the exact
-        values required. Walks daily completion Streams newest day first until `limit` matches are collected."""
+        """Up to `limit` finished traces, newest first, that match every filter given; `attrs` and `outcome` name
+        the exact values required, and a conflicted outcome matches no value. `outcome` matches trace-level outcomes
+        (from `outcome_source` when given), while `outcome_source` alone matches traces with any outcome from that
+        source; outcomes are scanned across the newest 3 UTC months. Walks daily completion Streams newest day first."""
         if limit < 1:
             raise InvalidError("`limit` must be positive.")
-        # Recorded values went through JSON, which turns dictionary keys into strings, so the filter does too.
+        if outcome_source is not None and (not isinstance(outcome_source, str) or not outcome_source):
+            raise InvalidError("`outcome_source` must be a non-empty string.")
+        # Recorded values went through JSON, which turns dictionary keys into strings, so the filters do too.
         attrs = None if attrs is None else json.loads(_serialize(attrs))
-        found: builtins.list[TraceSummary] = []
+        outcome = None if outcome is None else json.loads(_serialize(outcome))
+        by_trace = await self._outcomes_by_trace() if (outcome is not None or outcome_source is not None) else None
+        matched: builtins.list[tuple[dict[str, Any], _Resolved | None]] = []
         async for entries in self._completion_days():
             for entry in sorted(entries, key=lambda e: (e.value["end_ns"], e.value["trace_id"]), reverse=True):
                 done = entry.value
@@ -316,10 +388,131 @@ class _Tracer:
                     or not _matches(done["attrs"], attrs)
                 ):
                     continue
-                found.append(_summary(done))
-                if len(found) == limit:
-                    return found
-        return found
+                resolved = None
+                if by_trace is not None:
+                    resolved = _resolve(by_trace.get(done["trace_id"], []))
+                    if not _matches_outcome(resolved, outcome, outcome_source):
+                        continue
+                matched.append((done, resolved))
+                if len(matched) == limit:
+                    break
+            if len(matched) == limit:
+                break
+        if not matched:
+            return []
+        if by_trace is None:
+            by_trace = await self._outcomes_by_trace()
+        return [_summary(done, resolved or _resolve(by_trace.get(done["trace_id"], []))) for done, resolved in matched]
+
+    async def record_outcome(
+        self,
+        trace_ref: str,
+        name: str,
+        value: Any,
+        *,
+        target: str | None = None,
+        source: str | None = None,
+        revision: int = 1,
+        idempotency_key: str | None = None,
+    ) -> AppendResult:
+        """Attach `value` to a trace (or step via `target`) under `name`, scoped by `(name, target, source)`.
+
+        Highest `revision` wins per scope, visible to `list` and `read` across the newest 3 UTC months. Records max
+        out at 64 KiB JSON; repeated `idempotency_key` deduplicates within one month and retention or raises conflict.
+        """
+        if not isinstance(trace_ref, str) or not TRACE_REF.fullmatch(trace_ref):
+            raise InvalidError("A trace ref is 32 lowercase hex characters.")
+        if not isinstance(name, str) or not name:
+            raise InvalidError("`name` must be a non-empty string.")
+        for field_name, val in (("target", target), ("source", source)):
+            if val is not None and (not isinstance(val, str) or not val):
+                raise InvalidError(f"`{field_name}` must be a non-empty string.")
+        if idempotency_key is not None and not isinstance(idempotency_key, str):
+            raise InvalidError("`idempotency_key` must be a string.")
+        if isinstance(revision, bool) or not isinstance(revision, int):
+            raise InvalidError("`revision` must be an integer.")
+        record: dict[str, Any] = {
+            "kind": "outcome",
+            "trace_id": trace_ref,
+            "name": name,
+            "value": value,
+            "revision": revision,
+            **{k: v for k, v in (("target", target), ("source", source)) if v is not None},
+        }
+        if len(_serialize(record)) > MAX_VALUE_BYTES:
+            raise InvalidError(f"Outcome '{name}' is larger than {MAX_VALUE_BYTES} bytes as JSON.")
+        if self._retention is None:
+            await self._ensure_settings()
+        if (retention := self.retention) is None:
+            raise InvalidError(f"Tracer '{self.name}' cannot read its settings; pass `retention` to `from_name`.")
+        stream_name = self._stream_name(f"outcomes_{datetime.now(UTC):%Y%m}_{_seconds(retention)}")
+        if idempotency_key is None:
+            key = f"o:{secrets.token_hex(16)}"
+        else:
+            key = f"o:{hashlib.sha256(_serialize([trace_ref, name, target, source, idempotency_key])).hexdigest()}"
+        return await self._append_shared(stream_name, record, key, retention, "outcomes")
+
+    async def read(self, trace_ref: str) -> TraceSnapshot:
+        """One trace with its records and outcomes from the newest 3 UTC months; `NotFoundError` if missing."""
+        if not isinstance(trace_ref, str) or not TRACE_REF.fullmatch(trace_ref):
+            raise InvalidError("A trace ref is 32 lowercase hex characters.")
+        name = self._stream_name(trace_ref)
+        info = await _Stream.from_name(name, environment_name=self._environment_name, client=self._client).info()
+        entries, by_trace = await asyncio.gather(self._read_all(name, allow_missing=False), self._outcomes_by_trace())
+        outcomes, conflicts, scoped_outcomes, scoped_conflicts = _resolve(by_trace.get(trace_ref, []))
+        records = [entry for entry in entries if entry.value.get("kind") in ("span", "event")]
+        end: dict[str, Any] = next((entry.value for entry in entries if entry.value.get("kind") == "trace_end"), {})
+        emitted, dropped = end.get("records_emitted", len(records)), end.get("records_dropped", 0)
+        complete = (
+            end.get("complete") is True
+            and dropped == 0
+            and len(records) == emitted
+            and {e.idempotency_key for e in records} == {f"r{n}" for n in range(1, emitted + 1)}
+        )
+        return TraceSnapshot(
+            trace_ref=trace_ref,
+            name=info.metadata.get("name") if end.get("name") is None else end["name"],
+            session_id=info.metadata.get("session_id") if end.get("session_id") is None else end["session_id"],
+            attrs=end.get("attrs", {}),
+            status=end.get("status"),
+            error=end.get("error"),
+            start_ns=end.get("start_ns"),
+            end_ns=end.get("end_ns"),
+            complete=complete,
+            records_emitted=emitted,
+            records_dropped=dropped,
+            outcomes=outcomes,
+            conflicts=conflicts,
+            scoped_outcomes=scoped_outcomes,
+            scoped_conflicts=scoped_conflicts,
+            spans=[entry.value for entry in records if entry.value["kind"] == "span"],
+            events=[entry.value for entry in records if entry.value["kind"] == "event"],
+        )
+
+    async def _outcomes_by_trace(self) -> Mapping[str, Sequence[dict[str, Any]]]:
+        """Outcome records from up to the newest `OUTCOME_MONTHS` UTC months, in write order."""
+        if self._retention is None:
+            await self._ensure_settings()
+        prefix = self._stream_name("outcomes_")
+        infos = await _Stream.objects.list(prefix=prefix, environment_name=self._environment_name, client=self._client)
+        names = {info.name for info in infos}
+        month = datetime.now(UTC)
+        retentions = {_seconds(TRACE_RETENTION)} | (set() if self.retention is None else {_seconds(self.retention)})
+        target_names = []
+        for i in range(OUTCOME_MONTHS):
+            month_prefix = f"{prefix}{month:%Y%m}_"
+            month_names = {
+                name for name in names if name.startswith(month_prefix) and name.removeprefix(month_prefix).isdigit()
+            }
+            if i < 2:
+                month_names.update(f"{month_prefix}{ret_s}" for ret_s in retentions)
+            target_names.extend(sorted(month_names))
+            month = month.replace(day=1) - timedelta(days=1)
+        entries = sorted(await self._read_streams(target_names), key=lambda entry: (entry.ts, entry.seq))
+        by_trace: dict[str, builtins.list[dict[str, Any]]] = {}
+        for entry in entries:
+            by_trace.setdefault(entry.value["trace_id"], []).append(entry.value)
+        return by_trace
 
     # The stub writes `builtins.list` as `list`, which below `list` names the method, so helpers return `Sequence`.
     async def _read_streams(self, names: Iterable[str]) -> Sequence[Entry]:
@@ -758,7 +951,8 @@ async def _finish(
             tracer._budget.give(comp_bytes)
 
 
-def _summary(done: dict[str, Any]) -> TraceSummary:
+def _summary(done: dict[str, Any], resolved: _Resolved) -> TraceSummary:
+    outcomes, conflicts, scoped_outcomes, scoped_conflicts = resolved
     return TraceSummary(
         trace_ref=done["trace_id"],
         name=done["name"],
@@ -771,7 +965,63 @@ def _summary(done: dict[str, Any]) -> TraceSummary:
         complete=done["complete"],
         records_emitted=done["records_emitted"],
         records_dropped=done["records_dropped"],
+        outcomes=outcomes,
+        conflicts=conflicts,
+        scoped_outcomes=scoped_outcomes,
+        scoped_conflicts=scoped_conflicts,
     )
+
+
+def _resolve(records: Sequence[dict[str, Any]]) -> _Resolved:
+    """The highest revision of each `(name, target, source)` scope wins; trace-level outcomes also collapse."""
+    top: dict[OutcomeKey, tuple[int, dict[str, tuple[int, Any]]]] = {}
+    for position, record in enumerate(records):
+        scope: OutcomeKey = (record["name"], record.get("target"), record.get("source"))
+        revision, value = record["revision"], record["value"]
+        entry = top.get(scope)
+        if entry is None or revision > entry[0]:
+            top[scope] = (revision, {_canonical(value): (position, value)})
+        elif revision == entry[0]:
+            entry[1].setdefault(_canonical(value), (position, value))
+    scoped_outcomes: dict[OutcomeKey, Outcome] = {}
+    scoped_conflicts: dict[OutcomeKey, OutcomeConflict] = {}
+    by_name: dict[str, list[OutcomeKey]] = {}
+    for scope, (revision, values) in top.items():
+        name, target, source = scope
+        if target is None:
+            by_name.setdefault(name, []).append(scope)
+        ordered = tuple(value for _, value in values.values())
+        if len(ordered) == 1:
+            scoped_outcomes[scope] = Outcome(name, ordered[0], revision, target, source)
+        else:
+            scoped_conflicts[scope] = OutcomeConflict(name, revision, ordered, target, source)
+    outcomes: dict[str, Outcome] = {}
+    conflicts: dict[str, OutcomeConflict] = {}
+    for name, scopes in by_name.items():
+        first = scopes[0]
+        max_rev = max(top[scope][0] for scope in scopes)
+        ordered_items = sorted(
+            ((pos, key, val) for scope in scopes for key, (pos, val) in top[scope][1].items()),
+            key=lambda item: item[0],
+        )
+        distinct = {key: val for _, key, val in ordered_items}
+        if len(distinct) == 1:
+            sole_out = Outcome(name, next(iter(distinct.values())), max_rev)
+            outcomes[name] = scoped_outcomes[first] if len(scopes) == 1 else sole_out
+        else:
+            sole = first[2] if len(scopes) == 1 else None
+            conflicts[name] = OutcomeConflict(name, max_rev, tuple(distinct.values()), source=sole)
+    return outcomes, conflicts, scoped_outcomes, scoped_conflicts
+
+
+def _matches_outcome(resolved: _Resolved, outcome: dict[str, Any] | None, outcome_source: str | None) -> bool:
+    outcomes, _, scoped_outcomes, scoped_conflicts = resolved
+    if outcome_source is None:
+        return _matches({name: o.value for name, o in outcomes.items()}, outcome)
+    if not outcome:
+        return any(src == outcome_source for _, _, src in (*scoped_outcomes, *scoped_conflicts))
+    for_source = {k[0]: o.value for k, o in scoped_outcomes.items() if k[1] is None and k[2] == outcome_source}
+    return _matches(for_source, outcome)
 
 
 def _utc_day(ns: int) -> str:

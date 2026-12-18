@@ -11,14 +11,14 @@ import threading
 import time
 import types
 import warnings
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from modal import _stream
 from modal._serialization import deserialize, serialize
-from modal._stream import Stream, _Stream, _StreamWriter
-from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Tracer, TraceSummary
-from modal.exception import InvalidError
+from modal._stream import AppendResult, IdempotencyConflict, Stream, _Stream, _StreamWriter
+from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Outcome, OutcomeConflict, Tracer, TraceSummary
+from modal.exception import InvalidError, NotFoundError
 from test import stream_test
 
 service = stream_test.service
@@ -526,6 +526,10 @@ async def test_list_reads_every_handles_completions_newest_first(client, service
         complete=True,
         records_emitted=1,
         records_dropped=0,
+        outcomes={},
+        conflicts={},
+        scoped_outcomes={},
+        scoped_conflicts={},
     )
     assert (summaries[1].status, summaries[1].error) == ("error", "ValueError: boom")
     checks: list[tuple[dict[str, Any], list[str]]] = [
@@ -587,3 +591,115 @@ async def test_list_reads_every_handles_completions_newest_first(client, service
     monkeypatch.setattr("modal._stream._StreamManager.list", empty_list)
     fresh = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
     assert [s.trace_ref for s in await fresh.list.aio()] == [next_day.ref, after_expiry.ref]
+
+
+@pytest.fixture
+def january_clock(monkeypatch):
+    class January(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2027, 1, 9, tzinfo=tz)
+
+    monkeypatch.setattr("modal._tracer.datetime", January)
+
+
+@pytest.mark.asyncio
+async def test_outcomes_resolve_by_revision_and_read_returns_the_whole_trace(client, service, january_clock):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    with tracer.trace(name="checkout", session_id="s1") as trace:
+        with trace.span("tool", kind="tool") as tool_span:
+            trace.log_event("e")
+    assert await tracer.flush.aio(timeout=10)
+
+    rec = tracer.record_outcome.aio
+    first = await rec(trace.ref, "graded:v1", True, idempotency_key="k")
+    assert await rec(trace.ref, "graded:v1", True, idempotency_key="k") == AppendResult(first.seq, True)
+    with pytest.raises(IdempotencyConflict):
+        await rec(trace.ref, "graded:v1", False, idempotency_key="k")
+    await rec(trace.ref, "graded:v1", False, revision=2)
+    for value in ("a", "b"):
+        await rec(trace.ref, "label", value)
+    await rec(trace.ref, "judge", False, target=tool_span.span_id, source="judge_a", idempotency_key="k")
+    await rec(trace.ref, "judge", True, source="judge_a", idempotency_key="k")
+    await rec(trace.ref, "judge", False, source="judge_b", idempotency_key="k")
+    other = Tracer.from_name("t", retention=timedelta(days=2), client=client)
+    await other.record_outcome.aio(trace.ref, "reviewed", 1.0)
+    streams = sorted(name for name in service.runs if name.startswith("t_outcomes_"))
+    assert [re.sub(r"_\d{6}_", "_m_", n) for n in streams] == ["t_outcomes_m_172800", "t_outcomes_m_86400"]
+
+    snap = await other.read.aio(trace.ref)
+    assert snap.outcomes == {"graded:v1": Outcome("graded:v1", False, 2), "reviewed": Outcome("reviewed", 1.0, 1)}
+    assert snap.conflicts == {
+        "label": OutcomeConflict("label", 1, ("a", "b")),
+        "judge": OutcomeConflict("judge", 1, (True, False)),
+    }
+    step_out = Outcome("judge", False, 1, tool_span.span_id, "judge_a")
+    assert snap.scoped_outcomes[("judge", tool_span.span_id, "judge_a")] == step_out
+    assert (snap.name, snap.session_id) == ("checkout", "s1")
+    assert (snap.status, snap.complete, snap.records_emitted) == ("ok", True, 2)
+    assert [s["name"] for s in snap.spans] == ["tool"] and [e["name"] for e in snap.events] == ["e"]
+    [summary] = await tracer.list.aio(outcome={"graded:v1": False})
+    assert (summary.outcomes, summary.conflicts, summary.scoped_outcomes) == (
+        snap.outcomes,
+        snap.conflicts,
+        snap.scoped_outcomes,
+    )
+    by_a = await tracer.list.aio(outcome={"judge": True}, outcome_source="judge_a")
+    assert [s.trace_ref for s in by_a] == [trace.ref]
+    assert [s.trace_ref for s in await tracer.list.aio(outcome_source="judge_b")] == [trace.ref]
+    assert await tracer.list.aio(outcome={"judge": True}) == []
+    for bad_outcome in ({"graded:v1": True}, {"label": "a"}, {"reviewed": 1}):
+        assert await tracer.list.aio(outcome=bad_outcome) == []
+    grade = {1: "correct", "summary": "pass"}
+    written = [await rec(trace.ref, "grade", grade, idempotency_key="") for _ in "12"]
+    assert written[1] == AppendResult(written[0].seq, True)
+    [summary] = await tracer.list.aio(outcome={"grade": grade})
+    assert summary.outcomes["grade"] == Outcome("grade", {"1": "correct", "summary": "pass"}, 1)
+
+    ev = {"kind": "event", "name": "e"}
+    counted = Stream.from_name(f"t_{'a' * 32}", create_if_missing=True, metadata={"name": "degraded"}, client=client)
+    await counted.append.aio(ev, idempotency_key="r1")
+    end = dict(kind="trace_end", complete=True, records_emitted=2, records_dropped=0, status="ok", name=None)
+    await counted.append.aio(end, idempotency_key="end")
+    huge = Stream.from_name(f"t_{'d' * 32}", create_if_missing=True, client=client)
+    await huge.append.aio(dict(kind="trace_end", complete=False, records_emitted=10**7, records_dropped=10**7 - 1))
+    unfinished = Stream.from_name(f"t_{'b' * 32}", create_if_missing=True, client=client)
+    await unfinished.append.aio(ev, idempotency_key="r1")
+    cases = [("a" * 32, 2, "ok", "degraded"), ("d" * 32, 10**7, None, None), ("b" * 32, 1, None, None)]
+    for ref, em, st_val, nm in cases:
+        got = await tracer.read.aio(ref)
+        assert (got.complete, got.records_emitted, got.status, got.name) == (False, em, st_val, nm)
+    service.failures[f"GET /v1/runs/t_{'a' * 32}/events"] = [404]
+    for missing in ("a" * 32, "c" * 32):
+        with pytest.raises(NotFoundError):
+            await tracer.read.aio(missing)
+    with pytest.raises(InvalidError, match="larger than"):
+        await rec(trace.ref, "big", "x" * 70_000)
+    await Stream.from_name("u_settings", create_if_missing=True, client=client).append.aio({"sample_rate": 5})
+    with pytest.raises(InvalidError, match="retention"):
+        await Tracer.from_name("u", client=client).record_outcome.aio(trace.ref, "graded", True)
+
+    step = Tracer.from_name("s", sample_rate=1, retention=TRACE_RETENTION, client=client)
+    with step.trace() as st:
+        pass
+    assert await step.flush.aio(timeout=10)
+    await step.record_outcome.aio(st.ref, "grade", True, target="step", source="judge")
+    assert await step.list.aio(outcome={}, outcome_source="missing") == []
+    assert [s.trace_ref for s in await step.list.aio(outcome={}, outcome_source="judge")] == [st.ref]
+    for src, rev, val in (("a", 1, "pending"), ("b", 1, "pass"), ("a", 2, "fail"), ("b", 1, "review")):
+        await step.record_outcome.aio(st.ref, "judge", val, revision=rev, source=src)
+    assert (await step.read.aio(st.ref)).conflicts["judge"] == OutcomeConflict("judge", 2, ("pass", "fail", "review"))
+
+
+@pytest.mark.asyncio
+async def test_outcome_scan_excludes_older_month_when_third_month_is_missing(client, service, january_clock):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=365), client=client)
+    async with tracer.trace() as trace:
+        pass
+    assert await tracer.flush.aio(timeout=10)
+    service.failures["GET /v1/runs/t_outcomes_202610_31536000/events"] = [403]
+    await Stream.from_name("t_outcomes_202701_backup", create_if_missing=True, client=client).append.aio({"note": "x"})
+    for month, name, expected in (("202610", "stale", set()), ("202611", "kept", {"kept"})):
+        stream = Stream.from_name(f"t_outcomes_{month}_31536000", create_if_missing=True, client=client)
+        await stream.append.aio({"kind": "outcome", "trace_id": trace.ref, "name": name, "value": 1, "revision": 1})
+        assert set((await tracer.read.aio(trace.ref)).outcomes) == expected
