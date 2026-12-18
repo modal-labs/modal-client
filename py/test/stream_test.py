@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pytest
+import threading
 import time
 import uuid
 import weakref
@@ -41,6 +42,10 @@ WORKSPACE_ID = "ac-" + "a" * 22
 
 def _error(status: int, code: str, **extra):
     return aiohttp.web.json_response({"error": {"code": code, "message": code, **extra}}, status=status)
+
+
+class UploadValue(str):
+    pass
 
 
 class FakeStreamsService:
@@ -746,7 +751,7 @@ async def test_writer_retries_transient_failures(client, service, monkeypatch):
     value = "x" * MAX_VALUE_BYTES
     service.failures["POST /v1/runs/s/blobs"] = [413, 503, 503]
     w = stream.writer(on_reject=lambda r: (r.key, value))
-    rejected = OrderedDict(data="y" * MAX_VALUE_BYTES)
+    rejected = UploadValue("y" * MAX_VALUE_BYTES)
     ref = weakref.ref(rejected)
     try:
         await asyncio.wait_for(w.append.aio(rejected), 2)
@@ -826,6 +831,146 @@ async def test_writer_waits_while_full(client, service):
 
 
 @pytest.mark.asyncio
+async def test_writer_drops_when_full(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    dropped: list[tuple[str, object]] = []
+    service.hold_appends = asyncio.Event()
+    w = stream.writer(
+        max_pending_bytes=2 * _stream.WRITER_ENTRY_OVERHEAD_BYTES + 20,
+        overflow="drop",
+        on_drop=lambda *d: dropped.append(d),
+    )
+    assert await w.append.aio("a", idempotency_key="a")
+    await asyncio.wait_for(service.append_arrived.wait(), 5)
+    value = OrderedDict(n=1)
+    assert w.append_nowait(value, idempotency_key="v")
+    value["n"] = 2
+    assert not await w.append.aio("b", idempotency_key="b")
+    results = await asyncio.gather(*(asyncio.to_thread(w.append_nowait, i, idempotency_key=str(i)) for i in range(8)))
+    assert not any(results)
+    big = "x" * MAX_VALUE_BYTES
+    assert not await w.append.aio(big, idempotency_key="big-drop")
+    assert not any(r.path.endswith("/blobs") for r in service.requests)
+    assert w.dropped == len(dropped) == 10
+    assert sorted(dropped) == [(str(i), i) for i in range(8)] + [("b", "b"), ("big-drop", big)]
+    with pytest.raises(InvalidError, match="append_nowait"):
+        w.append_nowait(big)
+    service.hold_appends.set()
+    assert await w.flush.aio(timeout=5)
+    assert await w.append.aio(big, idempotency_key="big-ok")
+    assert await w.flush.aio(timeout=5)
+    service.append_arrived.clear()
+    service.hold_appends = asyncio.Event()
+    try:
+        assert await asyncio.to_thread(w.append_nowait, "d")
+        await asyncio.wait_for(service.append_arrived.wait(), 5)
+        assert w.append_nowait("e")
+    finally:
+        service.hold_appends.set()
+    assert await w.close.aio() == 0
+    assert [e.value async for e in stream.read.aio()] == ["a", {"n": 1}, big, "d", "e"]
+
+    rejected: list[_stream.Rejected] = []
+
+    def replace(r: _stream.Rejected):
+        rejected.append(r)
+        record = OrderedDict(status="ok")
+        vars(record)["lock"] = threading.Lock()
+        return f"fixed-{r.key}", record
+
+    class ChangingRecord(dict):
+        def items(self):
+            current = self.copy()
+            self["n"] = big
+            return current.items()
+
+    class InvalidRecord(dict):
+        def items(self):
+            raise ValueError("invalid record")
+
+    async with stream.writer(on_reject=replace) as w:
+        cycle: OrderedDict[str, Any] = OrderedDict()
+        cycle["self"] = cycle
+        for invalid in (object(), big, cycle, InvalidRecord(n=1)):
+            with pytest.raises(InvalidError):
+                w.append_nowait(invalid)
+        assert await w.append.aio(InvalidRecord(n=1), idempotency_key="invalid")
+        assert w.append_nowait(ChangingRecord(n=1))
+        original = OrderedDict({1: ["inline"]})
+        assert w.append_nowait(original, idempotency_key="v")
+        original[1].clear()
+        await w.append.aio({1: big}, idempotency_key="big-ok")
+        await w.append.aio("after")
+    assert [(r.reason, r.value) for r in rejected] == [
+        ("unstorable", {"n": 1}),
+        ("conflict", {1: ["inline"]}),
+        ("conflict", {1: big}),
+    ]
+    stored = [e["value"] for e in service.runs["s"]["events"][-5:]]
+    assert stored == [{"status": "ok"}, {"n": 1}, {"status": "ok"}, {"status": "ok"}, "after"]
+
+    w = stream.writer(max_pending_bytes=1)
+    service.hold_appends = asyncio.Event()
+    assert w.append_nowait("e")
+    with pytest.raises(asyncio.QueueFull):
+        w.append_nowait("f")
+    service.hold_appends.set()
+    assert await w.close.aio() == 0
+
+
+@pytest.mark.asyncio
+async def test_writer_releases_discarded_uploads(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    w = stream.writer(overflow="drop", on_reject=lambda r: None)
+    service.hold_appends = asyncio.Event()
+    try:
+        assert w.append_nowait("held")
+        await asyncio.wait_for(service.append_arrived.wait(), 5)
+        assert w.append_nowait("bad", idempotency_key="")
+        uploads = [UploadValue(c * MAX_VALUE_BYTES) for c in "ab"]
+        refs = [weakref.ref(value) for value in uploads]
+        for value in uploads:
+            assert await w.append.aio(value)
+        del value, uploads
+    finally:
+        service.hold_appends.set()
+    with pytest.raises(InvalidError, match="invalid_argument"):
+        await w.close.aio()
+    gc.collect()
+    assert all(ref() is None for ref in refs)
+
+
+@pytest.mark.parametrize("error", ["closed", "invalid_argument"])
+@pytest.mark.asyncio
+async def test_writer_stops_during_threaded_append(client, service, error):
+    entered, release = threading.Event(), threading.Event()
+
+    class PausedValue(dict):
+        def items(self):
+            entered.set()
+            assert release.wait(5)
+            return super().items()
+
+    w = Stream.from_name("s", create_if_missing=True, client=client).writer(overflow="drop")
+    pending = asyncio.create_task(asyncio.to_thread(w.append_nowait, PausedValue(n=1)))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        if error == "closed":
+            assert await w.close.aio() == 0
+        else:
+            await w.append.aio("bad", idempotency_key="")
+            with pytest.raises(InvalidError, match=error):
+                await asyncio.wait_for(w.flush.aio(), 5)
+    finally:
+        release.set()
+    with pytest.raises(InvalidError, match=error):
+        await pending
+    with pytest.raises(InvalidError, match=error):
+        w.append_nowait(object())
+    assert w.dropped == 0
+
+
+@pytest.mark.asyncio
 async def test_writer_sync_append_from_threads(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     w = stream.writer(max_pending_bytes=20 * _stream.WRITER_ENTRY_OVERHEAD_BYTES)
@@ -870,6 +1015,8 @@ async def test_writer_close_rejects_waiting_append(client, service):
     try:
         with pytest.raises(InvalidError, match="closed"):
             await asyncio.wait_for(waiting, 5)
+        with pytest.raises(InvalidError, match="closed"):
+            await asyncio.to_thread(w.append_nowait, "after-close")
         assert not closing.done()
     finally:
         service.hold_appends.set()

@@ -6,6 +6,7 @@ import inspect
 import json
 import os
 import re
+import threading
 import time
 import urllib.parse
 import uuid
@@ -20,7 +21,7 @@ from synchronicity import classproperty
 from . import exception
 from ._environments import _Environment
 from ._object import _get_environment_name
-from ._utils.async_utils import synchronize_api
+from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.grpc_utils import is_closed_connection_error
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
@@ -914,20 +915,40 @@ class _Stream:
         self,
         *,
         max_pending_bytes: int = 64 * 1024 * 1024,
+        overflow: Literal["block", "drop"] = "block",
         on_written: Callable[[str, AppendResult], None] | None = None,
         on_reject: Callable[[Rejected], tuple[str, Any] | None] | None = None,
+        on_drop: Callable[[str, Any], None] | None = None,
     ) -> "_StreamWriter":
         """A writer that appends in the background, batching values that arrive while a write is in flight."""
         if max_pending_bytes < 1:
             raise InvalidError("`max_pending_bytes` must be positive.")
-        return _StreamWriter(self, max_pending_bytes, on_written, on_reject)
+        if overflow not in ("block", "drop"):
+            raise InvalidError("`overflow` must be 'block' or 'drop'.")
+        return _StreamWriter(self, max_pending_bytes, overflow, on_written, on_reject, on_drop)
+
+
+def _snapshot(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _snapshot(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_snapshot(v) for v in value]
+    return value
 
 
 class _Queued:
-    def __init__(self, key: str, value: Any):
-        data = _serialize(value)
-        self.key, self.value = key, value
-        self.payload: dict[str, Any] | _Upload = {"value": value} if len(data) <= MAX_VALUE_BYTES else _Upload(data)
+    def __init__(self, key: str, value: Any, *, keep_value: bool):
+        self.key = key
+        try:
+            self.value = _snapshot(value) if keep_value else None
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise InvalidError(f"Stream values must be JSON-serializable: {exc}") from None
+        data = _serialize(self.value if keep_value else value)
+        self.payload: dict[str, Any] | _Upload
+        if len(data) <= MAX_VALUE_BYTES:
+            self.payload = {"value": self.value if keep_value else json.loads(data)}
+        else:
+            self.payload = _Upload(data)
         self.size = len(data) + WRITER_ENTRY_OVERHEAD_BYTES
         self.too_large_rejected = False
 
@@ -935,14 +956,20 @@ class _Queued:
 class _StreamWriter:
     """Appends to a Stream from a background task, in order and in batches.
 
-    `append` waits for room under `max_pending_bytes`, counting JSON bytes plus 512 per value. An empty
-    queue admits one larger value. Do not change a value after appending it. The writer uploads large
-    values in the background and retries transient failures indefinitely, waiting up to 30 s between tries.
+    `append` queues a snapshot and returns True. When there is no room under `max_pending_bytes`
+    (JSON bytes plus 512 per value), it waits by default. With `overflow="drop"`, it increments
+    `dropped`, calls `on_drop(key, value)` and returns False. An empty queue admits one larger value.
+    `append_nowait` works from any thread and runs `on_drop` on the calling thread. It raises `InvalidError`
+    for invalid values or more than 64 KiB of JSON, even with `on_reject` set.
+
+    Large uploads run in the background. Transient failures retry indefinitely with waits up to 30 s.
 
     Invalid values raise on `append`. Conflicts and refused uploads stop the writer and raise on the next
-    `append`, `flush` or `close`. To handle either, pass `on_reject` and return None to skip the value or a
+    `append`, `flush` or `close`. To handle these errors, pass `on_reject` and return None to skip the value or a
     `(key, value)` replacement. Change the key on conflict. A replacement can exceed the queue limit.
-    `on_written` receives each written key and result. Callbacks run on Modal's event loop thread.
+    `Rejected.value` preserves dictionary keys and represents JSON arrays as lists.
+    `on_written` receives each written key and result. Except for drops from `append_nowait`, callbacks run
+    on Modal's event loop thread.
     An exception from `on_reject` stops the writer. Use a context manager or call `close` to drain it.
     """
 
@@ -950,45 +977,96 @@ class _StreamWriter:
         self,
         stream: _Stream,
         max_pending_bytes: int,
+        overflow: Literal["block", "drop"],
         on_written: Callable[[str, AppendResult], None] | None,
         on_reject: Callable[[Rejected], tuple[str, Any] | None] | None,
+        on_drop: Callable[[str, Any], None] | None,
     ):
         """mdmd:hidden"""
         self._stream = stream
         self._max_pending_bytes = max_pending_bytes
+        self._pending_bytes = 0
+        self._overflow = overflow
         self._on_written = on_written
         self._on_reject = on_reject
+        self._on_drop = on_drop
+        self._loop = synchronizer._get_loop(start=True)
+        # Guards the queue and counters against `append_nowait` on other threads.
+        self._lock = threading.Lock()
         self._queue: list[_Queued] = []
-        self._pending_bytes = 0
         self._admission = asyncio.Lock()
-        self._error: BaseException | None = None
+        self._dropped = 0
         self._unwritten = 0
+        self._waking = False
+        self._error: BaseException | None = None
         self._progress = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._closed = False
 
-    async def append(self, value: Any, *, idempotency_key: str | None = None) -> None:
-        """Queue a value for background upload and writing. See `Stream.append` for limits and idempotency."""
+    @property
+    def dropped(self) -> int:
+        """Values dropped under `overflow="drop"` for want of room."""
+        with self._lock:
+            return self._dropped
+
+    async def append(self, value: Any, *, idempotency_key: str | None = None) -> bool:
+        """Queue a value for background writing. Return False only when dropped for lack of space."""
         # Only one caller may hold encoded bytes while waiting for room.
         async with self._admission:
-            self._check()
+            with self._lock:
+                self._check()
             key = uuid.uuid4().hex if idempotency_key is None else idempotency_key
             try:
-                queued = _Queued(key, value)
+                queued = _Queued(key, value, keep_value=self._on_reject is not None)
             except InvalidError as exc:
                 reason: Literal["too_large", "unstorable"] = "too_large" if isinstance(exc, _TooLarge) else "unstorable"
                 replacement = self._rejected(Rejected(key, reason, value, exc))
                 if replacement is None:
-                    return
-                queued = _Queued(*replacement)
+                    return True
+                key, value = replacement
+                queued = _Queued(key, value, keep_value=self._on_reject is not None)
                 queued.too_large_rejected = True
-            while self._queue and self._pending_bytes + queued.size > self._max_pending_bytes:
+            while not self._try_enqueue(queued):
+                if self._overflow == "drop":
+                    return self._drop(key, value)
                 self._progress.clear()
                 await self._progress.wait()
-                self._check()
-            self._queue.append(queued)
-            self._pending_bytes += queued.size
         self._start()
+        return True
+
+    def append_nowait(self, value: Any, *, idempotency_key: str | None = None) -> bool:
+        """Queue up to 64 KiB of JSON from any thread. Without room, drop under `overflow="drop"`
+        or raise `asyncio.QueueFull` under `"block"`."""
+        with self._lock:
+            self._check()
+        key = uuid.uuid4().hex if idempotency_key is None else idempotency_key
+        queued = _Queued(key, value, keep_value=self._on_reject is not None)
+        if isinstance(queued.payload, _Upload):
+            raise _TooLarge(f"`append_nowait` takes values of at most {MAX_VALUE_BYTES} bytes of JSON. Use `append`.")
+        if not self._try_enqueue(queued):
+            if self._overflow == "block":
+                raise asyncio.QueueFull
+            return self._drop(key, value)
+        with self._lock:
+            if self._waking:
+                return True
+            self._waking = True
+        self._loop.call_soon_threadsafe(self._woken)
+        return True
+
+    def _woken(self) -> None:
+        with self._lock:
+            self._waking = False
+            if self._closed or self._error is not None or not self._queue:
+                return
+        self._start()
+
+    def _drop(self, key: str, value: Any) -> bool:
+        with self._lock:
+            self._dropped += 1
+        if self._on_drop is not None:
+            self._report(self._on_drop, key, value)
+        return False
 
     def _check(self) -> None:
         if self._closed:
@@ -996,14 +1074,30 @@ class _StreamWriter:
         if self._error is not None:
             raise self._error
 
+    def _try_enqueue(self, queued: _Queued) -> bool:
+        with self._lock:
+            self._check()
+            if self._queue and self._pending_bytes + queued.size > self._max_pending_bytes:
+                return False
+            self._queue.append(queued)
+            self._pending_bytes += queued.size
+            return True
+
     def _start(self) -> asyncio.Task:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._run())
+            self._task.add_done_callback(self._settled)
         return self._task
+
+    def _settled(self, task: asyncio.Task) -> None:
+        if self._task is task and (self._error is not None or self._unwritten):
+            self._discard()
 
     async def flush(self, *, timeout: float | None = None) -> bool:
         """Wait for queued writes. Return False on timeout or if close discarded any values."""
-        if self._error is None and self._queue:
+        with self._lock:
+            pending = self._error is None and bool(self._queue)
+        if pending:
             try:
                 await asyncio.wait_for(self._written(), timeout)
             except TimeoutError:
@@ -1014,23 +1108,40 @@ class _StreamWriter:
         return self._unwritten == 0
 
     async def _written(self) -> None:
-        while self._queue:
+        while True:
+            with self._lock:
+                if self._error is not None:
+                    raise self._error
+                if not self._queue or self._unwritten:
+                    return
             await asyncio.wait([self._start()])
 
     async def close(self, *, timeout: float | None = None) -> int:
         """Flush and stop writing. Return the number of values discarded after a timeout."""
-        self._closed = True
+        with self._lock:
+            self._closed = True
         self._progress.set()
         try:
-            if not await self.flush(timeout=timeout) and self._queue:
-                self._unwritten = len(self._queue)
-                self._remove(0, self._unwritten)
-                logger.warning(f"Stream '{self._stream.name}' writer discarded {self._unwritten} unwritten values")
+            if not await self.flush(timeout=timeout):
+                with self._lock:
+                    if self._queue:
+                        self._unwritten = len(self._queue)
         finally:
             if self._task is not None:
                 self._task.cancel()
                 await asyncio.gather(self._task, return_exceptions=True)
+        # A cancelled close leaves the queue intact for the next close.
+        self._discard()
         return self._unwritten
+
+    def _discard(self) -> None:
+        with self._lock:
+            if not self._queue:
+                return
+            discarded, self._queue = self._queue, []
+            self._pending_bytes = 0
+        self._progress.set()
+        logger.warning(f"Stream '{self._stream.name}' writer discarded {len(discarded)} unwritten values")
 
     async def __aenter__(self) -> "_StreamWriter":
         return self
@@ -1045,16 +1156,26 @@ class _StreamWriter:
             # Detach queued payloads without clearing frames that may belong to a suspended caller.
             self._stop(exc.with_traceback(None))
 
+    def _next_batch(self) -> list[_Queued]:
+        with self._lock:
+            if self._error is not None:
+                return []
+            batch = self._queue[:WRITER_MAX_BATCH]
+        # Hashing a caller's key can call back into the writer.
+        keys = set()
+        for i, queued in enumerate(batch):
+            if queued.key in keys or (i and isinstance(queued.payload, _Upload)):
+                del batch[i:]
+                break
+            keys.add(queued.key)
+        return batch
+
     async def _write_queue(self) -> None:
         failures = 0
-        while self._queue:
-            batch, keys, entries = [], set(), []
+        while batch := self._next_batch():
+            entries = []
             try:
-                for queued in self._queue[:WRITER_MAX_BATCH]:
-                    if queued.key in keys or (batch and isinstance(queued.payload, _Upload)):
-                        break
-                    batch.append(queued)
-                    keys.add(queued.key)
+                for queued in batch:
                     if isinstance(queued.payload, _Upload):
                         queued.payload = await self._stream._payload(queued.value, upload=queued.payload, retry=False)
                     entries.append((queued.key, queued.payload))
@@ -1092,10 +1213,12 @@ class _StreamWriter:
             return
         if rejected.reason == "conflict" and replacement[0] == rejected.key:
             raise InvalidError("`on_reject` must return a different idempotency key for a conflicting value.")
-        refused, queued = self._queue[i], _Queued(*replacement)
-        self._pending_bytes += queued.size - refused.size
-        queued.too_large_rejected = refused.too_large_rejected or rejected.reason == "too_large"
-        self._queue[i] = queued
+        queued = _Queued(*replacement, keep_value=True)
+        with self._lock:
+            refused = self._queue[i]
+            self._pending_bytes += queued.size - refused.size
+            queued.too_large_rejected = refused.too_large_rejected or rejected.reason == "too_large"
+            self._queue[i] = queued
         self._progress.set()
 
     def _rejected(self, rejected: Rejected) -> tuple[str, Any] | None:
@@ -1108,17 +1231,22 @@ class _StreamWriter:
             raise
 
     def _remove(self, start: int, end: int) -> None:
-        self._pending_bytes -= sum(queued.size for queued in self._queue[start:end])
-        del self._queue[start:end]
+        with self._lock:
+            self._pending_bytes -= sum(q.size for q in self._queue[start:end])
+            del self._queue[start:end]
         self._progress.set()
 
     def _stop(self, exc: Exception) -> None:
-        if self._error is None:
-            logger.warning(f"Stream '{self._stream.name}' writer stopped: {exc}")
+        with self._lock:
+            if self._error is not None:
+                return
             self._error = exc
-        if self._task is not None and self._task is not asyncio.current_task():
+        logger.warning(f"Stream '{self._stream.name}' writer stopped: {exc}")
+        if self._task is None or self._task.done():
+            self._discard()
+        elif self._task is not asyncio.current_task():
             self._task.cancel()
-        self._remove(0, len(self._queue))
+        self._progress.set()
 
     def _report(self, callback: Callable[..., None], *args: Any) -> None:
         try:
