@@ -925,7 +925,7 @@ class _Stream:
             raise InvalidError("`max_pending_bytes` must be positive.")
         if overflow not in ("block", "drop"):
             raise InvalidError("`overflow` must be 'block' or 'drop'.")
-        return _StreamWriter(self, max_pending_bytes, overflow, on_written, on_reject, on_drop)
+        return _StreamWriter(self, _Budget(max_pending_bytes), overflow, on_written, on_reject, on_drop)
 
 
 def _snapshot(value: Any) -> Any:
@@ -934,6 +934,33 @@ def _snapshot(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_snapshot(v) for v in value]
     return value
+
+
+class _Budget:
+    """Bytes queued by the writers that share it. A writer with nothing queued may go over `limit` with one value,
+    unless the budget is `strict`."""
+
+    limit: int
+    strict: bool
+    used: int
+
+    def __init__(self, limit: int, *, strict: bool = False):
+        self.limit = limit
+        self.strict = strict
+        self.used = 0
+        self._lock = threading.Lock()
+
+    def take(self, size: int, *, force: bool = False) -> bool:
+        with self._lock:
+            if self.used + size > self.limit and (self.strict or not force):
+                return False
+            self.used += size
+            return True
+
+    def give(self, size: int) -> None:
+        if size:
+            with self._lock:
+                self.used -= size
 
 
 class _Queued:
@@ -976,7 +1003,7 @@ class _StreamWriter:
     def __init__(
         self,
         stream: _Stream,
-        max_pending_bytes: int,
+        budget: _Budget,
         overflow: Literal["block", "drop"],
         on_written: Callable[[str, AppendResult], None] | None,
         on_reject: Callable[[Rejected], tuple[str, Any] | None] | None,
@@ -984,8 +1011,7 @@ class _StreamWriter:
     ):
         """mdmd:hidden"""
         self._stream = stream
-        self._max_pending_bytes = max_pending_bytes
-        self._pending_bytes = 0
+        self._budget = budget
         self._overflow = overflow
         self._on_written = on_written
         self._on_reject = on_reject
@@ -1040,19 +1066,34 @@ class _StreamWriter:
         with self._lock:
             self._check()
         key = uuid.uuid4().hex if idempotency_key is None else idempotency_key
-        queued = _Queued(key, value, keep_value=self._on_reject is not None)
-        if isinstance(queued.payload, _Upload):
-            raise _TooLarge(f"`append_nowait` takes values of at most {MAX_VALUE_BYTES} bytes of JSON. Use `append`.")
+        queued, _ = self._inline(key, value)
         if not self._try_enqueue(queued):
             if self._overflow == "block":
                 raise asyncio.QueueFull
             return self._drop(key, value)
+        self._wake_soon()
+        return True
+
+    def _append_reserved(self, value: Any, key: str, reserved: int) -> dict[str, Any] | None:
+        """Queue an inline value using reserved bytes and return its snapshot, or None with the reservation intact."""
+        queued, snapshot = self._inline(key, value)
+        if not self._try_enqueue(queued, reserved):
+            return None
+        self._wake_soon()
+        return snapshot
+
+    def _inline(self, key: str, value: Any) -> tuple[_Queued, dict[str, Any]]:
+        queued = _Queued(key, value, keep_value=self._on_reject is not None)
+        if not isinstance(queued.payload, dict):
+            raise _TooLarge(f"`append_nowait` takes values of at most {MAX_VALUE_BYTES} bytes of JSON. Use `append`.")
+        return queued, queued.payload["value"]
+
+    def _wake_soon(self) -> None:
         with self._lock:
             if self._waking:
-                return True
+                return
             self._waking = True
         self._loop.call_soon_threadsafe(self._woken)
-        return True
 
     def _woken(self) -> None:
         with self._lock:
@@ -1074,13 +1115,15 @@ class _StreamWriter:
         if self._error is not None:
             raise self._error
 
-    def _try_enqueue(self, queued: _Queued) -> bool:
+    def _try_enqueue(self, queued: _Queued, reserved: int = 0) -> bool:
         with self._lock:
             self._check()
-            if self._queue and self._pending_bytes + queued.size > self._max_pending_bytes:
+            extra = queued.size - reserved
+            if extra > 0 and not self._budget.take(extra, force=not self._queue):
                 return False
+            if extra < 0:
+                self._budget.give(-extra)
             self._queue.append(queued)
-            self._pending_bytes += queued.size
             return True
 
     def _start(self) -> asyncio.Task:
@@ -1139,7 +1182,7 @@ class _StreamWriter:
             if not self._queue:
                 return
             discarded, self._queue = self._queue, []
-            self._pending_bytes = 0
+        self._budget.give(sum(q.size for q in discarded))
         self._progress.set()
         logger.warning(f"Stream '{self._stream.name}' writer discarded {len(discarded)} unwritten values")
 
@@ -1216,7 +1259,11 @@ class _StreamWriter:
         queued = _Queued(*replacement, keep_value=True)
         with self._lock:
             refused = self._queue[i]
-            self._pending_bytes += queued.size - refused.size
+            delta = queued.size - refused.size
+            if delta > 0:
+                self._budget.take(delta, force=True)
+            elif delta < 0:
+                self._budget.give(-delta)
             queued.too_large_rejected = refused.too_large_rejected or rejected.reason == "too_large"
             self._queue[i] = queued
         self._progress.set()
@@ -1232,8 +1279,9 @@ class _StreamWriter:
 
     def _remove(self, start: int, end: int) -> None:
         with self._lock:
-            self._pending_bytes -= sum(q.size for q in self._queue[start:end])
+            size = sum(q.size for q in self._queue[start:end])
             del self._queue[start:end]
+            self._budget.give(size)
         self._progress.set()
 
     def _stop(self, exc: Exception) -> None:

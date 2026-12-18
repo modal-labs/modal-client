@@ -1,14 +1,18 @@
 # Copyright Modal Labs 2026
 import asyncio
 import contextvars
+import os
 import pytest
 import random
 import re
+import signal
+import threading
+import warnings
 from datetime import timedelta
 
 from modal._serialization import deserialize, serialize
 from modal._stream import Stream
-from modal._tracer import TRACE_RETENTION, Tracer
+from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Tracer
 from modal.exception import InvalidError
 from test import stream_test
 
@@ -217,6 +221,152 @@ async def test_a_trace_records_nested_spans_events_and_its_end(client, service):
     assert (_records(service, lazy.ref)[-1]["complete"], _records(service, lazy.ref)[-1]["attrs"]) == (False, {})
     assert [r["parent_id"] for r in _records(service, nested.ref) if r["kind"] == "event"] == [outer.span_id]
     assert [r.get("parent_id") for r in _records(service, out_of_order.ref) if r["kind"] == "event"] == [s2.span_id]
+
+
+@pytest.mark.asyncio
+async def test_traces_share_the_bound_and_always_write_their_end(client, service, monkeypatch):
+    # Room for one trace's reservation and three small events.
+    tracer = Tracer.from_name(
+        "t", sample_rate=1, retention=timedelta(days=1), max_pending_bytes=TRACE_RESERVED_BYTES + 2000, client=client
+    )
+    service.hold_appends = asyncio.Event()
+    with tracer.trace(name="full") as full:
+        with tracer.trace() as refused:
+            pass
+        for i in range(6):
+            full.log_event("e", {"i": i})
+        # An end this large needs more room than the bound has left, so it is written without attributes or names.
+        full.attrs["transcript"] = "x" * 20_000
+    # Strict budget denies a second open trace from borrowing past max_pending_bytes even on its first record.
+    tight = Tracer.from_name(
+        "t", sample_rate=1, retention=timedelta(days=1), max_pending_bytes=2 * TRACE_RESERVED_BYTES + 100, client=client
+    )
+    with tight.trace() as t1, tight.trace() as t2:
+        t2.log_event("denied", {"pad": "x" * 200})
+    service.hold_appends.set()
+    assert await tracer.flush.aio(timeout=10)
+    assert await tight.flush.aio(timeout=10)
+    assert tracer.refused == 1 and f"t_{refused.ref}" not in service.runs
+    [t2_end] = _records(service, t2.ref)
+    assert (t2_end["complete"], t2_end["records_emitted"], t2_end["records_dropped"]) == (False, 1, 1)
+    *events, end = _records(service, full.ref)
+    assert [e["op_id"] for e in events] == ["r1", "r2", "r3"]
+    assert (end["op_id"], end["complete"], end["records_emitted"], end["records_dropped"]) == ("end", False, 6, 3)
+    assert (end["attrs"], end["name"]) == ({}, None)
+
+    # Oversized, non-JSON, or throwing attributes omit only the failing fields, and close-timeout frees budget.
+    with tracer.trace(name="drop") as too_deep:
+        too_deep.log_event("kept")
+        too_deep.log_event("huge", {"x": "x" * 70_000})
+        too_deep.log_event("not json", {"x": {1, 2}})
+        too_deep.log_event("x" * 70_000)
+        too_deep.log_event("after")
+        too_deep.attrs["huge"] = "x" * 70_000
+    assert await tracer.flush.aio(timeout=10)
+    *events, end = _records(service, too_deep.ref)
+    assert [(e["name"], e["attrs"]) for e in events] == [
+        ("kept", {}),
+        ("huge", {"attrs_omitted": True}),
+        ("not json", {"attrs_omitted": True}),
+    ]
+    assert (end["complete"], end["records_emitted"], end["records_dropped"], end["attrs"], end["name"]) == (
+        False,
+        5,
+        2,
+        {},
+        None,
+    )
+
+    class Lazy(dict):
+        def items(self):
+            raise RuntimeError("lazy items")
+
+    with tracer.trace() as raising:
+        raising.log_event("kept")
+        raising.log_event("lazy", {"result": Lazy(nonempty="x")})
+        raising.attrs["result"] = Lazy(nonempty="x")
+    assert await tracer.flush.aio(timeout=10)
+    with tracer.trace() as after_raising:
+        after_raising.log_event("still recording")
+    assert await tracer.flush.aio(timeout=10)
+    kept_ev, lazy_ev, stripped_end = _records(service, raising.ref)
+    assert (kept_ev["name"], lazy_ev["name"], lazy_ev["attrs"]) == ("kept", "lazy", {"attrs_omitted": True})
+    assert (stripped_end["complete"], stripped_end["records_emitted"], stripped_end["attrs"]) == (False, 2, {})
+    assert [(r["kind"], r["name"]) for r in _records(service, after_raising.ref)] == [
+        ("event", "still recording"),
+        ("trace_end", None),
+    ]
+
+    monkeypatch.setattr("modal._tracer.TRACE_CLOSE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr("modal._stream.WRITER_RETRY_MAX_DELAY_S", 0.01)
+    with tracer.trace() as lost:
+        service.failures[f"POST /v1/runs/t_{lost.ref}/append"] = [503] * 10_000
+        lost.log_event("e")
+    assert await tracer.flush.aio(timeout=10)
+    service.failures.clear()
+    with tracer.trace() as recovered:
+        recovered.log_event("e")
+    assert await tracer.flush.aio(timeout=10)
+    assert tracer.refused == 1
+    assert [r["op_id"] for r in _records(service, recovered.ref)] == ["r1", "end"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("held_at_fork", [False, True])
+async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, service, held_at_fork):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    with tracer.trace() as trace:
+        trace.log_event("parent")
+        held, release = threading.Event(), threading.Event()
+        if held_at_fork:
+            # Another thread holds the trace's lock across the fork, as one recording an event would. A lock the
+            # forking thread held comes back released for the child, so it takes a second thread to inherit one.
+            lock = vars(trace)["_lock"]
+
+            def hold_trace_lock():
+                with lock:
+                    held.set()
+                    release.wait()
+
+            holder = threading.Thread(target=hold_trace_lock)
+            holder.start()
+            assert held.wait(5)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            pid = os.fork()
+        release.set()
+        if pid == 0:
+            try:
+                # A call that waits on the inherited lock ends the child here, instead of hanging the test runner.
+                signal.signal(signal.SIGALRM, lambda *_: os._exit(3))
+                signal.alarm(10)
+                warnings.simplefilter("ignore")
+                trace.log_event("child")
+                with trace.span("child") as child:
+                    with trace.span("nested") as nested:
+                        assert nested.parent_id == child.span_id
+                    trace.__exit__(None, None, None)
+                reused = trace.span("reused")
+                reused.__enter__()
+                try:
+                    reused.__enter__()
+                except InvalidError:
+                    pass
+                else:
+                    os._exit(4)
+                trace.__exit__(None, None, None)
+                os._exit(0 if tracer.flush(timeout=0) else 1)
+            except BaseException:
+                os._exit(2)
+    if held_at_fork:
+        holder.join()
+    assert os.waitpid(pid, 0)[1] == 0
+    assert await tracer.flush.aio(timeout=10)
+    assert [(r["kind"], r.get("name")) for r in _records(service, trace.ref)] == [
+        ("event", "parent"),
+        ("trace_end", None),
+    ]
 
 
 @pytest.mark.asyncio

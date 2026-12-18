@@ -15,17 +15,19 @@ import asyncio
 import atexit
 import concurrent.futures
 import contextvars
+import os
 import re
 import secrets
 import threading
 import time
 import weakref
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from datetime import timedelta
 from typing import Any, Literal
 
 from ._object import _get_environment_name
-from ._stream import Entry, _check_metadata, _check_retention, _Stream, _StreamWriter
+from ._stream import Entry, _Budget, _check_metadata, _check_retention, _Stream, _StreamWriter
 from ._utils.async_utils import synchronize_api, synchronizer
 from .client import _Client
 from .config import logger
@@ -42,11 +44,16 @@ SETTINGS_RETRY_S = 60.0
 TRACE_MAX_PENDING_BYTES = 8 * 1024 * 1024
 # Keeps a long exception message from making a span or a trace's end too large to write.
 ERROR_MAX_CHARS = 1000
+# Held for each recording trace until its end is written, and enough for an end without attributes or names (an
+# error escapes each character to at most 6 bytes), so every trace that starts recording can write its end.
+TRACE_RESERVED_BYTES: int = 8 * 1024
 TRACE_CLOSE_TIMEOUT_S = 5.0
 RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
 
 SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "custom"]
 
+# Counts forks of this process, so a trace can tell it was inherited from a parent.
+_forks = 0
 # Open traces and spans in this context as `(trace, span_id or None)`, innermost last.
 _current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = contextvars.ContextVar(
     "modal_tracer_current", default=()
@@ -63,6 +70,7 @@ class _Tracer:
         client: _Client | None,
         sample_rate: float | None,
         retention: timedelta | None,
+        max_pending_bytes: int,
     ):
         """mdmd:hidden"""
         self._name = name
@@ -70,6 +78,8 @@ class _Tracer:
         self._client = client
         self._sample_rate = sample_rate
         self._retention = retention
+        self._budget = _Budget(max_pending_bytes, strict=True)
+        self._refused = 0
         self._settings: dict[str, Any] | None = None
         self._settings_retry_at = float("-inf")
         self._loading: asyncio.Task[None] | None = None
@@ -85,7 +95,10 @@ class _Tracer:
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
-        return (_from_pickle, (self._name, self._environment_name, self.sample_rate, self.retention))
+        return (
+            _from_pickle,
+            (self._name, self._environment_name, self.sample_rate, self.retention, self._budget.limit),
+        )
 
     @staticmethod
     def from_name(
@@ -95,18 +108,22 @@ class _Tracer:
         client: _Client | None = None,
         sample_rate: float | None = None,
         retention: timedelta | None = None,
+        max_pending_bytes: int = TRACE_MAX_PENDING_BYTES,
     ) -> "_Tracer":
         """Reference a tracer by name; nothing is sent until `hydrate`, `configure`, or the first trace runs.
 
         `sample_rate` and `retention`, when given, override those settings for this handle immediately. A trace
         decides when it starts whether to record, so until settings load, or while they cannot be read (as in a
-        container that may only write), the handle records nothing unless given both. Names are 1-31
-        alphanumeric characters and dashes.
+        container that may only write), the handle records nothing unless given both. `max_pending_bytes` bounds
+        what the handle's traces hold in records and ends not yet written; each open recorded trace reserves 8 KiB
+        of it. Names are 1-31 alphanumeric characters and dashes.
         """
         if not TRACER_NAME.fullmatch(name):
             raise InvalidError(f"Invalid tracer name: '{name}'. Names are 1-31 alphanumeric characters and dashes.")
         _check_settings(sample_rate, retention)
-        return _Tracer(name, _get_environment_name(environment_name), client, sample_rate, retention)
+        if max_pending_bytes < TRACE_RESERVED_BYTES:
+            raise InvalidError(f"`max_pending_bytes` must be at least {TRACE_RESERVED_BYTES}.")
+        return _Tracer(name, _get_environment_name(environment_name), client, sample_rate, retention, max_pending_bytes)
 
     @property
     def sample_rate(self) -> float | None:
@@ -129,6 +146,12 @@ class _Tracer:
             return None
         retention_s = self._settings.get("retention_s")
         return TRACE_RETENTION if retention_s is None else timedelta(seconds=retention_s)
+
+    @property
+    def refused(self) -> int:
+        """Sampled traces this handle did not record because its `max_pending_bytes` were in use."""
+        with self._lock:
+            return self._refused
 
     async def hydrate(self) -> "_Tracer":
         """Load the settings `configure` saved. Settings that cannot be read are read again by a call a minute
@@ -272,6 +295,7 @@ class Trace:
         self._open_spans: set[str] = set()
         self._begun = False
         self._ended = False
+        self._forks = _forks
         self._epoch_ns = time.time_ns()
         self._monotonic_ns = time.monotonic_ns()
 
@@ -307,7 +331,7 @@ class Trace:
         )
 
     def _begin(self) -> None:
-        with self._lock:
+        with self._span_lock:
             if self._begun:
                 raise InvalidError("A trace can only be entered once. Call tracer.trace() for each rollout.")
             self._begun = True
@@ -320,7 +344,22 @@ class Trace:
             and retention is not None
             and (rate >= 1.0 or (rate > 0.0 and int(self.ref[:13], 16) < rate * (1 << 52)))
         ):
-            self._writer = self._open_writer(retention)
+            if tracer._budget.take(TRACE_RESERVED_BYTES):
+                try:
+                    self._writer = self._open_writer(retention)
+                except BaseException:
+                    tracer._budget.give(TRACE_RESERVED_BYTES)
+                    raise
+            else:
+                with tracer._lock:
+                    tracer._refused += 1
+                    first_refusal = tracer._refused == 1
+                if first_refusal:
+                    limit = tracer._budget.limit
+                    logger.warning(
+                        f"Tracer '{tracer.name}' refused a trace because max_pending_bytes ({limit}) is full."
+                    )
+        self._forks = _forks
         self._epoch_ns, self._monotonic_ns = time.time_ns(), time.monotonic_ns()
         self._push_current(None)
 
@@ -345,17 +384,22 @@ class Trace:
             metadata=metadata,
             client=tracer._client,
         )
-        return stream.writer(max_pending_bytes=TRACE_MAX_PENDING_BYTES, overflow="drop")
+        return _StreamWriter(stream, tracer._budget, "drop", None, None, None)
+
+    @property
+    def _span_lock(self) -> AbstractContextManager[bool]:
+        # Only the tracer's lock is reset after fork, so the trace's own lock may still be held by a parent thread.
+        return self._lock if self._forks == _forks else self._tracer._lock
 
     def _leave(self, exc: BaseException | None) -> None:
         self._pop_current(None)
-        with self._lock:
+        with self._span_lock:
             if not self._begun or self._ended:
                 return
             self._ended = True
             unfinished = len(self._open_spans)
             self._open_spans.clear()
-            if self._writer is None:
+            if self._forks != _forks or self._writer is None:
                 return
             emitted, dropped = self._emitted + unfinished, self._dropped + unfinished
         end = {
@@ -372,16 +416,25 @@ class Trace:
             "name": self.name,
             "session_id": self.session_id,
         }
+        writer, tracer = self._writer, self._tracer
+        if self._queue_end(writer, end) is None:
+            tracer._budget.give(TRACE_RESERVED_BYTES)
+        finish = _finish(writer, self.ref)
+        tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
+
+    def _queue_end(self, writer: _StreamWriter, end: dict[str, Any]) -> dict[str, Any] | None:
+        """Queue the end, paid for by the trace's reservation, returning its snapshot or None if dropped."""
         try:
             try:
-                self._writer.append_nowait(end, idempotency_key="end")
+                if (snapshot := writer._append_reserved(end, "end", TRACE_RESERVED_BYTES)) is not None:
+                    return snapshot
             except Exception:
-                end.update(complete=False, attrs={}, name=None, session_id=None)
-                self._writer.append_nowait(end, idempotency_key="end")
-        except Exception as queue_exc:
-            logger.debug(f"Trace '{self.ref}' could not queue its end: {queue_exc}")
-        finish = _finish(self._writer, self.ref)
-        self._tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
+                pass
+            end.update(complete=False, attrs={}, name=None, session_id=None)
+            return writer._append_reserved(end, "end", TRACE_RESERVED_BYTES)
+        except Exception as exc:
+            logger.debug(f"Trace '{self.ref}' could not queue its end: {exc}")
+            return None
 
     def _push_current(self, span_id: str | None) -> None:
         opened = tuple(
@@ -439,18 +492,23 @@ class Trace:
         )
 
     def _record(self, value: dict[str, Any], *, closes_span: str | None = None) -> None:
-        with self._lock:
+        with self._span_lock:
             if self._ended:
                 return
             if closes_span is not None:
                 self._open_spans.discard(closes_span)
-            if self._writer is None:
+            if self._forks != _forks or self._writer is None:
                 return
             self._emitted += 1
             if self._dropped == 0:
+                key = f"r{self._emitted}"
                 try:
-                    if self._writer.append_nowait(value, idempotency_key=f"r{self._emitted}"):
-                        return
+                    try:
+                        if self._writer.append_nowait(value, idempotency_key=key):
+                            return
+                    except Exception:
+                        if self._writer.append_nowait({**value, "attrs": {"attrs_omitted": True}}, idempotency_key=key):
+                            return
                 except Exception as exc:
                     logger.debug(f"Trace '{self.ref}' stops recording: {exc}")
             self._dropped += 1
@@ -480,7 +538,7 @@ class Span:
 
     def __enter__(self) -> "Span":
         trace = self.trace
-        with trace._lock:
+        with trace._span_lock:
             if self._entered:
                 raise InvalidError("A span can only be entered once. Call trace.span() for each operation.")
             self._entered = True
@@ -493,7 +551,7 @@ class Span:
 
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
         trace = self.trace
-        with trace._lock:
+        with trace._span_lock:
             if not self._entered or self._ended:
                 return
             self._ended = True
@@ -555,9 +613,37 @@ def _finish_at_exit() -> None:
     concurrent.futures.wait(finishing, timeout=2 * TRACE_CLOSE_TIMEOUT_S)
 
 
-def _from_pickle(name: str, environment_name: str, sample_rate: float | None, retention: timedelta | None) -> Any:
+def _after_fork_in_child() -> None:
+    global _forks
+    _forks += 1
+    for tracer in list(_tracers):
+        # Another thread of the parent may have held the lock, and what the parent was loading or finishing runs
+        # on an event loop the child does not have.
+        tracer._lock = threading.Lock()
+        tracer._finishing = set()
+        tracer._loading = tracer._loading_soon = None
+        tracer._budget = _Budget(tracer._budget.limit, strict=True)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
+
+
+def _from_pickle(
+    name: str,
+    environment_name: str,
+    sample_rate: float | None,
+    retention: timedelta | None,
+    max_pending_bytes: int = TRACE_MAX_PENDING_BYTES,
+) -> Any:
     return synchronizer._translate_out(
-        _Tracer.from_name(name, environment_name=environment_name, sample_rate=sample_rate, retention=retention)
+        _Tracer.from_name(
+            name,
+            environment_name=environment_name,
+            sample_rate=sample_rate,
+            retention=retention,
+            max_pending_bytes=max_pending_bytes,
+        )
     )
 
 
