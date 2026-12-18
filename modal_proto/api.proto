@@ -200,6 +200,14 @@ enum EnvironmentBlockUnauthenticatedResources {
   ENVIRONMENT_BLOCK_UNAUTHENTICATED_RESOURCES_ALLOW = 3;
 }
 
+// Geographic groups for an environment's compute and routing settings.
+enum EnvironmentRegion {
+  ENVIRONMENT_REGION_UNSPECIFIED = 0;
+  ENVIRONMENT_REGION_ALL = 1;
+  ENVIRONMENT_REGION_US = 2;
+  ENVIRONMENT_REGION_EU = 3;
+}
+
 enum EnvironmentRole {
   ENVIRONMENT_ROLE_UNSPECIFIED = 0;
   ENVIRONMENT_ROLE_VIEWER = 1;
@@ -2193,6 +2201,8 @@ message EnvironmentListItem {
   optional string created_by_user_id = 23;
   optional bool is_isolated = 24;
   optional string default_member_role_str = 25; // string repr of default_member_role for use in the client
+  repeated EnvironmentRegion compute_regions = 26;
+  optional EnvironmentRegion routing_region = 27;
 }
 
 message EnvironmentListResponse {
@@ -2256,6 +2266,10 @@ message EnvironmentSettings {
   // Endpoints in this environment are rejected. Unset inherits the workspace
   // default.
   optional bool block_unauthenticated_resources = 5;
+  // Where workloads in this environment can run.
+  repeated EnvironmentRegion compute_regions = 6;
+  // Where Modal can route requests for this environment.
+  optional EnvironmentRegion routing_region = 7;
 }
 
 message EnvironmentUpdateRequest {
