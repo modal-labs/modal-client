@@ -224,16 +224,11 @@ async def _read_block_body(response, expected_len: int) -> bytes:
 
 
 def _block_download_timeout():
-    """Per-request timeout for a block download.
-
-    Only inactivity is bounded: a healthy transfer may take as long as its size
-    requires, and a connection that stops delivering bytes is abandoned so that the
-    attempt can be retried.
-    """
+    """Time spent waiting for a free connection or actively transferring data is unbounded."""
     from aiohttp import ClientTimeout
 
-    read_timeout = config["volume_block_read_timeout"]
-    return ClientTimeout(sock_read=read_timeout if read_timeout else None)
+    timeout = config["volume_block_read_timeout"] or None
+    return ClientTimeout(sock_connect=timeout, sock_read=timeout)
 
 
 def _validate_volume_version(
@@ -1002,7 +997,7 @@ class _Volume(_Object, type_prefixes=("vo",)):
         except modal.exception.NotFoundError as exc:
             raise FileNotFoundError(exc.args[0])
 
-        @retry(n_attempts=5, base_delay=0.1, attempt_timeout=None)
+        @retry(n_attempts=5, base_delay=0.5, jitter=1.0, attempt_timeout=None)
         async def read_block(block: tuple[str, int]) -> bytes:
             block_url, expected_len = block
             session = ClientSessionRegistry.get_session()
@@ -1091,7 +1086,7 @@ class _Volume(_Object, type_prefixes=("vo",)):
                     progress_cb(advance=num_bytes_written - num_bytes_reported)
                     num_bytes_reported = num_bytes_written
 
-            @retry(n_attempts=5, base_delay=0.1, attempt_timeout=None)
+            @retry(n_attempts=5, base_delay=0.5, jitter=1.0, attempt_timeout=None)
             async def attempt() -> int:
                 # Every attempt writes into exactly this slice, so a retry after a rejected
                 # response overwrites everything the rejected attempt wrote.

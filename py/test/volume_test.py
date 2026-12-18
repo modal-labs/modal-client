@@ -1196,6 +1196,37 @@ async def test_volume_read_file_into_fileobj_cancels_siblings(monkeypatch, servi
             assert output.late_writes == 0
 
 
+@pytest.mark.parametrize("into_fileobj", [False, True])
+@pytest.mark.asyncio
+async def test_volume_download_retries_stalled_tls_handshake(monkeypatch, servicer, client, into_fileobj):
+    monkeypatch.setenv("MODAL_VOLUME_BLOCK_READ_TIMEOUT", "0.2")
+    monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 2)
+    connections = 0
+
+    async def stall_handshake(reader, writer):
+        nonlocal connections
+        connections += 1
+        try:
+            await reader.read()
+        finally:
+            writer.close()
+
+    async with await asyncio.start_server(stall_handshake, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"https://127.0.0.1:{port}/block"
+        async with modal.Volume.ephemeral(client=client) as vol, asyncio.timeout(5):
+            with servicer.intercept() as ctx:
+                ctx.add_response("VolumeGetFile2", api_pb2.VolumeGetFile2Response(get_urls=[url], size=1, len=1))
+                with pytest.raises(asyncio.TimeoutError):
+                    if into_fileobj:
+                        await vol.read_file_into_fileobj.aio("foo.bin", io.BytesIO())
+                    else:
+                        async for _ in vol.read_file.aio("foo.bin"):
+                            pytest.fail("A failed handshake cannot deliver file data")
+                assert len(ctx.get_requests("VolumeGetFile2")) == 1
+    assert connections == 2
+
+
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.asyncio
 async def test_volume_read_file_into_fileobj_read_timeout(monkeypatch, servicer, client, version):

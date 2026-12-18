@@ -6,6 +6,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Python
 
+- Volume downloads apply `MODAL_VOLUME_BLOCK_READ_TIMEOUT` to socket connection setup as well as read inactivity, and randomize the delay between block retries.
 - `modal shell <image-id>` starts a PowerShell session when the Image runs Windows Server. `--add-local`, `--cloud`, and `--gpu` are not supported with such an Image.
 
 ## JS
