@@ -30,9 +30,11 @@ from grpclib.health.v1.health_pb2 import HealthCheckRequest, HealthCheckResponse
 from grpclib.server import Server
 
 import modal
+import modal._utils.grpc_utils as grpc_utils
 from modal import __version__
 from modal._utils.async_utils import synchronize_api
 from modal._utils.grpc_utils import (
+    DEFAULT_MAX_RETRIES,
     ConnectionManager,
     CustomProtoStatusDetailsCodec,
     ModalChannel,
@@ -230,24 +232,23 @@ async def test_retry_transient_errors(servicer, client):
     def wrap_grpc_error(status):
         return [GRPCError(s, "foobar") for s in status]
 
-    # Fail 3 times -> should still succeed
-    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * 3)
+    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * DEFAULT_MAX_RETRIES)
     await wrapped_blob_create.aio(req)
     assert servicer.blob_create_metadata.get("x-idempotency-key")
-    assert servicer.blob_create_metadata.get("x-retry-attempt") == "3"
+    assert servicer.blob_create_metadata.get("x-retry-attempt") == str(DEFAULT_MAX_RETRIES)
 
-    # Fail 4 times -> should fail
-    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * 4)
+    # One failure more than the retry budget -> should fail
+    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * (DEFAULT_MAX_RETRIES + 1))
     with pytest.raises(GRPCError):
         await wrapped_blob_create.aio(req)
     assert servicer.blob_create_metadata.get("x-idempotency-key")
-    assert servicer.blob_create_metadata.get("x-retry-attempt") == "3"
+    assert servicer.blob_create_metadata.get("x-retry-attempt") == str(DEFAULT_MAX_RETRIES)
 
-    # Fail 5 times, but set max_retries to infinity
-    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * 5)
+    # Fail more times than the budget, but set max_retries to infinity
+    servicer.fail_blob_create = wrap_grpc_error([Status.UNAVAILABLE] * (DEFAULT_MAX_RETRIES + 2))
     assert await wrapped_blob_create.aio(req, retry=Retry(max_retries=None, base_delay=0))
     assert servicer.blob_create_metadata.get("x-idempotency-key")
-    assert servicer.blob_create_metadata.get("x-retry-attempt") == "5"
+    assert servicer.blob_create_metadata.get("x-retry-attempt") == str(DEFAULT_MAX_RETRIES + 2)
 
     # Not a transient error.
     servicer.fail_blob_create = wrap_grpc_error([Status.PERMISSION_DENIED])
@@ -399,6 +400,29 @@ async def test_retry_last_attempt_failing_after_total_timeout_raises_timeout_err
             await client.stub.BlobCreate(req, retry=Retry(max_retries=0, total_timeout=0.1))
         assert isinstance(exc_info.value.final_exception, ServiceError)
         assert len(ctx.get_requests("BlobCreate")) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_transient_errors_jitter(servicer, client, monkeypatch):
+    @synchronize_api
+    async def wrapped_blob_create(req, **kwargs):
+        return await client._stub.BlobCreate(req, **kwargs)
+
+    req = api_pb2.BlobCreateRequest()
+    sample = mock.Mock(return_value=0.0)
+    monkeypatch.setattr(grpc_utils, "uniform", sample)
+
+    # Only the sampled sleeps fit within the deadline.
+    servicer.fail_blob_create = [GRPCError(Status.UNAVAILABLE)] * 3
+    await wrapped_blob_create.aio(req, retry=Retry(base_delay=10, max_delay=30, total_timeout=5))
+    assert servicer.blob_create_metadata.get("x-retry-attempt") == "3"
+    assert sample.call_args_list == [mock.call(0, 10), mock.call(0, 20), mock.call(0, 30)]
+
+    sample.reset_mock()
+    servicer.fail_blob_create = [GRPCError(Status.UNAVAILABLE)]
+    with pytest.raises(RetryTimeoutError):
+        await wrapped_blob_create.aio(req, retry=Retry(base_delay=10, max_delay=30, total_timeout=5, jitter=False))
+    sample.assert_not_called()
 
 
 @pytest.mark.asyncio

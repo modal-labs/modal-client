@@ -5727,7 +5727,7 @@ def test_sandbox_set_outbound_policy_stops_waiting_for_a_starting_sandbox(app, s
             sb.set_outbound_policy(modal.OutboundPolicy(routes=[modal.OutboundRoute.any()]))
 
     # The client's usual retries, and no more.
-    assert len(ctx.get_requests("SandboxSetOutboundPolicyV2")) == 4
+    assert len(ctx.get_requests("SandboxSetOutboundPolicyV2")) == DEFAULT_MAX_RETRIES + 1
 
 
 @pytest.mark.parametrize(
@@ -5750,7 +5750,7 @@ def test_sandbox_set_outbound_policy_surfaces_a_failure_on_a_running_sandbox(
             sb.set_outbound_policy(modal.OutboundPolicy(routes=[modal.OutboundRoute.any()]))
 
     # Only the client's usual retries: a failure on a running Sandbox isn't waited out.
-    assert len(ctx.get_requests("SandboxSetOutboundPolicyV2")) == 4
+    assert len(ctx.get_requests("SandboxSetOutboundPolicyV2")) == DEFAULT_MAX_RETRIES + 1
 
 
 @pytest.mark.parametrize(

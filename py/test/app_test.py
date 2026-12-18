@@ -15,6 +15,7 @@ from modal import App, Image, Sandbox, Secret, Volume, enable_output, fastapi_en
 from modal._functions import _Function
 from modal._partial_function import _parse_custom_domains
 from modal._utils.async_utils import synchronizer
+from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
 from modal.client import _Client
 from modal.cls import _Cls
 from modal.exception import ExecutionError, InternalError, InvalidError, NotFoundError, ResourceExhaustedError
@@ -215,7 +216,7 @@ def test_create_object_internal_exception(servicer, client):
                 with app.run(client=client):
                     pass
 
-    assert len(ctx.get_requests("FunctionCreate")) == 4  # some retries are applied to internal errors
+    assert len(ctx.get_requests("FunctionCreate")) == DEFAULT_MAX_RETRIES + 1
     assert len(ctx.get_requests("AppClientDisconnect")) == 1
 
 

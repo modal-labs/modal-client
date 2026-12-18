@@ -15,6 +15,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
+from random import uniform
 from typing import Any, Optional, TypeVar, Union
 
 import grpclib.client
@@ -316,7 +317,7 @@ def is_closed_connection_error(exc: BaseException) -> bool:
 
 
 SERVER_RETRY_WARNING_TIME_INTERVAL = 30.0
-DEFAULT_MAX_RETRIES = 3
+DEFAULT_MAX_RETRIES = 5
 GRPC_KEEPALIVE_TIME_SECS = 30.0
 GRPC_KEEPALIVE_TIMEOUT_SECS = 10.0
 GRPC_WINDOW_SIZE = 64 * 1024 * 1024  # 64 MiB
@@ -621,7 +622,7 @@ async def unary_stream(
 @dataclass(frozen=True)
 class Retry:
     base_delay: float = 0.1
-    max_delay: float = 1
+    max_delay: float = 3
     delay_factor: float = 2
     max_retries: int | None = DEFAULT_MAX_RETRIES
     additional_status_codes: list = field(default_factory=list)
@@ -629,6 +630,7 @@ class Retry:
     total_timeout: float | None = None  # timeout for the entire function call
     attempt_timeout_floor: float = 2.0  # always have at least this much timeout (only for total_timeout)
     warning_message: RetryWarningMessage | None = None
+    jitter: bool = True
 
 
 class RetryTimeoutError(ModalTimeoutError):
@@ -850,9 +852,10 @@ async def _retry_transient_errors(
             if isinstance(exc, GRPCError) and exc.status not in status_codes:
                 raise exc
             max_retries_reached = retry.max_retries is not None and n_retries >= retry.max_retries
+            sleep_s = uniform(0, delay) if retry.jitter else delay
             total_deadline_reached = total_deadline is not None and (
                 time.time() >= total_deadline
-                or (not max_retries_reached and time.time() + delay + retry.attempt_timeout_floor >= total_deadline)
+                or (not max_retries_reached and time.time() + sleep_s + retry.attempt_timeout_floor >= total_deadline)
             )
             final_attempt = max_retries_reached or total_deadline_reached
 
@@ -862,7 +865,7 @@ async def _retry_transient_errors(
                     final_attempt,
                     fn.name,
                     n_retries,
-                    delay,
+                    sleep_s,
                     idempotency_key,
                     time.monotonic() - attempt_started_at,
                     total_deadline_reached=total_deadline_reached,
@@ -878,7 +881,7 @@ async def _retry_transient_errors(
             ):
                 logger.warning(retry.warning_message.message)
 
-            await asyncio.sleep(delay)
+            await asyncio.sleep(sleep_s)
             delay = min(delay * retry.delay_factor, retry.max_delay)
 
 

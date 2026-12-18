@@ -37,7 +37,7 @@ from modal._serialization import (
     serialize_data_format,
     serialize_proto_params,
 )
-from modal._utils import async_utils
+from modal._utils import async_utils, grpc_utils
 from modal._utils.async_utils import synchronize_api
 from modal._utils.blob_utils import (
     MAX_ASYNC_OBJECT_SIZE_BYTES,
@@ -2038,6 +2038,8 @@ def test_container_heartbeat_survives_grpc_deadlines(
     servicer, caplog, monkeypatch, deployed_support_function_definitions
 ):
     monkeypatch.setattr("modal._runtime.container_io_manager.HEARTBEAT_INTERVAL", 0.01)
+    # Retry backoff would otherwise decide how many heartbeat attempts fit into the container's lifetime.
+    monkeypatch.setattr(grpc_utils, "uniform", lambda a, b: 0.0)
     num_heartbeats = 0
 
     async def heartbeat_responder(servicer, stream):
@@ -2061,7 +2063,7 @@ def test_container_heartbeat_survives_grpc_deadlines(
         loop_iteration_failures > 1
     )  # one occurence per failing `retry_transient_errors()`, so fewer than the number of failing requests!
     assert loop_iteration_failures < num_heartbeats
-    assert num_heartbeats > 4  # more than the default number of retries per heartbeat attempt + 1
+    assert num_heartbeats > grpc_utils.DEFAULT_MAX_RETRIES + 1
 
 
 @skip_github_non_linux
