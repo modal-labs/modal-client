@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,128 +27,198 @@ const (
 	validV2SandboxID = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAV"
 )
 
+// mockAppAndImage hydrates an App and an Image through mock, for passing to
+// Sandboxes.Create.
+func mockAppAndImage(t *testing.T, mock *grpcmock.MockClient) (*modal.App, *modal.Image) {
+	t.Helper()
+	g := gomega.NewWithT(t)
+	grpcmock.HandleUnary(mock, "AppGetOrCreate",
+		func(req *pb.AppGetOrCreateRequest) (*pb.AppGetOrCreateResponse, error) {
+			return pb.AppGetOrCreateResponse_builder{AppId: "ap-123"}.Build(), nil
+		})
+	grpcmock.HandleUnary(mock, "ImageFromId",
+		func(req *pb.ImageFromIdRequest) (*pb.ImageFromIdResponse, error) {
+			return pb.ImageFromIdResponse_builder{ImageId: req.GetImageId()}.Build(), nil
+		})
+	app, err := mock.Apps.FromName(t.Context(), "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	image, err := mock.Images.FromID(t.Context(), "im-123", nil)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	return app, image
+}
+
+// handleSandboxCreate expects a SandboxCreateV2 call, passes its request to
+// check if given, and creates validV2SandboxID.
+func handleSandboxCreate(mock *grpcmock.MockClient, check func(*pb.SandboxCreateV2Request)) {
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			if check != nil {
+				check(req)
+			}
+			return pb.SandboxCreateV2Response_builder{SandboxId: validV2SandboxID}.Build(), nil
+		})
+}
+
+// createFakeWorkerSandbox creates a Sandbox with params whose task is served
+// by a fake worker, passing the SandboxCreateV2 request to check if given.
+func createFakeWorkerSandbox(t *testing.T, opts fakeWorkerOpts, params *modal.SandboxCreateParams, check func(*pb.SandboxCreateV2Request)) (*fakeWorkerRouter, *modal.Sandbox, *grpcmock.MockClient) {
+	t.Helper()
+	g := gomega.NewWithT(t)
+	router, listener, _, mock := startFakeWorkerWithClient(t, opts)
+	app, image := mockAppAndImage(t, mock)
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			if check != nil {
+				check(req)
+			}
+			return pb.SandboxCreateV2Response_builder{
+				SandboxId: fakeWorkerSandboxID,
+				TaskId:    fakeWorkerTaskID,
+				CommandRouterAccess: pb.CommandRouterAccess_builder{
+					Url: "https://" + listener.Addr().String(),
+					Jwt: mockRouterJWT(),
+				}.Build(),
+			}.Build(), nil
+		})
+	sb, err := mock.Sandboxes.Create(t.Context(), app, image, params)
+	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	return router, sb, mock
+}
+
+func handleSandboxWait(mock *grpcmock.MockClient, result *pb.GenericResult) {
+	grpcmock.HandleUnary(mock, "SandboxWaitV2",
+		func(req *pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
+			return pb.SandboxWaitResponse_builder{Result: result}.Build(), nil
+		})
+}
+
+func handleSandboxTerminate(g *gomega.WithT, mock *grpcmock.MockClient) {
+	grpcmock.HandleUnary(mock, "SandboxTerminateV2",
+		func(req *pb.SandboxTerminateRequest) (*pb.SandboxTerminateResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(validV2SandboxID))
+			return pb.SandboxTerminateResponse_builder{}.Build(), nil
+		})
+}
+
+// handleSandboxListPage expects a list of appID's Sandboxes filtered by tags,
+// and returns sandboxIDs.
+func handleSandboxListPage(g *gomega.WithT, mock *grpcmock.MockClient, appID string, tags map[string]string, sandboxIDs ...string) {
+	grpcmock.HandleUnary(mock, "SandboxListPage",
+		func(req *pb.SandboxListPageRequest) (*pb.SandboxListPageResponse, error) {
+			g.Expect(req.GetAppId()).To(gomega.Equal(appID))
+			g.Expect(sandboxTagMap(req.GetTags())).To(gomega.Equal(tags))
+			entries := make([]*pb.SandboxEntry, 0, len(sandboxIDs))
+			for _, id := range sandboxIDs {
+				entries = append(entries, pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: id}.Build()}.Build())
+			}
+			return pb.SandboxListPageResponse_builder{Sandboxes: entries}.Build(), nil
+		})
+}
+
+func sandboxTagMap(tags []*pb.SandboxTag) map[string]string {
+	if len(tags) == 0 {
+		return nil
+	}
+	m := make(map[string]string, len(tags))
+	for _, tag := range tags {
+		m[tag.GetTagName()] = tag.GetTagValue()
+	}
+	return m
+}
+
+func execExitCode(code int32) *pb.TaskExecWaitResponse {
+	return pb.TaskExecWaitResponse_builder{Code: proto.Int32(code)}.Build()
+}
+
 func TestCreateOneSandbox(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
 
 	// The readiness probe gives the test something to wait on, so that
 	// terminating the Sandbox does not race with its startup.
 	probe, err := modal.NewExecProbe([]string{"true"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ReadinessProbe: probe})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	_, sb, mock := createFakeWorkerSandbox(t, fakeWorkerOpts{}, &modal.SandboxCreateParams{ReadinessProbe: probe},
+		func(req *pb.SandboxCreateV2Request) {
+			g.Expect(req.GetDefinition().GetReadinessProbe().GetExecCommand().GetArgv()).To(gomega.Equal([]string{"true"}))
+		})
 	g.Expect(sb.SandboxID).ShouldNot(gomega.BeEmpty())
 	g.Expect(sb.WaitUntilReady(ctx, time.Minute, nil)).Should(gomega.Succeed())
 
+	handleSandboxWait(mock, pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_TERMINATED}.Build())
 	exitcode, err := sb.Terminate(ctx, &modal.SandboxTerminateParams{Wait: true})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(exitcode).To(gomega.Equal(137))
 }
 
 func TestCreateOneSandboxTerminateWaitWorks(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
 
 	// The readiness probe gives the test something to wait on, so that
 	// terminating the Sandbox does not race with its startup.
 	probe, err := modal.NewExecProbe([]string{"true"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ReadinessProbe: probe})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	_, sb, mock := createFakeWorkerSandbox(t, fakeWorkerOpts{}, &modal.SandboxCreateParams{ReadinessProbe: probe}, nil)
 	g.Expect(sb.SandboxID).ShouldNot(gomega.BeEmpty())
 	g.Expect(sb.WaitUntilReady(ctx, time.Minute, nil)).Should(gomega.Succeed())
 
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
+	handleSandboxWait(mock, pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_TERMINATED}.Build())
 	exitcode, err := sb.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(exitcode).To(gomega.Equal(137))
 }
 
 func TestPassCatToStdin(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
-	ctx := t.Context()
-	tc := newTestClient(t)
+	input := "this is input that should be mirrored by cat"
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	router, sb, _ := createFakeWorkerSandbox(t, fakeWorkerOpts{output: []byte(input), outputEOF: true},
+		&modal.SandboxCreateParams{Command: []string{"cat"}},
+		func(req *pb.SandboxCreateV2Request) {
+			g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"cat"}))
+		})
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Command: []string{"cat"}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	_, err = sb.Stdin.Write([]byte("this is input that should be mirrored by cat"))
+	_, err := sb.Stdin.Write([]byte(input))
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	err = sb.Stdin.Close()
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	router.mu.Lock()
+	g.Expect(string(router.sandboxStdin)).To(gomega.Equal(input))
+	router.mu.Unlock()
 
 	output, err := io.ReadAll(sb.Stdout)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(output)).To(gomega.Equal("this is input that should be mirrored by cat"))
+	g.Expect(string(output)).To(gomega.Equal(input))
 }
 
 func TestIgnoreLargeStdout(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("python:3.13-alpine", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"python", "-c", `print("a" * 1_000_000)`}, &modal.SandboxExecParams{Stdout: modal.Ignore})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(router.lastExecStart().GetStdoutConfig()).To(gomega.Equal(pb.TaskExecStdoutConfig_TASK_EXEC_STDOUT_CONFIG_DEVNULL))
 
 	buf, err := io.ReadAll(p.Stdout)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(len(buf)).To(gomega.Equal(0)) // Stdout is ignored
 
-	// Stdout should be consumed after cancel, without blocking the process.
 	exitCode, err := p.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(exitCode).To(gomega.Equal(0))
 }
 
 func TestSandboxExecWaitSignal(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{execExit: pb.TaskExecWaitResponse_builder{Signal: proto.Int32(9)}.Build()})
 
 	// The shell kills itself with SIGKILL (9); wait() should return 128 + 9 = 137.
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "kill -9 $$"}, nil)
@@ -163,62 +232,64 @@ func TestSandboxCreateOptions(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		def := req.GetDefinition()
+		g.Expect(def.GetEntrypointArgs()).To(gomega.Equal([]string{"echo", "hello, params"}))
+		g.Expect(def.GetCloudProviderStr()).To(gomega.Equal("aws"))
+		g.Expect(def.GetSchedulerPlacement().GetRegions()).To(gomega.Equal([]string{"us-east-1", "us-west-2"}))
+		g.Expect(def.GetVerbose()).To(gomega.BeTrue())
 	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"echo", "hello, params"},
 		Cloud:   "aws",
 		Regions: []string{"us-east-1", "us-west-2"},
 		Verbose: true,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 	g.Expect(sb.SandboxID).Should(gomega.HavePrefix("sb-"))
 
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetCloudProviderStr()).To(gomega.Equal("invalid-cloud"))
+			return nil, status.Error(codes.InvalidArgument, "invalid cloud")
+		})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Cloud: "invalid-cloud",
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("InvalidArgument"))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetSchedulerPlacement().GetRegions()).To(gomega.Equal([]string{"invalid-region"}))
+			return nil, status.Error(codes.InvalidArgument, "invalid region")
+		})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Regions: []string{"invalid-region"},
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("InvalidArgument"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExecOptions(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{output: []byte("/tmp\n"), outputEOF: true, execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"pwd"}, &modal.SandboxExecParams{
 		Workdir: "/tmp",
 		Timeout: 5 * time.Second,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	req := router.lastExecStart()
+	g.Expect(req.GetCommandArgs()).To(gomega.Equal([]string{"pwd"}))
+	g.Expect(req.GetWorkdir()).To(gomega.Equal("/tmp"))
+	g.Expect(req.GetTimeoutSecs()).To(gomega.Equal(uint32(5)))
 
 	output, err := io.ReadAll(p.Stdout)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -233,48 +304,49 @@ func TestSandboxWithVolume(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
+	grpcmock.HandleUnary(mock, "VolumeGetOrCreate",
+		func(req *pb.VolumeGetOrCreateRequest) (*pb.VolumeGetOrCreateResponse, error) {
+			g.Expect(req.GetDeploymentName()).To(gomega.Equal("libmodal-test-sandbox-volume"))
+			return pb.VolumeGetOrCreateResponse_builder{VolumeId: "vo-123"}.Build(), nil
+		})
+	volume, err := mock.Volumes.FromName(ctx, "libmodal-test-sandbox-volume", &modal.VolumeFromNameParams{
 		CreateIfMissing: true,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	volume, err := tc.Volumes.FromName(ctx, "libmodal-test-sandbox-volume", &modal.VolumeFromNameParams{
-		CreateIfMissing: true,
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		mounts := req.GetDefinition().GetVolumeMounts()
+		g.Expect(mounts).To(gomega.HaveLen(1))
+		g.Expect(mounts[0].GetVolumeId()).To(gomega.Equal("vo-123"))
+		g.Expect(mounts[0].GetMountPath()).To(gomega.Equal("/mnt/test"))
+		g.Expect(mounts[0].GetReadOnly()).To(gomega.BeFalse())
 	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"echo", "volume test"},
 		Volumes: map[string]*modal.Volume{
 			"/mnt/test": volume,
 		},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxWithReadOnlyVolume(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
-	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	volume, err := tc.Volumes.FromName(ctx, "libmodal-test-sandbox-volume", &modal.VolumeFromNameParams{
+	grpcmock.HandleUnary(mock, "VolumeGetOrCreate",
+		func(req *pb.VolumeGetOrCreateRequest) (*pb.VolumeGetOrCreateResponse, error) {
+			return pb.VolumeGetOrCreateResponse_builder{VolumeId: "vo-123"}.Build(), nil
+		})
+	volume, err := mock.Volumes.FromName(ctx, "libmodal-test-sandbox-volume", &modal.VolumeFromNameParams{
 		CreateIfMissing: true,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -282,167 +354,131 @@ func TestSandboxWithReadOnlyVolume(t *testing.T) {
 	trueVal := true
 	readOnlyVolume := volume.WithMountOptions(&modal.VolumeMountOptionsParams{ReadOnly: &trueVal})
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		mounts := req.GetDefinition().GetVolumeMounts()
+		g.Expect(mounts).To(gomega.HaveLen(1))
+		g.Expect(mounts[0].GetVolumeId()).To(gomega.Equal("vo-123"))
+		g.Expect(mounts[0].GetReadOnly()).To(gomega.BeTrue())
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"sh", "-c", "echo 'test' > /mnt/test/test.txt"},
 		Volumes: map[string]*modal.Volume{
 			"/mnt/test": readOnlyVolume,
 		},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(1))
-
-	stderr, err := io.ReadAll(sb.Stderr)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(stderr)).Should(gomega.ContainSubstring("Read-only file system"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxWithSubPathVolume(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
-	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	volume, err := tc.Volumes.Ephemeral(ctx, nil)
+	grpcmock.HandleUnary(mock, "VolumeGetOrCreate",
+		func(req *pb.VolumeGetOrCreateRequest) (*pb.VolumeGetOrCreateResponse, error) {
+			g.Expect(req.GetObjectCreationType()).To(gomega.Equal(pb.ObjectCreationType_OBJECT_CREATION_TYPE_EPHEMERAL))
+			return pb.VolumeGetOrCreateResponse_builder{VolumeId: "vo-123"}.Build(), nil
+		})
+	volume, err := mock.Volumes.Ephemeral(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	defer volume.CloseEphemeral()
 
 	subPath := "/scoped"
 	subPathVolume := volume.WithMountOptions(&modal.VolumeMountOptionsParams{SubPath: &subPath})
 
-	// Write a marker file into the sub-path-mounted volume.
-	writer, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		mounts := req.GetDefinition().GetVolumeMounts()
+		g.Expect(mounts).To(gomega.HaveLen(1))
+		g.Expect(mounts[0].GetVolumeId()).To(gomega.Equal("vo-123"))
+		g.Expect(mounts[0].GetMountPath()).To(gomega.Equal("/mnt/sub"))
+		g.Expect(mounts[0].GetSubPath()).To(gomega.Equal("/scoped"))
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"sh", "-c", "echo subpath-works > /mnt/sub/marker.txt"},
 		Volumes: map[string]*modal.Volume{
 			"/mnt/sub": subPathVolume,
 		},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, writer)
 
-	exitCode, err := writer.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
-	// Mount the same volume at the root and verify the file landed under the sub-path.
-	reader, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	// The same Volume mounted without options mounts its root.
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		mounts := req.GetDefinition().GetVolumeMounts()
+		g.Expect(mounts).To(gomega.HaveLen(1))
+		g.Expect(mounts[0].GetVolumeId()).To(gomega.Equal("vo-123"))
+		g.Expect(mounts[0].GetMountPath()).To(gomega.Equal("/mnt/full"))
+		g.Expect(mounts[0].HasSubPath()).To(gomega.BeFalse())
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"cat", "/mnt/full/scoped/marker.txt"},
 		Volumes: map[string]*modal.Volume{
 			"/mnt/full": volume,
 		},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, reader)
 
-	exitCode, err = reader.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
-	stdout, err := io.ReadAll(reader.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(strings.TrimSpace(string(stdout))).Should(gomega.Equal("subpath-works"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxReloadVolumes(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	router, _, sb := startFakeWorker(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	err := sb.ReloadVolumes(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	volume, err := tc.Volumes.Ephemeral(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer volume.CloseEphemeral()
-
-	ls := func(sb *modal.Sandbox) []string {
-		p, err := sb.Exec(ctx, []string{"ls", "-1", "/volume"}, nil)
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		out, err := io.ReadAll(p.Stdout)
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		exitCode, err := p.Wait(ctx, nil)
-		g.Expect(err).ShouldNot(gomega.HaveOccurred())
-		g.Expect(exitCode).Should(gomega.Equal(0))
-		return strings.Fields(string(out))
-	}
-
-	sb1, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command: []string{"sleep", "120"},
-		Volumes: map[string]*modal.Volume{"/volume": volume},
-	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb1)
-
-	sb2, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command: []string{"sleep", "120"},
-		Volumes: map[string]*modal.Volume{"/volume": volume},
-	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb2)
-
-	g.Expect(ls(sb1)).Should(gomega.BeEmpty())
-	g.Expect(ls(sb2)).Should(gomega.BeEmpty())
-
-	// Touch a file from sb1.
-	p, err := sb1.Exec(ctx, []string{"touch", "/volume/test.txt"}, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	exitCode, err := p.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-	g.Expect(ls(sb1)).Should(gomega.ConsistOf("test.txt"))
-	g.Expect(ls(sb2)).Should(gomega.BeEmpty())
-
-	// Reloading sb1 commits its write to the volume; sb2 is unaffected
-	// until it reloads too. The reload is synchronous, so the committed
-	// state is observable as soon as the call returns.
-	err = sb1.ReloadVolumes(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(ls(sb1)).Should(gomega.ConsistOf("test.txt"))
-	g.Expect(ls(sb2)).Should(gomega.BeEmpty())
-
-	// sb2 sees the file only after it reloads.
-	err = sb2.ReloadVolumes(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(ls(sb1)).Should(gomega.ConsistOf("test.txt"))
-	g.Expect(ls(sb2)).Should(gomega.ConsistOf("test.txt"))
+	router.mu.Lock()
+	defer router.mu.Unlock()
+	g.Expect(router.reloads).To(gomega.HaveLen(1))
+	g.Expect(router.reloads[0].GetTaskId()).To(gomega.Equal(fakeWorkerTaskID))
 }
 
 func TestSandboxWithTunnels(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		ports := req.GetDefinition().GetOpenPorts().GetPorts()
+		g.Expect(ports).To(gomega.HaveLen(2))
+		g.Expect(ports[0].GetPort()).To(gomega.Equal(uint32(8443)))
+		g.Expect(ports[0].GetUnencrypted()).To(gomega.BeFalse())
+		g.Expect(ports[1].GetPort()).To(gomega.Equal(uint32(8080)))
+		g.Expect(ports[1].GetUnencrypted()).To(gomega.BeTrue())
 	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command:          []string{"cat"},
 		EncryptedPorts:   []int{8443},
 		UnencryptedPorts: []int{8080},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
 	g.Expect(sb.SandboxID).Should(gomega.HavePrefix("sb-"))
 
+	grpcmock.HandleUnary(mock, "SandboxGetTunnelsV2",
+		func(req *pb.SandboxGetTunnelsRequest) (*pb.SandboxGetTunnelsResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(validV2SandboxID))
+			g.Expect(req.GetTimeout()).To(gomega.Equal(float32(30)))
+			return pb.SandboxGetTunnelsResponse_builder{
+				Tunnels: []*pb.TunnelData{
+					pb.TunnelData_builder{ContainerPort: 8443, Host: "abc.modal.host", Port: 443}.Build(),
+					pb.TunnelData_builder{
+						ContainerPort:   8080,
+						Host:            "def.modal.host",
+						Port:            443,
+						UnencryptedHost: proto.String("r1.modal.host"),
+						UnencryptedPort: proto.Uint32(40000),
+					}.Build(),
+				},
+			}.Build(), nil
+		})
 	tunnels, err := sb.Tunnels(ctx, 30*time.Second, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
@@ -467,46 +503,49 @@ func TestSandboxWithTunnels(t *testing.T) {
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(tcpHost).Should(gomega.Equal(unencryptedTunnel.UnencryptedHost))
 	g.Expect(tcpPort).Should(gomega.Equal(unencryptedTunnel.UnencryptedPort))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestCreateSandboxWithSecrets(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	secret, err := tc.Secrets.FromName(ctx, "libmodal-test-secret", &modal.SecretFromNameParams{RequiredKeys: []string{"c"}})
+	grpcmock.HandleUnary(mock, "SecretGetOrCreate",
+		func(req *pb.SecretGetOrCreateRequest) (*pb.SecretGetOrCreateResponse, error) {
+			g.Expect(req.GetDeploymentName()).To(gomega.Equal("libmodal-test-secret"))
+			g.Expect(req.GetRequiredKeys()).To(gomega.Equal([]string{"c"}))
+			return pb.SecretGetOrCreateResponse_builder{SecretId: "st-123"}.Build(), nil
+		})
+	secret, err := mock.Secrets.FromName(ctx, "libmodal-test-secret", &modal.SecretFromNameParams{RequiredKeys: []string{"c"}})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	app, image := mockAppAndImage(t, mock)
+
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(secretSourceValues(req.GetSecretSources())).To(gomega.Equal([]any{"st-123"}))
+		g.Expect(req.GetDefinition().GetSecretIds()).To(gomega.Equal([]string{"st-123"}))
+		g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"printenv", "c"}))
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Secrets: []*modal.Secret{secret}, Command: []string{"printenv", "c"}})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Secrets: []*modal.Secret{secret}, Command: []string{"printenv", "c"}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(output)).To(gomega.Equal("hello world\n"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxPollAndReturnCode(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	router, sb, mock := createFakeWorkerSandbox(t, fakeWorkerOpts{}, &modal.SandboxCreateParams{Command: []string{"cat"}}, nil)
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Command: []string{"cat"}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
+	grpcmock.HandleUnary(mock, "SandboxWaitV2",
+		func(req *pb.SandboxWaitRequest) (*pb.SandboxWaitResponse, error) {
+			g.Expect(req.GetTimeout()).To(gomega.Equal(float32(0)))
+			return pb.SandboxWaitResponse_builder{}.Build(), nil
+		})
 	pollResult, err := sb.Poll(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(pollResult).Should(gomega.BeNil())
@@ -516,7 +555,11 @@ func TestSandboxPollAndReturnCode(t *testing.T) {
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	err = sb.Stdin.Close()
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	router.mu.Lock()
+	g.Expect(string(router.sandboxStdin)).To(gomega.Equal("hello, Sandbox"))
+	router.mu.Unlock()
 
+	handleSandboxWait(mock, pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build())
 	waitResult, err := sb.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(waitResult).To(gomega.Equal(0))
@@ -531,19 +574,16 @@ func TestSandboxPollAfterFailure(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"sh", "-c", "exit 42"},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
+	handleSandboxWait(mock, pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_FAILURE, Exitcode: 42}.Build())
 	waitResult, err := sb.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(waitResult).To(gomega.Equal(42))
@@ -552,95 +592,93 @@ func TestSandboxPollAfterFailure(t *testing.T) {
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(pollResult).ShouldNot(gomega.BeNil())
 	g.Expect(*pollResult).To(gomega.Equal(42))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestCreateSandboxWithNetworkAccessParams(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		networkAccess := req.GetDefinition().GetNetworkAccess()
+		g.Expect(networkAccess.GetNetworkAccessType()).To(gomega.Equal(pb.NetworkAccess_ALLOWLIST))
+		g.Expect(networkAccess.GetAllowedCidrs()).To(gomega.Equal([]string{"10.0.0.0/8", "192.168.0.0/16"}))
 	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command:               []string{"echo", "hello, network access"},
 		BlockNetwork:          false,
 		OutboundCIDRAllowlist: &modal.Allowlist{Entries: []string{"10.0.0.0/8", "192.168.0.0/16"}}, //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
 	g.Expect(sb).ShouldNot(gomega.BeNil())
 	g.Expect(sb.SandboxID).Should(gomega.HavePrefix("sb-"))
 
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetNetworkAccess().GetAllowedCidrs()).To(gomega.Equal([]string{"not-an-ip/8"}))
+			return nil, status.Error(codes.InvalidArgument, "Invalid CIDR (outbound IPv4): not-an-ip/8")
+		})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		BlockNetwork:          false,
 		OutboundCIDRAllowlist: &modal.Allowlist{Entries: []string{"not-an-ip/8"}}, //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("Invalid CIDR (outbound IPv4): not-an-ip/8"))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		BlockNetwork:          true,
 		OutboundCIDRAllowlist: &modal.Allowlist{Entries: []string{"10.0.0.0/8"}}, //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("OutboundCIDRAllowlist cannot be used when BlockNetwork is enabled"))
 
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestCreateSandboxWithDomainAllowlist(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{
-		CreateIfMissing: true,
-	})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
 	// Domain-only allowlist.
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		networkAccess := req.GetDefinition().GetNetworkAccess()
+		g.Expect(networkAccess.GetNetworkAccessType()).To(gomega.Equal(pb.NetworkAccess_ALLOWLIST))
+		g.Expect(networkAccess.GetAllowedDomains()).To(gomega.Equal([]string{"example.com", "*.github.com"}))
+		g.Expect(networkAccess.GetAllowedCidrs()).To(gomega.BeEmpty())
+	})
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command:                 []string{"echo", "hello, domain allowlist"},
 		OutboundDomainAllowlist: &modal.Allowlist{Entries: []string{"example.com", "*.github.com"}}, //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
 	g.Expect(sb).ShouldNot(gomega.BeNil())
 	g.Expect(sb.SandboxID).Should(gomega.HavePrefix("sb-"))
 
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
 	// Domain + CIDR combined.
-	sb2, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		networkAccess := req.GetDefinition().GetNetworkAccess()
+		g.Expect(networkAccess.GetNetworkAccessType()).To(gomega.Equal(pb.NetworkAccess_ALLOWLIST))
+		g.Expect(networkAccess.GetAllowedDomains()).To(gomega.Equal([]string{"api.example.com"}))
+		g.Expect(networkAccess.GetAllowedCidrs()).To(gomega.Equal([]string{"10.0.0.0/8"}))
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command:                 []string{"echo", "hello, domain+cidr"},
 		OutboundDomainAllowlist: &modal.Allowlist{Entries: []string{"api.example.com"}}, //nolint:staticcheck // tests the deprecated field
 		OutboundCIDRAllowlist:   &modal.Allowlist{Entries: []string{"10.0.0.0/8"}},      //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb2)
-
-	exitCode2, err := sb2.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode2).Should(gomega.Equal(0))
 
 	// Cannot combine with BlockNetwork.
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		BlockNetwork:            true,
 		OutboundDomainAllowlist: &modal.Allowlist{Entries: []string{"example.com"}}, //nolint:staticcheck // tests the deprecated field
 	})
@@ -648,151 +686,124 @@ func TestCreateSandboxWithDomainAllowlist(t *testing.T) {
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("OutboundDomainAllowlist cannot be used when BlockNetwork is enabled"))
 
 	// Invalid domain triggers server-side validation error.
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			g.Expect(req.GetDefinition().GetNetworkAccess().GetAllowedDomains()).To(gomega.Equal([]string{"not a valid domain!"}))
+			return nil, status.Error(codes.InvalidArgument, "invalid domain")
+		})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		OutboundDomainAllowlist: &modal.Allowlist{Entries: []string{"not a valid domain!"}}, //nolint:staticcheck // tests the deprecated field
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExecSecret(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	router, _, sb, mock := startFakeWorkerWithClient(t, fakeWorkerOpts{})
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	grpcmock.HandleUnary(mock, "SecretGetOrCreate",
+		func(req *pb.SecretGetOrCreateRequest) (*pb.SecretGetOrCreateResponse, error) {
+			g.Expect(req.GetDeploymentName()).To(gomega.Equal("libmodal-test-secret"))
+			return pb.SecretGetOrCreateResponse_builder{SecretId: "st-123"}.Build(), nil
+		})
+	secret, err := mock.Secrets.FromName(ctx, "libmodal-test-secret", &modal.SecretFromNameParams{RequiredKeys: []string{"c"}})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	secret, err := tc.Secrets.FromName(ctx, "libmodal-test-secret", &modal.SecretFromNameParams{RequiredKeys: []string{"c"}})
+	secret2, err := mock.Secrets.FromMap(ctx, map[string]string{"d": "3"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	secret2, err := tc.Secrets.FromMap(ctx, map[string]string{"d": "3"}, nil)
+	_, err = sb.Exec(ctx, []string{"printenv", "c", "d"}, &modal.SandboxExecParams{Secrets: []*modal.Secret{secret, secret2}})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	p, err := sb.Exec(ctx, []string{"printenv", "c", "d"}, &modal.SandboxExecParams{Secrets: []*modal.Secret{secret, secret2}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	buf, err := io.ReadAll(p.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(buf)).Should(gomega.Equal("hello world\n3\n"))
+	req := router.lastExecStart()
+	g.Expect(req.GetCommandArgs()).To(gomega.Equal([]string{"printenv", "c", "d"}))
+	g.Expect(secretSourceValues(req.GetSecretSources())).To(gomega.Equal([]any{"st-123", map[string]string{"d": "3"}}))
 }
 
 func TestSandboxModalIdentityTokenUnsetByDefault(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetIncludeOidcIdentityToken()).To(gomega.BeFalse())
+	})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"sh", "-c", "echo ${MODAL_IDENTITY_TOKEN:-UNSET}"},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(strings.TrimSpace(string(output))).To(gomega.Equal("UNSET"))
-
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).To(gomega.Equal(0))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxIncludeOidcIdentityTokenSetsModalIdentityTokenEnv(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetIncludeOidcIdentityToken()).To(gomega.BeTrue())
+	})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command:                  []string{"sh", "-c", "echo ${MODAL_IDENTITY_TOKEN:-UNSET}"},
 		IncludeOidcIdentityToken: true,
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	token := strings.TrimSpace(string(output))
-	g.Expect(token).NotTo(gomega.Equal("UNSET"))
-	g.Expect(token).NotTo(gomega.BeEmpty())
-
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).To(gomega.Equal(0))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxFromId(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
 	g.Expect(sb.SandboxID).ShouldNot(gomega.BeEmpty())
 
-	sbFromID, err := tc.Sandboxes.FromID(ctx, sb.SandboxID, nil)
+	sbFromID, err := mock.Sandboxes.FromID(ctx, sb.SandboxID, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbFromID)
 
 	g.Expect(sbFromID.SandboxID).Should(gomega.Equal(sb.SandboxID))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxWithWorkdir(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"pwd"}))
+		g.Expect(req.GetDefinition().GetWorkdir()).To(gomega.Equal("/tmp"))
+	})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Command: []string{"pwd"},
 		Workdir: "/tmp",
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(output)).To(gomega.Equal("/tmp\n"))
-
-	exitCode, err := sb.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).To(gomega.Equal(0))
-
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Workdir: "relative/path",
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.ContainSubstring("workdir must be an absolute path"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func listSandboxIDs(ctx context.Context, tc *modal.Client, params *modal.SandboxListParams) ([]string, error) {
@@ -810,102 +821,108 @@ func listSandboxIDs(ctx context.Context, tc *modal.Client, params *modal.Sandbox
 	return ids, nil
 }
 
-// Tag reads and tag-filtered lists may briefly return the tags from before a
-// SetTags call, so reads that follow one poll until they see it.
-const (
-	tagReadTimeout = 10 * time.Second
-	tagReadPolling = 100 * time.Millisecond
-)
-
 func TestSandboxSetTagsAndList(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	tags := map[string]string{"test-key": fmt.Sprintf("%d", rand.Int())}
+	tags := map[string]string{"test-key": "test-value"}
 	params := &modal.SandboxListParams{AppID: app.AppID, Tags: tags}
 
-	g.Expect(listSandboxIDs(ctx, tc, params)).To(gomega.BeEmpty())
+	handleSandboxListPage(g, mock, app.AppID, tags)
+	g.Expect(listSandboxIDs(ctx, mock.Client, params)).To(gomega.BeEmpty())
 
+	grpcmock.HandleUnary(mock, "SandboxTagsSetV2",
+		func(req *pb.SandboxTagsSetRequest) (*emptypb.Empty, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sb.SandboxID))
+			g.Expect(sandboxTagMap(req.GetTags())).To(gomega.Equal(tags))
+			return &emptypb.Empty{}, nil
+		})
 	err = sb.SetTags(ctx, tags, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	g.Eventually(func() ([]string, error) { return listSandboxIDs(ctx, tc, params) }).
-		WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
-		Should(gomega.Equal([]string{sb.SandboxID}))
+	handleSandboxListPage(g, mock, app.AppID, tags, sb.SandboxID)
+	g.Expect(listSandboxIDs(ctx, mock.Client, params)).To(gomega.Equal([]string{sb.SandboxID}))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxTags(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
+	grpcmock.HandleUnary(mock, "SandboxTagsGetV2",
+		func(req *pb.SandboxTagsGetRequest) (*pb.SandboxTagsGetResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sb.SandboxID))
+			return pb.SandboxTagsGetResponse_builder{}.Build(), nil
+		})
 	retrievedTagsBefore, err := sb.GetTags(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(retrievedTagsBefore).To(gomega.Equal(map[string]string{}))
 
-	tagA := fmt.Sprintf("%d", rand.Int())
-	tagB := fmt.Sprintf("%d", rand.Int())
-	tagC := fmt.Sprintf("%d", rand.Int())
+	allTags := map[string]string{"key-a": "value-a", "key-b": "value-b", "key-c": "value-c"}
 
-	err = sb.SetTags(ctx, map[string]string{"key-a": tagA, "key-b": tagB, "key-c": tagC}, nil)
+	var stored []*pb.SandboxTag
+	grpcmock.HandleUnary(mock, "SandboxTagsSetV2",
+		func(req *pb.SandboxTagsSetRequest) (*emptypb.Empty, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sb.SandboxID))
+			stored = req.GetTags()
+			return &emptypb.Empty{}, nil
+		})
+	err = sb.SetTags(ctx, allTags, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(sandboxTagMap(stored)).To(gomega.Equal(allTags))
 
-	g.Eventually(func() (map[string]string, error) { return sb.GetTags(ctx, nil) }).
-		WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
-		Should(gomega.Equal(map[string]string{"key-a": tagA, "key-b": tagB, "key-c": tagC}))
+	grpcmock.HandleUnary(mock, "SandboxTagsGetV2",
+		func(req *pb.SandboxTagsGetRequest) (*pb.SandboxTagsGetResponse, error) {
+			return pb.SandboxTagsGetResponse_builder{Tags: stored}.Build(), nil
+		})
+	g.Expect(sb.GetTags(ctx, nil)).To(gomega.Equal(allTags))
 
 	for _, tags := range []map[string]string{
-		{"key-a": tagA},
-		{"key-a": tagA, "key-b": tagB},
+		{"key-a": "value-a"},
+		{"key-a": "value-a", "key-b": "value-b"},
 	} {
 		params := &modal.SandboxListParams{AppID: app.AppID, Tags: tags}
-		g.Eventually(func() ([]string, error) { return listSandboxIDs(ctx, tc, params) }).
-			WithTimeout(tagReadTimeout).WithPolling(tagReadPolling).
-			Should(gomega.Equal([]string{sb.SandboxID}), "tags %v", tags)
+		handleSandboxListPage(g, mock, app.AppID, tags, sb.SandboxID)
+		g.Expect(listSandboxIDs(ctx, mock.Client, params)).To(gomega.Equal([]string{sb.SandboxID}), "tags %v", tags)
 	}
 
-	params := &modal.SandboxListParams{AppID: app.AppID, Tags: map[string]string{"key-a": tagA, "key-b": tagB, "key-d": "not-set"}}
-	g.Expect(listSandboxIDs(ctx, tc, params)).To(gomega.BeEmpty())
+	unmatched := map[string]string{"key-a": "value-a", "key-b": "value-b", "key-d": "not-set"}
+	params := &modal.SandboxListParams{AppID: app.AppID, Tags: unmatched}
+	handleSandboxListPage(g, mock, app.AppID, unmatched)
+	g.Expect(listSandboxIDs(ctx, mock.Client, params)).To(gomega.BeEmpty())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxListByAppId(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
+	handleSandboxListPage(g, mock, app.AppID, nil, sb.SandboxID)
 	count := 0
-	it, err := tc.Sandboxes.List(ctx, &modal.SandboxListParams{AppID: app.AppID})
+	it, err := mock.Sandboxes.List(ctx, &modal.SandboxListParams{AppID: app.AppID})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	for s, err := range it {
 		g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -916,6 +933,8 @@ func TestSandboxListByAppId(t *testing.T) {
 		}
 	}
 	g.Expect(count).ToNot(gomega.Equal(0))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxV2ListMock(t *testing.T) {
@@ -1592,69 +1611,104 @@ func TestNamedSandbox(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	sandboxName := "test-sandbox"
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sandboxName := fmt.Sprintf("test-sandbox-%d", rand.Int())
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetName()).To(gomega.Equal(sandboxName))
+		g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"sleep", "60"}))
+	})
+	sb, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Name:    sandboxName,
 		Command: []string{"sleep", "60"},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 	g.Expect(sb.SandboxID).ShouldNot(gomega.BeEmpty())
 
-	sb1FromName, err := tc.Sandboxes.FromName(ctx, "libmodal-test", sandboxName, nil)
+	for range 2 {
+		grpcmock.HandleUnary(mock, "SandboxGetByName",
+			func(req *pb.SandboxGetByNameRequest) (*pb.SandboxGetByNameResponse, error) {
+				g.Expect(req.GetAppName()).To(gomega.Equal("libmodal-test"))
+				g.Expect(req.GetName()).To(gomega.Equal(sandboxName))
+				return pb.SandboxGetByNameResponse_builder{
+					Sandbox: pb.SandboxEntry_builder{Sandbox: pb.SandboxInfo_builder{Id: sb.SandboxID}.Build()}.Build(),
+				}.Build(), nil
+			})
+	}
+
+	sb1FromName, err := mock.Sandboxes.FromName(ctx, "libmodal-test", sandboxName, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(sb1FromName.SandboxID).To(gomega.Equal(sb.SandboxID))
 
-	sb2FromName, err := tc.Sandboxes.FromName(ctx, "libmodal-test", sandboxName, nil)
+	sb2FromName, err := mock.Sandboxes.FromName(ctx, "libmodal-test", sandboxName, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(sb2FromName.SandboxID).To(gomega.Equal(sb1FromName.SandboxID))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	grpcmock.HandleUnary(mock, "SandboxCreateV2",
+		func(req *pb.SandboxCreateV2Request) (*pb.SandboxCreateV2Response, error) {
+			return nil, status.Error(codes.AlreadyExists, "Sandbox with this name already exists")
+		})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Name:    sandboxName,
 		Command: []string{"sleep", "60"},
 	})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(errors.As(err, &modal.AlreadyExistsError{})).To(gomega.BeTrue(), "expected AlreadyExistsError, got %T: %v", err, err)
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestNamedSandboxNotFound(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
 
-	_, err := tc.Sandboxes.FromName(ctx, "libmodal-test", "non-existent-sandbox", nil)
+	grpcmock.HandleUnary(mock, "SandboxGetByName",
+		func(req *pb.SandboxGetByNameRequest) (*pb.SandboxGetByNameResponse, error) {
+			return nil, status.Error(codes.NotFound, "not found")
+		})
+	grpcmock.HandleUnary(mock, "SandboxGetFromName",
+		func(req *pb.SandboxGetFromNameRequest) (*pb.SandboxGetFromNameResponse, error) {
+			g.Expect(req.GetSandboxName()).To(gomega.Equal("non-existent-sandbox"))
+			return nil, status.Error(codes.NotFound, "not found")
+		})
+
+	_, err := mock.Sandboxes.FromName(ctx, "libmodal-test", "non-existent-sandbox", nil)
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.ContainSubstring("not found"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestConnectToken(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("python:3.12-alpine", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
+	grpcmock.HandleUnary(mock, "SandboxCreateConnectTokenV2",
+		func(req *pb.SandboxCreateConnectTokenRequest) (*pb.SandboxCreateConnectTokenResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sb.SandboxID))
+			g.Expect(req.GetUserMetadata()).To(gomega.Equal("abc"))
+			return pb.SandboxCreateConnectTokenResponse_builder{
+				Url:   "https://sandbox.modal.host/connect",
+				Token: "token",
+			}.Build(), nil
+		})
 	creds, err := sb.CreateConnectToken(ctx, &modal.SandboxCreateConnectTokenParams{UserMetadata: "abc"})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(creds.Token).ShouldNot(gomega.BeEmpty())
 	g.Expect(creds.URL).ShouldNot(gomega.BeEmpty())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestCreateConnectTokenSendsPort(t *testing.T) {
@@ -1762,35 +1816,26 @@ func TestCreateConnectTokenRejectsInvalidPort(t *testing.T) {
 }
 
 func TestSandboxInvalidTimeouts(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	router, _, sb, mock := startFakeWorkerWithClient(t, fakeWorkerOpts{})
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Timeout: -1 * time.Second})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Timeout: -1 * time.Second})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("must be non-negative"))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Timeout: 1500 * time.Millisecond})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Timeout: 1500 * time.Millisecond})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("whole number of seconds"))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{IdleTimeout: -2 * time.Second})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{IdleTimeout: -2 * time.Second})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("must be non-negative"))
 
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{IdleTimeout: 2500 * time.Millisecond})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{IdleTimeout: 2500 * time.Millisecond})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("whole number of seconds"))
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
 	_, err = sb.Exec(ctx, []string{"echo", "test"}, &modal.SandboxExecParams{Timeout: -5 * time.Second})
 	g.Expect(err).Should(gomega.HaveOccurred())
@@ -1799,59 +1844,50 @@ func TestSandboxInvalidTimeouts(t *testing.T) {
 	_, err = sb.Exec(ctx, []string{"echo", "test"}, &modal.SandboxExecParams{Timeout: 3500 * time.Millisecond})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("whole number of seconds"))
+
+	router.mu.Lock()
+	g.Expect(router.starts).To(gomega.BeZero())
+	router.mu.Unlock()
 }
 
 func TestSandboxExperimentalDocker(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	// With experimental option should include /var/lib/docker
+	// With experimental option should enable Docker
 	options := map[string]any{"enable_docker": true}
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ExperimentalOptions: options})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
-
-	p, err := sb.Exec(ctx, []string{"test", "-d", "/var/lib/docker"}, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	exitCode, err := p.Wait(ctx, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(0))
-
-	// Without experimental option should **not** include /var/lib/docker
-	sbDefault, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbDefault)
-	p, err = sbDefault.Exec(ctx, []string{"test", "-d", "/var/lib/docker"}, nil)
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetExperimentalOptionsV2()).To(gomega.Equal(map[string]string{"enable_docker": "true"}))
+	})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ExperimentalOptions: options})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
-	exitCode, err = p.Wait(ctx, nil)
+	// Without experimental option should **not** enable Docker
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(req.GetDefinition().GetExperimentalOptionsV2()).To(gomega.BeEmpty())
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(exitCode).Should(gomega.Equal(1))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExperimentalDockerNotBool(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
 	options := map[string]any{"enable_docker": 42}
-	_, err = tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ExperimentalOptions: options})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{ExperimentalOptions: options})
 	g.Expect(err).Should(gomega.HaveOccurred())
 	g.Expect(err.Error()).Should(gomega.ContainSubstring("must be a bool or string"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExperimentalDockerMock(t *testing.T) {
@@ -2490,27 +2526,18 @@ func TestSandboxFromIDRoutesUnrecognizedIDToV2(t *testing.T) {
 }
 
 func TestSandboxDetachIsNonDestructive(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, _, sb, mock := startFakeWorkerWithClient(t, fakeWorkerOpts{execExit: execExitCode(0)})
 
 	sandboxID := sb.SandboxID
 
-	err = sb.Detach()
+	err := sb.Detach()
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	sbFromID, err := tc.Sandboxes.FromID(ctx, sandboxID, nil)
+	sbFromID, err := mock.Sandboxes.FromID(ctx, sandboxID, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbFromID)
+	t.Cleanup(func() { g.Expect(sbFromID.Detach()).To(gomega.Succeed()) })
 	g.Expect(sbFromID.SandboxID).To(gomega.Equal(sandboxID))
 
 	p, err := sbFromID.Exec(ctx, []string{"echo", "still running"}, nil)
@@ -2524,18 +2551,12 @@ func TestSandboxDetachIsIdempotent(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-	sbFromID, err := tc.Sandboxes.FromID(ctx, sb.SandboxID, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbFromID)
 
 	err = sb.Detach()
 	g.Expect(err).ToNot(gomega.HaveOccurred())
@@ -2543,45 +2564,41 @@ func TestSandboxDetachIsIdempotent(t *testing.T) {
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	err = sb.Detach()
 	g.Expect(err).ToNot(gomega.HaveOccurred())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxTerminateThenDetachDoesNotError(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
+	handleSandboxTerminate(g, mock)
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
 	err = sb.Detach()
 	g.Expect(err).ToNot(gomega.HaveOccurred())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxDetachForbidsAllOperations(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-	sbFromID, err := tc.Sandboxes.FromID(ctx, sb.SandboxID, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbFromID)
 
 	err = sb.Detach()
 	g.Expect(err).ToNot(gomega.HaveOccurred())
@@ -2631,22 +2648,14 @@ func TestSandboxDetachForbidsAllOperations(t *testing.T) {
 	err = sb.WaitUntilReady(ctx, 1*time.Second, nil)
 	g.Expect(err).To(gomega.HaveOccurred())
 	g.Expect(err.Error()).To(gomega.ContainSubstring(errorMsg))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExecStdinStdout(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{output: []byte("foo\nbar\n"), outputEOF: true})
 
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "while read line; do echo $line; done"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2658,25 +2667,21 @@ func TestSandboxExecStdinStdout(t *testing.T) {
 	err = p.Stdin.Close()
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 
+	router.mu.Lock()
+	stdin := router.execs[router.startRequests[0].GetExecId()]
+	g.Expect(string(stdin.data)).To(gomega.Equal("foo\nbar\n"))
+	g.Expect(stdin.closed).To(gomega.BeTrue())
+	router.mu.Unlock()
+
 	output, err := io.ReadAll(p.Stdout)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	g.Expect(string(output)).To(gomega.Equal("foo\nbar\n"))
 }
 
 func TestSandboxExecWaitExitCode(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{execExit: execExitCode(42)})
 
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "exit 42"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2687,19 +2692,9 @@ func TestSandboxExecWaitExitCode(t *testing.T) {
 }
 
 func TestSandboxExecDoubleRead(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{output: []byte("hello\n"), outputEOF: true, execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"echo", "hello"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2718,19 +2713,9 @@ func TestSandboxExecDoubleRead(t *testing.T) {
 }
 
 func TestSandboxExecBinaryMode(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{output: []byte{0x01, 0x02, 0x03}, outputEOF: true, execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"printf", "\\x01\\x02\\x03"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2745,22 +2730,13 @@ func TestSandboxExecBinaryMode(t *testing.T) {
 }
 
 func TestSandboxExecWithPty(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"echo", "hello"}, &modal.SandboxExecParams{PTY: true})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(router.lastExecStart().HasPtyInfo()).To(gomega.BeTrue())
 
 	exitCode, err := p.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2768,22 +2744,13 @@ func TestSandboxExecWithPty(t *testing.T) {
 }
 
 func TestSandboxExecWaitTimeout(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{execExit: pb.TaskExecWaitResponse_builder{Signal: proto.Int32(9)}.Build()})
 
 	p, err := sb.Exec(ctx, []string{"sleep", "999"}, &modal.SandboxExecParams{Timeout: 1 * time.Second})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(router.lastExecStart().GetTimeoutSecs()).To(gomega.Equal(uint32(1)))
 
 	exitCode, err := p.Wait(ctx, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -2791,22 +2758,16 @@ func TestSandboxExecWaitTimeout(t *testing.T) {
 }
 
 func TestSandboxExecOutputTimeout(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
+	router, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{
+		output: []byte("hi\n"), outputEOF: true,
+		execExit: pb.TaskExecWaitResponse_builder{Signal: proto.Int32(9)}.Build(),
+	})
 
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "echo hi; sleep 999"}, &modal.SandboxExecParams{Timeout: 1 * time.Second})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
+	g.Expect(router.lastExecStart().GetTimeoutSecs()).To(gomega.Equal(uint32(1)))
 
 	output, readErr := io.ReadAll(p.Stdout)
 	if readErr != nil {
@@ -2829,68 +2790,68 @@ func TestSandboxDoubleTerminateIsIdempotent(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
+	handleSandboxTerminate(g, mock)
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
 	// Terminating twice is not an error: the Sandbox is simply already stopped.
+	handleSandboxTerminate(g, mock)
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxExecAfterTerminateFails(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
+	handleSandboxCreate(mock, nil)
+	sb, err := mock.Sandboxes.Create(ctx, app, image, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
+	handleSandboxTerminate(g, mock)
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
+
+	grpcmock.HandleUnary(mock, "SandboxGetTaskIdV2",
+		func(req *pb.SandboxGetTaskIdRequest) (*pb.SandboxGetTaskIdResponse, error) {
+			g.Expect(req.GetSandboxId()).To(gomega.Equal(sb.SandboxID))
+			return pb.SandboxGetTaskIdResponse_builder{
+				TaskResult: pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_TERMINATED}.Build(),
+			}.Build(), nil
+		})
 
 	// Terminate leaves the Sandbox attached, so the rejection comes from Modal
 	// rather than from the client refusing to use a detached Sandbox.
 	_, err = sb.Exec(ctx, []string{"echo", "hello"}, nil)
 	g.Expect(err).To(gomega.HaveOccurred())
 	g.Expect(err.Error()).ToNot(gomega.ContainSubstring("Unable to perform operation on a detached sandbox"))
+
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxStdoutStaysReadableAfterTerminate(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, sb, _ := createFakeWorkerSandbox(t, fakeWorkerOpts{output: []byte("line-one\nline-two\n"), outputEOF: true},
+		&modal.SandboxCreateParams{
+			Command: []string{"sh", "-c", "echo line-one; echo line-two; sleep 60"},
+		}, nil)
 
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command: []string{"sh", "-c", "echo line-one; echo line-two; sleep 60"},
-	})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	// Reading the first line blocks until the Sandbox is up, and the second line
-	// is written right behind it, so both exist before the Sandbox is stopped.
 	firstLine := make([]byte, len("line-one\n"))
-	_, err = io.ReadFull(sb.Stdout, firstLine)
+	_, err := io.ReadFull(sb.Stdout, firstLine)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 	g.Expect(string(firstLine)).To(gomega.Equal("line-one\n"))
 
@@ -2904,26 +2865,19 @@ func TestSandboxStdoutStaysReadableAfterTerminate(t *testing.T) {
 }
 
 func TestSandboxFirstStdoutReadAfterTerminate(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
 
 	// The readiness probe gives the test something to wait on, so that
 	// terminating the Sandbox does not race with its startup.
 	probe, err := modal.NewExecProbe([]string{"true"}, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command:        []string{"sh", "-c", "echo only-line; sleep 60"},
-		ReadinessProbe: probe,
-	})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, sb, _ := createFakeWorkerSandbox(t, fakeWorkerOpts{output: []byte("only-line\n"), outputEOF: true},
+		&modal.SandboxCreateParams{
+			Command:        []string{"sh", "-c", "echo only-line; sleep 60"},
+			ReadinessProbe: probe,
+		}, nil)
 	g.Expect(sb.WaitUntilReady(ctx, time.Minute, nil)).To(gomega.Succeed())
 
 	_, err = sb.Terminate(ctx, nil)
@@ -2941,23 +2895,17 @@ func TestSandboxFirstStdoutReadAfterTerminateV2(t *testing.T) {
 	t.Setenv("MODAL_SANDBOX_V2", "1")
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
 
 	// The readiness probe gives the test something to wait on, so that
 	// terminating the Sandbox does not race with its startup.
 	probe, err := modal.NewExecProbe([]string{"true"}, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
-		Command:        []string{"sh", "-c", "echo only-line; sleep 60"},
-		ReadinessProbe: probe,
-	})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, sb, _ := createFakeWorkerSandbox(t, fakeWorkerOpts{output: []byte("only-line\n"), outputEOF: true},
+		&modal.SandboxCreateParams{
+			Command:        []string{"sh", "-c", "echo only-line; sleep 60"},
+			ReadinessProbe: probe,
+		}, nil)
 	g.Expect(sb.WaitUntilReady(ctx, time.Minute, nil)).To(gomega.Succeed())
 
 	_, err = sb.Terminate(ctx, nil)
@@ -2969,18 +2917,9 @@ func TestSandboxFirstStdoutReadAfterTerminateV2(t *testing.T) {
 }
 
 func TestContainerProcessReadStdoutAfterSandboxTerminate(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{outputEOF: true, execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "echo exec-stdout; echo exec-stderr >&2"}, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
@@ -2992,37 +2931,18 @@ func TestContainerProcessReadStdoutAfterSandboxTerminate(t *testing.T) {
 	_, err = sb.Terminate(ctx, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
 
-	// The client no longer refuses these reads. Whether the output survives is
-	// up to Modal, which may already have dropped what a terminated Sandbox's
-	// exec'd processes wrote, so accept output or an error from Modal here --
-	// but never a client-side refusal.
+	// Terminate leaves the Sandbox attached, so the client doesn't refuse these reads.
 	_, err = io.ReadAll(p.Stdout)
-	if err != nil {
-		g.Expect(err.Error()).ToNot(gomega.ContainSubstring("Unable to perform operation on a detached sandbox"))
-	}
+	g.Expect(err).ToNot(gomega.HaveOccurred())
 
 	_, err = io.ReadAll(p.Stderr)
-	if err != nil {
-		g.Expect(err.Error()).ToNot(gomega.ContainSubstring("Unable to perform operation on a detached sandbox"))
-	}
+	g.Expect(err).ToNot(gomega.HaveOccurred())
 }
 
 func TestContainerProcessWriteStinAfterDetach(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Command: []string{"cat"}})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	sbFromID, err := tc.Sandboxes.FromID(ctx, sb.SandboxID, nil)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sbFromID)
+	_, _, sb := startFakeWorker(t)
 
 	p, err := sb.Exec(ctx, []string{"cat"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
@@ -3036,18 +2956,9 @@ func TestContainerProcessWriteStinAfterDetach(t *testing.T) {
 }
 
 func TestContainerProcessReadStdoutAfterSandboxDetach(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
-
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ToNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, nil)
-	g.Expect(err).ToNot(gomega.HaveOccurred())
+	_, _, sb := startFakeWorkerWith(t, fakeWorkerOpts{outputEOF: true, execExit: execExitCode(0)})
 
 	p, err := sb.Exec(ctx, []string{"sh", "-c", "echo exec-stdout; echo exec-stderr >&2"}, nil)
 	g.Expect(err).ToNot(gomega.HaveOccurred())
@@ -3072,23 +2983,20 @@ func TestSandboxCreateWithEnv(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(secretSourceValues(req.GetSecretSources())).To(gomega.Equal([]any{map[string]string{"FOO": "bar"}}))
+		g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"printenv", "FOO"}))
+	})
+	_, err := mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{
 		Env:     map[string]string{"FOO": "bar"},
 		Command: []string{"printenv", "FOO"},
 	})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(output)).To(gomega.Equal("bar\n"))
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSandboxCreatePassesEnvAsSecretSources(t *testing.T) {

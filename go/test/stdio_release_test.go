@@ -343,12 +343,11 @@ func TestReleasedConnectionIsRebuiltByAnyOperation(t *testing.T) {
 	g.Eventually(listener.Live, 8*releaseIdleTimeout, 20*time.Millisecond).Should(
 		gomega.Equal(0), "the connection should have been given up")
 
-	// ReloadVolumes reaches the worker by a different path than exec does. The
-	// fake does not implement it, so an answer from the worker - any answer -
-	// is what says the connection was rebuilt rather than left absent.
+	// ReloadVolumes reaches the worker by a different path than exec does. An
+	// answer from the worker is what says the connection was rebuilt rather
+	// than left absent.
 	err = sandbox.ReloadVolumes(t.Context(), nil)
-	g.Expect(err).To(gomega.MatchError(gomega.ContainSubstring("Unimplemented")),
-		"the call should have reached the worker")
+	g.Expect(err).ToNot(gomega.HaveOccurred(), "the call should have reached the worker")
 	g.Expect(listener.Live()).To(gomega.Equal(1))
 }
 

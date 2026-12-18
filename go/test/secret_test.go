@@ -1,7 +1,6 @@
 package test
 
 import (
-	"io"
 	"testing"
 
 	modal "github.com/modal-labs/modal-client/go"
@@ -50,59 +49,28 @@ func TestSecretFromMap(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	ctx := t.Context()
-	tc := newTestClient(t)
+	mock := newGRPCMockClient(t)
+	app, image := mockAppAndImage(t, mock)
 
-	app, err := tc.Apps.FromName(ctx, "libmodal-test", &modal.AppFromNameParams{CreateIfMissing: true})
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-
-	image := tc.Images.FromRegistry("alpine:3.21", nil)
-
-	secret, err := tc.Secrets.FromMap(ctx, map[string]string{"key": "value"}, nil)
+	secret, err := mock.Secrets.FromMap(ctx, map[string]string{"key": "value"}, nil)
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
 	// FromMap is lazy: no Secret is created on the server until it is used.
 	g.Expect(secret.SecretID).Should(gomega.BeEmpty())
 
-	sb, err := tc.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Secrets: []*modal.Secret{secret}, Command: []string{"printenv", "key"}})
+	// No SecretGetOrCreate handler is registered: the Secret is sent inline
+	// with the create request.
+	handleSandboxCreate(mock, func(req *pb.SandboxCreateV2Request) {
+		g.Expect(secretSourceValues(req.GetSecretSources())).To(gomega.Equal([]any{map[string]string{"key": "value"}}))
+		g.Expect(req.GetDefinition().GetSecretIds()).To(gomega.BeEmpty())
+		g.Expect(req.GetDefinition().GetEntrypointArgs()).To(gomega.Equal([]string{"printenv", "key"}))
+	})
+	_, err = mock.Sandboxes.Create(ctx, app, image, &modal.SandboxCreateParams{Secrets: []*modal.Secret{secret}, Command: []string{"printenv", "key"}})
 	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	defer terminateSandbox(g, sb)
 
-	// The Secret is sent inline with the create request, so it is never
-	// hydrated into a server-side Secret.
+	// The Secret is never hydrated into a server-side Secret.
 	g.Expect(secret.SecretID).Should(gomega.BeEmpty())
 
-	output, err := io.ReadAll(sb.Stdout)
-	g.Expect(err).ShouldNot(gomega.HaveOccurred())
-	g.Expect(string(output)).To(gomega.Equal("value\n"))
-}
-
-// registerSandboxCreateDeps registers mock handlers for the RPCs that a Sandbox
-// create issues before the SandboxCreate/SandboxCreateV2 call: app lookup,
-// image builder version, and image build.
-func registerSandboxCreateDeps(mock *grpcmock.MockClient) {
-	grpcmock.HandleUnary(mock, "AppGetOrCreate",
-		func(req *pb.AppGetOrCreateRequest) (*pb.AppGetOrCreateResponse, error) {
-			return pb.AppGetOrCreateResponse_builder{AppId: "ap-123"}.Build(), nil
-		},
-	)
-	grpcmock.HandleUnary(mock, "EnvironmentGetOrCreate",
-		func(req *pb.EnvironmentGetOrCreateRequest) (*pb.EnvironmentGetOrCreateResponse, error) {
-			return pb.EnvironmentGetOrCreateResponse_builder{
-				EnvironmentId: "en-test",
-				Metadata: pb.EnvironmentMetadata_builder{
-					Name:     "test",
-					Settings: pb.EnvironmentSettings_builder{ImageBuilderVersion: "2025.06"}.Build(),
-				}.Build(),
-			}.Build(), nil
-		},
-	)
-	grpcmock.HandleUnary(mock, "ImageGetOrCreate",
-		func(req *pb.ImageGetOrCreateRequest) (*pb.ImageGetOrCreateResponse, error) {
-			return pb.ImageGetOrCreateResponse_builder{
-				ImageId: "im-123",
-				Result:  pb.GenericResult_builder{Status: pb.GenericResult_GENERIC_STATUS_SUCCESS}.Build(),
-			}.Build(), nil
-		},
-	)
+	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
 func TestSecretFromMapInvalidKeyDoesNotExposeValues(t *testing.T) {
@@ -423,18 +391,4 @@ func TestSecretDeleteWithAllowMissingFalseThrows(t *testing.T) {
 	g.Expect(err).Should(gomega.BeAssignableToTypeOf(notFoundErr))
 
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
-}
-
-// secretSourceValues returns each source as its SecretID or its inline env
-// map, in the order they are applied.
-func secretSourceValues(sources []*pb.SecretSource) []any {
-	values := make([]any, 0, len(sources))
-	for _, source := range sources {
-		if source.HasSecretId() {
-			values = append(values, source.GetSecretId())
-		} else {
-			values = append(values, source.GetEnv().GetContents())
-		}
-	}
-	return values
 }

@@ -220,6 +220,11 @@ type fakeWorkerRouter struct {
 	execs           map[string]*fakeExecInput
 	starts          int
 	stdinStatuses   int
+	// What TaskExecWait answers. When nil, the exec exits with code 7.
+	execExit      *pb.TaskExecWaitResponse
+	startRequests []*pb.TaskExecStartRequest
+	sandboxStdin  []byte
+	reloads       []*pb.TaskReloadVolumesRequest
 }
 
 type fakeExecInput struct {
@@ -234,6 +239,7 @@ func (s *fakeWorkerRouter) TaskExecStart(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.starts++
+	s.startRequests = append(s.startRequests, req)
 	s.execs[req.GetExecId()] = &fakeExecInput{}
 	return pb.TaskExecStartResponse_builder{}.Build(), nil
 }
@@ -262,6 +268,9 @@ func (s *fakeWorkerRouter) TaskExecStdinWrite(_ context.Context, req *pb.TaskExe
 }
 
 func (s *fakeWorkerRouter) TaskExecWait(context.Context, *pb.TaskExecWaitRequest) (*pb.TaskExecWaitResponse, error) {
+	if s.execExit != nil {
+		return s.execExit, nil
+	}
 	return pb.TaskExecWaitResponse_builder{Code: proto.Int32(7)}.Build(), nil
 }
 
@@ -336,9 +345,37 @@ func (s *fakeWorkerRouter) SandboxStdioReadV2(
 		}
 		offset = end
 	}
+	if s.outputEOF {
+		return nil
+	}
 	// Hold the stream open, as it stays open for a Sandbox still running.
 	<-stream.Context().Done()
 	return stream.Context().Err()
+}
+
+func (s *fakeWorkerRouter) SandboxStdinWriteV2(_ context.Context, req *pb.SandboxStdinWriteV2Request) (*pb.SandboxStdinWriteV2Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sandboxStdin = append(s.sandboxStdin, req.GetData()...)
+	return pb.SandboxStdinWriteV2Response_builder{}.Build(), nil
+}
+
+func (s *fakeWorkerRouter) SandboxWaitUntilReady(context.Context, *pb.SandboxWaitUntilReadyTcrRequest) (*pb.SandboxWaitUntilReadyTcrResponse, error) {
+	return pb.SandboxWaitUntilReadyTcrResponse_builder{}.Build(), nil
+}
+
+func (s *fakeWorkerRouter) TaskReloadVolumes(_ context.Context, req *pb.TaskReloadVolumesRequest) (*pb.TaskReloadVolumesResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloads = append(s.reloads, req)
+	return pb.TaskReloadVolumesResponse_builder{}.Build(), nil
+}
+
+// lastExecStart returns the TaskExecStart request of the most recent exec.
+func (s *fakeWorkerRouter) lastExecStart() *pb.TaskExecStartRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startRequests[len(s.startRequests)-1]
 }
 
 func (s *fakeWorkerRouter) sandboxRequestedOffsets() []uint64 {
@@ -425,6 +462,7 @@ type fakeWorkerOpts struct {
 	channelIdleTimeout string
 	// Chunks one stream will serve before it holds open without sending more.
 	chunksPerStream int
+	execExit        *pb.TaskExecWaitResponse
 }
 
 func startFakeWorkerWith(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRouter, *countingListener, *modal.Sandbox) {
@@ -452,7 +490,7 @@ func startFakeWorkerWithClient(t *testing.T, opts fakeWorkerOpts) (*fakeWorkerRo
 
 	router := &fakeWorkerRouter{
 		output: output, chunksPerStream: opts.chunksPerStream, outputGate: opts.outputGate, outputEOF: opts.outputEOF,
-		execs: make(map[string]*fakeExecInput),
+		execExit: opts.execExit, execs: make(map[string]*fakeExecInput),
 	}
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	g.Expect(err).ToNot(gomega.HaveOccurred())
