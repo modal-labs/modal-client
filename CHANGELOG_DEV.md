@@ -12,6 +12,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- Added `Sandbox.events.fetch()` and `Sandbox.events.tail()` to inspect exec, TCP, and HTTP activity in a Sandbox.
 - Adds `tell()` and `seek()` to Sandbox.exec stdout and stderr readers to get and set the current byte offset of the reader
 - Reattach to a process started with `Sandbox.exec()` using `sandbox.processes.get(processId)`, where `processId` is the identifier returned by `execProcess.processId`.
 - Add trusted CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, or in a `.modal.toml` profile.

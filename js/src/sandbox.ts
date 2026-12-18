@@ -38,6 +38,7 @@ import { ExperimentalOutboundPolicy } from "./experimental_outbound_policy";
 import type { OutboundPolicy } from "./outbound_policy";
 import { type ModalClient } from "./client";
 import type { Logger } from "./logger";
+import { SandboxEvents } from "./sandbox_events";
 import { SandboxFilesystem } from "./sandbox_fs";
 import { isAbsoluteSandboxPath } from "./sandbox_fs_utils";
 import { SidecarService } from "./sandbox_sidecar";
@@ -1729,6 +1730,19 @@ export class Sandbox {
 
   #outputStream(fileDescriptor: FileDescriptor): ModalReadStream<string> {
     return this.#impl.outputStream(fileDescriptor, () =>
+      this.#ensureAttached(),
+    );
+  }
+
+  /** Namespace for fetching exec, TCP, and HTTP activity in a Sandbox. */
+  get events(): SandboxEvents {
+    this.#ensureAttached();
+    if (this.#impl instanceof SandboxImplPersistent) {
+      throw new InvalidError(
+        "Events aren't supported for persistent Sandboxes yet.",
+      );
+    }
+    return new SandboxEvents(this.#client, this.sandboxId, () =>
       this.#ensureAttached(),
     );
   }

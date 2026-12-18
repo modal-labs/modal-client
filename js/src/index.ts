@@ -173,6 +173,17 @@ export {
   type SecretDeleteParams,
 } from "./secret";
 export {
+  SandboxEvents,
+  type SandboxEvent,
+  type SandboxEventFetchParams,
+  type SandboxEventState,
+  type SandboxEventTailParams,
+  type SandboxEventType,
+  type SandboxExecEvent,
+  type SandboxHTTPEvent,
+  type SandboxTCPEvent,
+} from "./sandbox_events";
+export {
   SandboxFilesystem,
   type FileInfo,
   type FileType,
