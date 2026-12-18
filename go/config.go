@@ -128,6 +128,14 @@ type Profile struct {
 	// SandboxV2 is set by the MODAL_SANDBOX_V2 environment variable or the
 	// sandbox_v2 profile key in .modal.toml. Defaults to true.
 	SandboxV2 bool
+
+	// SandboxExplicitResume is whether a paused persistent Sandbox has to be
+	// resumed explicitly. When true, an operation that needs a running
+	// session returns SandboxPaused. When false, the Sandbox resumes on its
+	// own. Set by the MODAL_SANDBOX_EXPLICIT_RESUME environment variable or
+	// the sandbox_explicit_resume profile key in .modal.toml. Defaults to
+	// false.
+	SandboxExplicitResume bool
 }
 
 const (
@@ -171,22 +179,23 @@ func (p Profile) isLocalhost() bool {
 
 // rawProfile mirrors the TOML structure on disk.
 type rawProfile struct {
-	ExtraCACertFile     string `toml:"extra_ca_cert_file"`
-	ExtraCACertDir      string `toml:"extra_ca_cert_dir"`
-	ServerURL           string `toml:"server_url"`
-	TokenID             string `toml:"token_id"`
-	TokenSecret         string `toml:"token_secret"`
-	AccessToken         string `toml:"access_token"`
-	OAuthRefreshToken   string `toml:"oauth_refresh_token"`
-	OAuthClientID       string `toml:"oauth_client_id"`
-	OAuthJWTKey         string `toml:"oauth_jwt_key"`
-	OIDCTokenFile       string `toml:"oidc_token_file"`
-	OIDCTrustID         string `toml:"oidc_trust_id"`
-	Environment         string `toml:"environment"`
-	ImageBuilderVersion string `toml:"image_builder_version"`
-	LogLevel            string `toml:"loglevel"`
-	SandboxV2           *bool  `toml:"sandbox_v2"`
-	Active              bool   `toml:"active"`
+	ExtraCACertFile       string `toml:"extra_ca_cert_file"`
+	ExtraCACertDir        string `toml:"extra_ca_cert_dir"`
+	ServerURL             string `toml:"server_url"`
+	TokenID               string `toml:"token_id"`
+	TokenSecret           string `toml:"token_secret"`
+	AccessToken           string `toml:"access_token"`
+	OAuthRefreshToken     string `toml:"oauth_refresh_token"`
+	OAuthClientID         string `toml:"oauth_client_id"`
+	OAuthJWTKey           string `toml:"oauth_jwt_key"`
+	OIDCTokenFile         string `toml:"oidc_token_file"`
+	OIDCTrustID           string `toml:"oidc_trust_id"`
+	Environment           string `toml:"environment"`
+	ImageBuilderVersion   string `toml:"image_builder_version"`
+	LogLevel              string `toml:"loglevel"`
+	SandboxV2             *bool  `toml:"sandbox_v2"`
+	SandboxExplicitResume *bool  `toml:"sandbox_explicit_resume"`
+	Active                bool   `toml:"active"`
 }
 
 type config map[string]rawProfile
@@ -281,6 +290,14 @@ func getProfile(name string, cfg config) Profile {
 		sandboxV2 = parseBooleanFlag(s)
 	}
 
+	sandboxExplicitResume := false
+	if raw.SandboxExplicitResume != nil {
+		sandboxExplicitResume = *raw.SandboxExplicitResume
+	}
+	if s := os.Getenv("MODAL_SANDBOX_EXPLICIT_RESUME"); s != "" {
+		sandboxExplicitResume = parseBooleanFlag(s)
+	}
+
 	return Profile{
 		ExtraCACertFile:     envOrProfile("MODAL_EXTRA_CA_CERT_FILE", raw.ExtraCACertFile),
 		ExtraCACertDir:      envOrProfile("MODAL_EXTRA_CA_CERT_DIR", raw.ExtraCACertDir),
@@ -300,6 +317,7 @@ func getProfile(name string, cfg config) Profile {
 
 		SandboxChannelIdleTimeout: sandboxChannelIdleTimeout,
 		SandboxV2:                 sandboxV2,
+		SandboxExplicitResume:     sandboxExplicitResume,
 	}
 }
 

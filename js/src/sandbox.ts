@@ -1757,7 +1757,7 @@ export class Sandbox {
         ensureAttached: () => this.#ensureAttached(),
         exec: (command, params, containerId) =>
           this.#execInternal(command, params, containerId),
-        commandRouter: () => this.#getCommandRouter(),
+        commandRouter: (sessionBound) => this.#getCommandRouter(sessionBound),
         reloadVolumes: (containerId, params) =>
           this.#impl.reloadVolumes(containerId, params),
         snapshotFilesystem: (containerId, params) =>
@@ -1847,10 +1847,10 @@ export class Sandbox {
   }
 
   async #getCommandRouter(
-    signal?: AbortSignal,
+    sessionBound?: boolean,
   ): Promise<[string, TaskCommandRouterClientImpl]> {
     this.#ensureAttached();
-    return await this.#impl.getCommandRouter(signal);
+    return await this.#impl.getCommandRouter(undefined, sessionBound);
   }
 
   #ensureAttached(): void {

@@ -28,6 +28,7 @@ func TestPersistentSandboxFromIDMock(t *testing.T) {
 	for _, state := range []string{"running", "paused", "terminated", "missing", "stale"} {
 		t.Run(state, func(t *testing.T) {
 			g := gomega.NewWithT(t)
+			t.Setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
 			mock := newGRPCMockClient(t)
 			ctx := t.Context()
 			var calls atomic.Int32
@@ -467,8 +468,8 @@ func TestPersistentSandboxPauseWaitsForSessionStartedElsewhereMock(t *testing.T)
 }
 
 func TestPersistentSandboxPauseDoesNotResumeMock(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
 	mock := newGRPCMockClient(t)
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
@@ -686,8 +687,10 @@ func TestPersistentSandboxCreateConnectTokenMock(t *testing.T) {
 
 func TestPersistentSandboxRequiresExplicitResumeMock(t *testing.T) {
 	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
 	mock := newGRPCMockClient(t)
-	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
+	var req *pb.SxSandboxCreateRequest
+	sb := mockPersistentSandboxCreate(t, g, mock, nil, &req)
 
 	handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.NotFound, "sandbox not found"))
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
@@ -719,6 +722,7 @@ func TestPersistentSandboxRequiresExplicitResumeMock(t *testing.T) {
 
 func TestPersistentSandboxStaleHandleRequiresExplicitResumeMock(t *testing.T) {
 	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
 	mock := newGRPCMockClient(t)
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
@@ -733,13 +737,87 @@ func TestPersistentSandboxStaleHandleRequiresExplicitResumeMock(t *testing.T) {
 	g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 }
 
+func TestPersistentSandboxImplicitResumeAgainMock(t *testing.T) {
+	g := gomega.NewWithT(t)
+	mock := newGRPCMockClient(t)
+	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
+	// Another caller pauses each session before the operation reaches it.
+	sessions := []string{persistentSessionID, persistentSecondSessionID, "sb-v2-third"}
+	for i, session := range sessions[:2] {
+		next := sessions[i+1]
+		handleSidecarCreate(mock, g, session, status.Errorf(codes.FailedPrecondition, "sandbox %s has already finished", session))
+		grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+			info := pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(session), CurrentSessionExpired: true}
+			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: info.Build()}.Build(), nil
+		})
+		grpcmock.HandleUnary(mock, "SxSandboxResume", func(*pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
+			return pb.SxSandboxResumeResponse_builder{SandboxId: next, Sandbox: sxMetadata(next)}.Build(), nil
+		})
+	}
+	handleSidecarCreate(mock, g, sessions[2], nil)
+
+	sidecarID, err := createSidecar(t, sb)
+	g.Expect(err).NotTo(gomega.HaveOccurred())
+	g.Expect(sidecarID).To(gomega.Equal(persistentSidecarID))
+	g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+}
+
+func TestPersistentSandboxImplicitResumeMock(t *testing.T) {
+	for _, scenario := range []string{"sessionless", "stale", "retry fails"} {
+		t.Run(scenario, func(t *testing.T) {
+			g := gomega.NewWithT(t)
+			mock := newGRPCMockClient(t)
+			get := func(sessionID string) {
+				grpcmock.HandleUnary(mock, "SxSandboxGet", func(*pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+					info := pb.SxSandboxInfo_builder{}
+					if sessionID != "" {
+						info.CurrentSandboxId = proto.String(sessionID)
+						info.CurrentSessionExpired = true
+					}
+					return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: info.Build()}.Build(), nil
+				})
+			}
+			stopped := status.Error(codes.NotFound, "sandbox not found")
+			var sb *modal.Sandbox
+			if scenario == "sessionless" {
+				get("")
+				var err error
+				sb, err = mock.Sandboxes.FromID(t.Context(), persistentSandboxID, nil)
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+			} else {
+				sb = mockPersistentSandboxCreate(t, g, mock, nil, nil)
+				handleSidecarCreate(mock, g, persistentSessionID, status.Errorf(codes.FailedPrecondition, "sandbox %s has already finished", persistentSessionID))
+				get(persistentSessionID)
+			}
+			grpcmock.HandleUnary(mock, "SxSandboxResume", func(req *pb.SxSandboxResumeRequest) (*pb.SxSandboxResumeResponse, error) {
+				g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
+				return pb.SxSandboxResumeResponse_builder{SandboxId: persistentSecondSessionID, Sandbox: sxMetadata(persistentSecondSessionID)}.Build(), nil
+			})
+			if scenario == "retry fails" {
+				handleSidecarCreate(mock, g, persistentSecondSessionID, stopped)
+			} else {
+				handleSidecarCreate(mock, g, persistentSecondSessionID, nil)
+			}
+
+			sidecarID, err := createSidecar(t, sb)
+			if scenario == "retry fails" {
+				g.Expect(err).To(gomega.MatchError(stopped))
+			} else {
+				g.Expect(err).NotTo(gomega.HaveOccurred())
+				g.Expect(sidecarID).To(gomega.Equal(persistentSidecarID))
+			}
+			g.Expect(mock.AssertExhausted()).To(gomega.Succeed())
+		})
+	}
+}
+
 func TestPersistentSandboxDoesNotRetryOnRunningSessionMock(t *testing.T) {
 	g := gomega.NewWithT(t)
 	mock := newGRPCMockClient(t)
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)
 
 	// The failure wasn't caused by the session having stopped, so it surfaces.
-	handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.Internal, "boom"))
+	handleSidecarCreate(mock, g, persistentSessionID, status.Error(codes.NotFound, "boom"))
 	grpcmock.HandleUnary(mock, "SxSandboxGet",
 		func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
 			return pb.SxSandboxGetResponse_builder{SxId: persistentSandboxID, Sandbox: pb.SxSandboxInfo_builder{CurrentSandboxId: proto.String(persistentSessionID)}.Build()}.Build(), nil
@@ -968,8 +1046,8 @@ func TestPauseResumeRequirePersistentSandboxMock(t *testing.T) {
 }
 
 func TestPersistentSandboxExecReportsStoppedSessionItCannotReachMock(t *testing.T) {
-	t.Parallel()
 	g := gomega.NewWithT(t)
+	t.Setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
 	mock := newGRPCMockClient(t)
 	ctx := t.Context()
 	sb := mockPersistentSandboxCreate(t, g, mock, nil, nil)

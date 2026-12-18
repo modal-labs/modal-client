@@ -311,7 +311,7 @@ func (s *sidecarServiceImpl) Get(ctx context.Context, name string, params *Sidec
 		params = &SidecarGetParams{}
 	}
 
-	taskID, client, err := s.sandbox.getCommandRouter(ctx)
+	taskID, client, err := s.sandbox.getCommandRouter(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (s *sidecarServiceImpl) List(ctx context.Context, params *SidecarListParams
 		params = &SidecarListParams{}
 	}
 
-	taskID, client, err := s.sandbox.getCommandRouter(ctx)
+	taskID, client, err := s.sandbox.getCommandRouter(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +420,7 @@ func (c *SidecarContainer) Wait(ctx context.Context, _ *SidecarWaitParams) (int,
 		return *code, nil
 	}
 
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return 0, err
 	}
@@ -461,7 +461,7 @@ func (c *SidecarContainer) Poll(ctx context.Context, _ *SidecarPollParams) (*int
 		return code, nil
 	}
 
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -494,7 +494,7 @@ func (c *SidecarContainer) Terminate(ctx context.Context, params *SidecarTermina
 		params = &SidecarTerminateParams{}
 	}
 
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return 0, err
 	}
@@ -552,7 +552,7 @@ func (c *SidecarContainer) MountImage(ctx context.Context, path string, image *I
 		return err
 	}
 
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -573,7 +573,7 @@ func (c *SidecarContainer) MountImage(ctx context.Context, path string, image *I
 
 // UnmountImage removes an Image mount from a path in this Sidecar container's filesystem.
 func (c *SidecarContainer) UnmountImage(ctx context.Context, path string, _ *SidecarUnmountImageParams) error {
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -606,7 +606,7 @@ func (c *SidecarContainer) SnapshotDirectory(ctx context.Context, path string, p
 	if err != nil {
 		return nil, err
 	}
-	taskID, client, err := c.sandbox.getCommandRouter(ctx)
+	taskID, client, err := c.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return nil, err
 	}

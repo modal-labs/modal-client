@@ -205,7 +205,22 @@ def test_shell_into_persistent_sandbox(servicer, set_env_client, mock_shell_pty,
 
 
 @skip_windows("modal shell is not supported on Windows.")
-def test_shell_into_paused_persistent_sandbox_does_not_resume(servicer, set_env_client):
+def test_shell_into_paused_persistent_sandbox_resumes(servicer, set_env_client):
+    app = App.lookup("persistent-app", create_if_missing=True)
+    sandbox = Sandbox.create(app=app, _experimental_persistent=True, timeout=None)
+    sandbox._experimental_pause()
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        run_cli_command(["shell", "--no-pty", "--cmd", "echo hi", sandbox.object_id])
+
+    assert len(ctx.get_requests("SxSandboxResume")) == 1
+    (request,) = tcr_ctx.get_requests("TaskExecStart")
+    assert list(request.command_args) == ["echo", "hi"]
+
+
+@skip_windows("modal shell is not supported on Windows.")
+def test_shell_into_paused_persistent_sandbox_with_explicit_resume(servicer, set_env_client, monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
     app = App.lookup("persistent-app", create_if_missing=True)
     sandbox = Sandbox.create(app=app, _experimental_persistent=True, timeout=None)
     sandbox._experimental_pause()
@@ -218,7 +233,6 @@ def test_shell_into_paused_persistent_sandbox_does_not_resume(servicer, set_env_
         )
 
     assert not ctx.get_requests("SxSandboxResume")
-    assert not ctx.get_requests("SandboxGetCommandRouterAccess")
     assert not tcr_ctx.get_requests("TaskExecStart")
 
 

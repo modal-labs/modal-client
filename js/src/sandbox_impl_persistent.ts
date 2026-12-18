@@ -170,6 +170,8 @@ const WAIT_POLL_INTERVAL_MS = 1000;
 const TERMINATED_RESULT = GenericResult.create({
   status: GenericResult_GenericStatus.GENERIC_STATUS_TERMINATED,
 });
+/** How many times one operation resumes a session that stopped while the operation was being sent. */
+const MAX_RESUMES_PER_OPERATION = 3;
 const PAUSED_MESSAGE =
   "The current Sandbox session has stopped or is shutting down. Call experimentalResume() and retry.";
 
@@ -205,7 +207,8 @@ function canReportPaused(err: unknown): boolean {
 /**
  * Backs a persistent Sandbox, whose object ID is its persistent Sandbox ID.
  *
- * A stopped session requires an explicit resume before running more work.
+ * Work that a new session can run resumes a stopped session, unless implicit
+ * resume is disabled for the handle.
  *
  * @internal
  * @hidden
@@ -235,9 +238,14 @@ export class SandboxImplPersistent implements SandboxImpl {
   #expired = false;
   #closed = false;
 
+  readonly #disableImplicitResume: boolean;
+  /** Lets concurrent operations on this handle share one implicit resume. */
+  #implicitResume: Promise<void> | undefined;
+
   constructor(client: ModalClient, sandboxId: string, info?: SxSandboxInfo) {
     this.client = client;
     this.sandboxId = sandboxId;
+    this.#disableImplicitResume = client.profile.sandboxExplicitResume;
     if (info) this.#applyMetadata(info);
   }
 
@@ -378,27 +386,80 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   /**
    * Return the session to send work to, going by metadata that may be out of
-   * date. The returned session may still reject the work.
+   * date. The returned session may still reject the work. Session-bound work
+   * addresses a task, process or sidecar container of the current session, so
+   * it never resumes.
    */
-  async #sessionForWork(): Promise<SandboxImplV2> {
+  async #sessionForWork(sessionBound = false): Promise<SandboxImplV2> {
     this.#checkOpen();
     await this.#ensureMetadata();
     const session = this.#session;
     this.#checkNotTerminated();
-    if (!session || this.#expired) throw new SandboxPaused(PAUSED_MESSAGE);
+    if (!session || this.#expired) {
+      if (sessionBound || this.#disableImplicitResume)
+        throw new SandboxPaused(PAUSED_MESSAGE);
+      return await this.#resumeImplicitly(session);
+    }
     return session;
   }
 
-  /** Report a session that stopped accepting work if the operation can safely be retried. */
-  async #run<T>(op: (session: SandboxImplV2) => Promise<T>): Promise<T> {
-    const session = await this.#sessionForWork();
-    try {
-      return await op(session);
-    } catch (err) {
-      if (canReportPaused(err))
-        await this.#checkSessionAfterError(session, err);
-      throw err;
+  /** Return a session that replaces `stopped`, resuming unless a concurrent operation already has. */
+  async #resumeImplicitly(
+    stopped: SandboxImplV2 | undefined,
+  ): Promise<SandboxImplV2> {
+    if (this.#implicitResume) await this.#implicitResume;
+    this.#checkOpen();
+    this.#checkNotTerminated();
+    if (!this.#session || this.#session === stopped || this.#expired) {
+      this.#implicitResume ??= this.resume().finally(() => {
+        this.#implicitResume = undefined;
+      });
+      await this.#implicitResume;
     }
+    if (!this.#session) throw new SandboxPaused(PAUSED_MESSAGE);
+    return this.#session;
+  }
+
+  /**
+   * Run `op` on the session. Each time the session has stopped accepting work,
+   * run it on a resumed session. Another caller can pause a session that was
+   * just resumed, so the operation may resume more than once. With implicit
+   * resume disabled, or for session-bound work, a stopped session is reported
+   * instead.
+   */
+  async #run<T>(
+    op: (session: SandboxImplV2) => Promise<T>,
+    sessionBound = false,
+  ): Promise<T> {
+    let session = await this.#sessionForWork(sessionBound);
+    for (let resumesLeft = MAX_RESUMES_PER_OPERATION; ; resumesLeft--) {
+      try {
+        return await op(session);
+      } catch (err) {
+        if (!resumesLeft || !canReportPaused(err)) throw err;
+        session = await this.#sessionAfterError(session, err, sessionBound);
+      }
+    }
+  }
+
+  /** Return a resumed session to retry on if `session` has stopped. Otherwise throw `err`. */
+  async #sessionAfterError(
+    session: SandboxImplV2,
+    err: unknown,
+    sessionBound: boolean,
+  ): Promise<SandboxImplV2> {
+    try {
+      await this.#checkSessionAfterError(session, err);
+    } catch (paused) {
+      if (
+        !(paused instanceof SandboxPaused) ||
+        sessionBound ||
+        this.#disableImplicitResume
+      )
+        throw paused;
+      return await this.#resumeImplicitly(session);
+    }
+    throw err;
   }
 
   async #checkSessionAfterError(
@@ -734,9 +795,10 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   async getCommandRouter(
     signal?: AbortSignal,
+    sessionBound = false,
   ): Promise<[string, TaskCommandRouterClientImpl]> {
     this.#checkOpen();
-    return await this.#run((s) => s.getCommandRouter(signal));
+    return await this.#run((s) => s.getCommandRouter(signal), sessionBound);
   }
 
   async waitUntilReady(timeoutMs: number): Promise<void> {
@@ -769,7 +831,10 @@ export class SandboxImplPersistent implements SandboxImpl {
     containerId: string,
     params: SandboxSnapshotFilesystemParams | undefined,
   ): Promise<Image> {
-    return await this.#run((s) => s.snapshotFilesystem(containerId, params));
+    return await this.#run(
+      (s) => s.snapshotFilesystem(containerId, params),
+      !!containerId,
+    );
   }
 
   async snapshotDirectory(
@@ -799,27 +864,31 @@ export class SandboxImplPersistent implements SandboxImpl {
     containerId: string,
     params: SandboxReloadVolumesParams | undefined,
   ): Promise<void> {
-    await this.#run((s) => s.reloadVolumes(containerId, params));
+    await this.#run((s) => s.reloadVolumes(containerId, params), !!containerId);
   }
 
   async startExec(
     request: TaskExecStartRequest,
   ): Promise<TaskCommandRouterClientImpl> {
-    const session = await this.#sessionForWork();
-    let router: TaskCommandRouterClientImpl | undefined;
-    try {
-      [request.taskId, router] = await session.getCommandRouter();
-      await router.execStart(request);
-      return router;
-    } catch (err) {
-      const setupFailed = !router && !(err instanceof ClientClosedError);
-      const rejected =
-        err instanceof TaskShuttingDownError ||
-        requestNotStarted(err) ||
-        (err instanceof ClientError && err.code === Status.NOT_FOUND);
-      if (setupFailed || rejected)
-        await this.#checkSessionAfterError(session, err);
-      throw err;
+    // A sidecar container doesn't carry over to a replacement session.
+    const sessionBound = !!request.containerId;
+    let session = await this.#sessionForWork(sessionBound);
+    for (let resumesLeft = MAX_RESUMES_PER_OPERATION; ; resumesLeft--) {
+      let router: TaskCommandRouterClientImpl | undefined;
+      try {
+        [request.taskId, router] = await session.getCommandRouter();
+        await router.execStart(request);
+        return router;
+      } catch (err) {
+        const setupFailed = !router && !(err instanceof ClientClosedError);
+        const rejected =
+          err instanceof TaskShuttingDownError ||
+          requestNotStarted(err) ||
+          (err instanceof ClientError && err.code === Status.NOT_FOUND);
+        // Only a command that never started can safely run on another session.
+        if (!resumesLeft || !(setupFailed || rejected)) throw err;
+        session = await this.#sessionAfterError(session, err, sessionBound);
+      }
     }
   }
 

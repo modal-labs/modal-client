@@ -22,6 +22,7 @@ interface Config {
     extra_ca_cert_file?: string;
     extra_ca_cert_dir?: string;
     sandbox_v2?: boolean | string;
+    sandbox_explicit_resume?: boolean | string;
     active?: boolean;
   };
 }
@@ -56,6 +57,14 @@ export interface Profile {
    * profile key in .modal.toml. Defaults to true when neither is set.
    */
   sandboxV2: boolean;
+  /**
+   * Whether a paused persistent Sandbox has to be resumed explicitly. When
+   * true, an operation that needs a running session throws SandboxPaused.
+   * When false, the Sandbox resumes on its own. Set by the
+   * MODAL_SANDBOX_EXPLICIT_RESUME environment variable or the
+   * sandbox_explicit_resume profile key in .modal.toml. Defaults to false.
+   */
+  sandboxExplicitResume: boolean;
 }
 
 /**
@@ -199,6 +208,11 @@ export function getProfile(profileName?: string): Profile {
       : profileData.sandbox_v2 !== undefined
         ? parseBooleanFlag(profileData.sandbox_v2)
         : true,
+    sandboxExplicitResume: process.env["MODAL_SANDBOX_EXPLICIT_RESUME"]
+      ? parseBooleanFlag(process.env["MODAL_SANDBOX_EXPLICIT_RESUME"])
+      : profileData.sandbox_explicit_resume !== undefined
+        ? parseBooleanFlag(profileData.sandbox_explicit_resume)
+        : false,
   };
   return profile as Profile; // safe to null-cast because of check above
 }

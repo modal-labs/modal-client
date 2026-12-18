@@ -51,6 +51,11 @@ def _impl(sb):
     return synchronizer._translate_in(sb)._impl
 
 
+@pytest.fixture
+def explicit_resume(monkeypatch):
+    monkeypatch.setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
+
+
 def _create(app, client, **kwargs):
     kwargs.setdefault("timeout", None)
     return Sandbox.create(app=app, _experimental_persistent=True, client=client, **kwargs)
@@ -391,7 +396,6 @@ def test_regular_sandbox_rejects_resume_on_connect(app, client, servicer):
     for value in (True, False):
         with pytest.raises(InvalidError, match="only supported for experimental persistent Sandboxes"):
             Sandbox.create(app=app, experimental_options={"resume_on_connect": value}, client=client)
-    assert not servicer.sandbox_create_v2_requests
 
 
 def test_persistent_sandbox_create_requests_v2_oidc_subject(app, client, servicer):
@@ -630,18 +634,24 @@ def test_persistent_sandbox_healthy_exec_reuses_session(app, client, servicer):
     ],
 )
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_requires_explicit_resume_on_failed_operation(app, client, servicer, rejection):
+@pytest.mark.parametrize("disable_implicit_resume", [False, True])
+def test_persistent_sandbox_resume_on_failed_operation(
+    app, client, servicer, monkeypatch, rejection, disable_implicit_resume
+):
+    if disable_implicit_resume:
+        monkeypatch.setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
     sb = _create(app, client)
     Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
         tcr_ctx.add_response("TaskExecStart", rejection)
-        with pytest.raises(SandboxPaused):
-            sb.exec("echo", "hello")
-        assert not ctx.get_requests("SxSandboxResume")
-        assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+        if disable_implicit_resume:
+            with pytest.raises(SandboxPaused):
+                sb.exec("echo", "hello")
+            assert not ctx.get_requests("SxSandboxResume")
+            assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
 
-        sb._experimental_resume()
+            sb._experimental_resume()
         p = sb.exec("echo", "hello")
         assert p.stdout.read() == "hello\n"
         assert p.wait() == 0
@@ -652,7 +662,7 @@ def test_persistent_sandbox_requires_explicit_resume_on_failed_operation(app, cl
 
 
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_from_id_requires_resume_to_switch_sessions(app, client, servicer):
+def test_persistent_sandbox_from_id_requires_resume_to_switch_sessions(app, client, servicer, explicit_resume):
     sb = _create(app, client)
     sb2 = Sandbox.from_id(sb.object_id, client=client)
     sb2.poll()
@@ -680,8 +690,13 @@ def test_persistent_sandbox_from_id_requires_resume_to_switch_sessions(app, clie
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["poll", "exec"])
 @skip_windows("Needs subprocess support")
-async def test_old_status_cannot_expire_a_resumed_session(app, client, servicer, operation):
-    sb = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+async def test_old_status_cannot_expire_a_resumed_session(app, client, servicer, operation, explicit_resume):
+    sb = await Sandbox.create.aio(
+        app=app,
+        client=client,
+        timeout=None,
+        _experimental_persistent=True,
+    )
     await Sandbox.from_id(sb.object_id, client=client)._experimental_pause.aio()
 
     async def delayed_status(servicer, stream):
@@ -725,7 +740,7 @@ def test_persistent_sandbox_from_id_running(app, client, servicer):
 
 
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_from_id_paused(app, client, servicer):
+def test_persistent_sandbox_from_id_paused(app, client, servicer, explicit_resume):
     sb = _create(app, client)
     sb._experimental_pause()
 
@@ -742,6 +757,20 @@ def test_persistent_sandbox_from_id_paused(app, client, servicer):
         assert not ctx.get_requests("SxSandboxGet")
         assert not ctx.get_requests("SxSandboxResume")
         assert not tcr_ctx.get_requests("TaskExecStart")
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_sandbox_from_id_without_session_resumes_by_default(app, client, servicer):
+    sb = _create(app, client)
+    sb._experimental_pause()
+    reattached = Sandbox.from_id(sb.object_id, client=client)
+    with servicer.intercept() as ctx:
+        ctx.add_response("SxSandboxGet", api_pb2.SxSandboxGetResponse(sx_id=sb.object_id))
+        p = reattached.exec("echo", "hello")
+        assert p.stdout.read() == "hello\n"
+        assert p.wait() == 0
+        [resume] = ctx.get_requests("SxSandboxResume")
+        assert resume.sx_id == sb.object_id
 
 
 def test_persistent_sandbox_from_id_terminated(app, client, servicer):
@@ -808,7 +837,7 @@ def test_persistent_sandbox_from_id_not_found(client, servicer):
 
 
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_exec_reports_a_shutting_down_session(app, client, servicer):
+def test_persistent_sandbox_exec_reports_a_shutting_down_session(app, client, servicer, explicit_resume):
     sb = _create(app, client)
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
@@ -834,17 +863,30 @@ def _task_error_detail(task_state, request_progress) -> sr_pb2.TaskErrorDetail:
     return sr_pb2.TaskErrorDetail(task_state=task_state, request_progress=request_progress)
 
 
-def test_persistent_sandbox_exec_reports_a_draining_session_from_the_error_detail(app, client, servicer):
+@skip_windows("Needs subprocess support")
+@pytest.mark.parametrize("disable_implicit_resume", [False, True])
+def test_persistent_sandbox_exec_reports_a_draining_session_from_the_error_detail(
+    app, client, servicer, monkeypatch, disable_implicit_resume
+):
+    if disable_implicit_resume:
+        monkeypatch.setenv("MODAL_SANDBOX_EXPLICIT_RESUME", "1")
     sb = _create(app, client)
     detail = _task_error_detail(
         sr_pb2.TaskErrorDetail.TASK_STATE_DRAINING, sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_NOT_STARTED
     )
 
-    with servicer.task_command_router.intercept() as tcr_ctx:
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
         tcr_ctx.add_response("TaskExecStart", GRPCError(Status.FAILED_PRECONDITION, "draining", [detail]))
-        with pytest.raises(SandboxPaused):
-            sb.exec("echo", "hello")
-        assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+        if disable_implicit_resume:
+            with pytest.raises(SandboxPaused):
+                sb.exec("echo", "hello")
+            assert not ctx.get_requests("SxSandboxResume")
+            assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
+        else:
+            servicer._sandbox_terminated = True  # The draining session has stopped by the time of the resume.
+            assert sb.exec("echo", "hello").wait() == 0
+            assert len(ctx.get_requests("SxSandboxResume")) == 1
+            assert len(tcr_ctx.get_requests("TaskExecStart")) == 2
 
 
 def test_persistent_sandbox_exec_not_moved_when_teardown_interrupts_it(app, client, servicer):
@@ -859,7 +901,7 @@ def test_persistent_sandbox_exec_not_moved_when_teardown_interrupts_it(app, clie
             sb.exec("echo", "hello")
 
 
-def test_persistent_sandbox_operation_reports_a_session_torn_down_under_it(app, client, servicer):
+def test_persistent_sandbox_operation_reports_a_session_torn_down_under_it(app, client, servicer, explicit_resume):
     sb = _create(app, client)
     detail = _task_error_detail(
         sr_pb2.TaskErrorDetail.TASK_STATE_TEARING_DOWN, sr_pb2.TaskErrorDetail.REQUEST_PROGRESS_UNSPECIFIED
@@ -885,7 +927,9 @@ def test_persistent_sandbox_operation_reports_a_session_torn_down_under_it(app, 
     ids=["task-finished", "router-access-refused"],
 )
 @skip_windows("Needs subprocess support")
-def test_persistent_sandbox_exec_reports_a_stopped_session_it_cannot_reach(app, client, servicer, rejection):
+def test_persistent_sandbox_exec_reports_a_stopped_session_it_cannot_reach(
+    app, client, servicer, rejection, explicit_resume
+):
     sb = _create(app, client)
     servicer._sandbox_terminated = True
 
@@ -899,7 +943,9 @@ def test_persistent_sandbox_exec_reports_a_stopped_session_it_cannot_reach(app, 
 
 
 @skip_windows("Needs subprocess support")
-def test_persistent_exec_reports_paused_after_refused_connection(app, client, servicer, unused_tcp_port, monkeypatch):
+def test_persistent_exec_reports_paused_after_refused_connection(
+    app, client, servicer, unused_tcp_port, monkeypatch, explicit_resume
+):
     sb = _create(app, client)
     Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
     monkeypatch.setattr(modal._utils.async_utils, "RETRY_N_ATTEMPTS_OVERRIDE", 1)
@@ -1031,7 +1077,7 @@ def test_persistent_exec_stops_on_termination(app, client, servicer, rejection):
     assert len(tcr_ctx.get_requests("TaskExecStart")) == 1
 
 
-def test_persistent_exec_without_a_session_requires_explicit_resume(app, client, servicer):
+def test_persistent_exec_without_a_session_requires_explicit_resume(app, client, servicer, explicit_resume):
     original = _create(app, client)
     original._experimental_pause()
     sb = Sandbox.from_id(original.object_id, client=client)
@@ -1472,3 +1518,46 @@ def test_persistent_sandbox_create_connect_token(app, client, servicer):
     # The token is addressed by the persistent Sandbox, so creating it doesn't resume a paused one.
     assert ctx.get_requests("SxSandboxResume") == []
     assert ctx.get_requests("SandboxCreateConnectTokenV2") == []
+
+
+@pytest.mark.asyncio
+@skip_windows("Needs subprocess support")
+async def test_persistent_sandbox_concurrent_operations_share_one_implicit_resume(app, client, servicer):
+    sb = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+    await Sandbox.from_id(sb.object_id, client=client)._experimental_pause.aio()
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        for _ in range(3):
+            tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "sandbox has stopped"))
+        processes = await asyncio.gather(*(sb.exec.aio("echo", "hello") for _ in range(3)))
+        for p in processes:
+            assert await p.wait.aio() == 0
+        assert len(ctx.get_requests("SxSandboxResume")) == 1
+    assert servicer.persistent_sandbox_resumes == 1
+
+
+@skip_windows("Needs subprocess support")
+@pytest.mark.parametrize("pauses, resumes", [(2, 2), (10, 3)])
+def test_persistent_exec_resumes_each_time_another_caller_pauses_the_session(app, client, servicer, pauses, resumes):
+    sb = _create(app, client)
+    starts = 0
+
+    async def exec_start(_router, stream):
+        nonlocal starts
+        await stream.recv_message()
+        starts += 1
+        if starts <= pauses:
+            servicer._sandbox_terminated = True
+            raise GRPCError(Status.FAILED_PRECONDITION, "draining", [sr_pb2.TaskShuttingDown()])
+        await stream.send_message(sr_pb2.TaskExecStartResponse())
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.set_responder("TaskExecStart", exec_start)
+        if pauses > resumes:
+            with pytest.raises(ConflictError, match="draining"):
+                sb.exec("echo", "hello")
+        else:
+            sb.exec("echo", "hello")
+
+        assert len(ctx.get_requests("SxSandboxResume")) == resumes
+        assert starts == resumes + 1

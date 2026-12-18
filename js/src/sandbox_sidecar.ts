@@ -89,7 +89,9 @@ type SandboxSidecarAccess = {
     params: SandboxExecParams | undefined,
     containerId: string,
   ): Promise<ContainerProcess>;
-  commandRouter(): Promise<[string, SandboxSidecarCommandRouter]>;
+  commandRouter(
+    sessionBound?: boolean,
+  ): Promise<[string, SandboxSidecarCommandRouter]>;
   reloadVolumes(
     containerId: string,
     params: SidecarReloadVolumesParams | undefined,
@@ -470,7 +472,7 @@ export class SidecarContainer {
       return getReturnCode(this.#result) ?? 0;
     }
 
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     while (true) {
       const resp = await client.containerWait(
         TaskContainerWaitRequest.create({
@@ -505,7 +507,7 @@ export class SidecarContainer {
       return getReturnCode(this.#result);
     }
 
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     const resp = await client.containerWait(
       TaskContainerWaitRequest.create({
         taskId,
@@ -531,7 +533,7 @@ export class SidecarContainer {
    * The returned exit code is only meaningful when `wait` is true.
    */
   async terminate(params?: SidecarTerminateParams): Promise<number | void> {
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     await client.containerTerminate(
       TaskContainerTerminateRequest.create({
         taskId,
@@ -573,7 +575,7 @@ export class SidecarContainer {
     params?: SidecarMountImageParams,
   ): Promise<void> {
     const imageId = resolveMountImageId(image);
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     await client.mountDirectory(
       buildTaskMountDirectoryRequestProto(
         taskId,
@@ -595,7 +597,7 @@ export class SidecarContainer {
     path: string,
     _params?: SidecarUnmountImageParams,
   ): Promise<void> {
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     await client.unmountDirectory(
       TaskUnmountDirectoryRequest.create({
         taskId,
@@ -628,7 +630,7 @@ export class SidecarContainer {
     params?: SidecarSnapshotDirectoryParams,
   ): Promise<Image> {
     const timeoutMs = params?.timeoutMs || 55000;
-    const [taskId, client] = await this.#access.commandRouter();
+    const [taskId, client] = await this.#access.commandRouter(true);
     const response = await client.snapshotDirectory(
       buildTaskSnapshotDirectoryRequestProto(
         taskId,

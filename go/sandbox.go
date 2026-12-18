@@ -1325,7 +1325,7 @@ func (s *processServiceImpl) Get(ctx context.Context, idOrName string, _ *Proces
 	if execID == "" {
 		return nil, InvalidError{Exception: "invalid container process ID"}
 	}
-	taskID, router, err := s.sandbox.getCommandRouter(ctx)
+	taskID, router, err := s.sandbox.getCommandRouter(ctx, true)
 	if err != nil {
 		return nil, processLookupError(err)
 	}
@@ -1398,9 +1398,12 @@ func (sb *Sandbox) waitForScheduling(ctx context.Context, timeout time.Duration)
 	return sb.impl.waitForScheduling(ctx, timeout)
 }
 
-func (sb *Sandbox) getCommandRouter(ctx context.Context) (string, *taskCommandRouterClient, error) {
+func (sb *Sandbox) getCommandRouter(ctx context.Context, sessionBound bool) (string, *taskCommandRouterClient, error) {
 	if err := sb.ensureAttached(); err != nil {
 		return "", nil, err
+	}
+	if persistent, ok := sb.impl.(*sandboxImplPersistent); ok && sessionBound {
+		return persistent.commandRouter(ctx, true)
 	}
 	return sb.impl.getCommandRouter(ctx)
 }

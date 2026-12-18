@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   AlreadyExistsError,
   App,
@@ -42,6 +42,10 @@ const TERMINATED = {
   exitcode: 0,
   exception: "",
 };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function setup() {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
@@ -125,6 +129,7 @@ async function createSidecar(sb: Sandbox): Promise<string> {
 test.each(["running", "paused", "terminated", "missing", "stale"])(
   "fromId persistent Sandbox: %s",
   async (state) => {
+    vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
     const { mc, mock } = setup();
     let calls = 0;
     handleSx(mock, "/SxSandboxGet", (req: any) => {
@@ -563,6 +568,7 @@ test("connect tokens are created for the persistent Sandbox, not its session", a
 });
 
 test("a failed operation on a stopped session requires explicit resume", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   expectSidecarCreate(
@@ -593,6 +599,7 @@ test("a failed operation on a stopped session requires explicit resume", async (
 });
 
 test("a stale handle requires explicit resume even if another session is running", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   expectSidecarCreate(
@@ -608,7 +615,86 @@ test("a stale handle requires explicit resume even if another session is running
   mock.assertExhausted();
 });
 
+test.each([false, true])(
+  "implicitly resumes and retries a stale operation once (retry fails: %s)",
+  async (retryFails) => {
+    const { sb, mock } = await createPersistent();
+    const stopped = new ClientError(
+      "/SandboxContainerCreateV2",
+      Status.NOT_FOUND,
+      "stopped",
+    );
+    expectSidecarCreate(
+      mock,
+      SESSION_1,
+      new ClientError(
+        "/SandboxContainerCreateV2",
+        Status.FAILED_PRECONDITION,
+        `sandbox ${SESSION_1} has already finished`,
+      ),
+    );
+    handleSx(mock, "/SxSandboxGet", () => ({
+      currentSandboxId: SESSION_1,
+      currentSessionExpired: true,
+    }));
+    handleSx(mock, "/SxSandboxResume", (req: any) => {
+      expect(req.sxId).toBe(PERSISTENT_ID);
+      return { sandboxId: SESSION_2 };
+    });
+    expectSidecarCreate(mock, SESSION_2, retryFails ? stopped : undefined);
+
+    if (retryFails) {
+      await expect(createSidecar(sb)).rejects.toBe(stopped);
+    } else {
+      expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+    }
+    mock.assertExhausted();
+  },
+);
+
+test("implicitly resumes again when another caller pauses the resumed session", async () => {
+  const { sb, mock } = await createPersistent();
+  const sessions = [SESSION_1, SESSION_2, "sb-v2-third"];
+  for (const [i, session] of sessions.slice(0, 2).entries()) {
+    expectSidecarCreate(
+      mock,
+      session,
+      new ClientError(
+        "/SandboxContainerCreateV2",
+        Status.FAILED_PRECONDITION,
+        `sandbox ${session} has already finished`,
+      ),
+    );
+    handleSx(mock, "/SxSandboxGet", () => ({
+      currentSandboxId: session,
+      currentSessionExpired: true,
+    }));
+    handleSx(mock, "/SxSandboxResume", () => ({ sandboxId: sessions[i + 1] }));
+  }
+  expectSidecarCreate(mock, sessions[2]);
+
+  expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+  mock.assertExhausted();
+});
+
+test("concurrent operations on a sessionless handle share one implicit resume", async () => {
+  const { mc, mock } = setup();
+  const sb = await mc.sandboxes.fromId(PERSISTENT_ID);
+  handleSx(mock, "/SxSandboxGet", () => ({}));
+  await sb.poll();
+  handleSx(mock, "/SxSandboxResume", () => ({ sandboxId: SESSION_2 }));
+  expectSidecarCreate(mock, SESSION_2);
+  expectSidecarCreate(mock, SESSION_2);
+
+  expect(await Promise.all([createSidecar(sb), createSidecar(sb)])).toEqual([
+    SIDECAR_ID,
+    SIDECAR_ID,
+  ]);
+  mock.assertExhausted();
+});
+
 test("a session the server says is stopping is paused without polling it", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   expectSidecarCreate(
@@ -653,6 +739,7 @@ test("a failed operation is not retried while its session is still running", asy
 });
 
 test("pause drains for the requested time", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   handleSx(mock, "/SxSandboxPause", (req: any) => {
@@ -955,6 +1042,7 @@ test.each([
 });
 
 test("an exec reports a stopped session whose command router it cannot reach", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   const refuseRouterAccess = (sandboxId: string, err: ClientError) => {

@@ -394,6 +394,7 @@ export interface SandboxImpl {
 
   getCommandRouter(
     signal?: AbortSignal,
+    sessionBound?: boolean,
   ): Promise<[string, TaskCommandRouterClientImpl]>;
   waitUntilReady(timeoutMs: number): Promise<void>;
   updateNetworkPolicy(params: SandboxUpdateNetworkPolicyParams): Promise<void>;

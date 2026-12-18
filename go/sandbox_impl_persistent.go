@@ -165,10 +165,15 @@ func canReportPaused(err error) bool {
 // sandboxImplPersistent backs a persistent Sandbox, whose object ID is the ID
 // of the persistent Sandbox.
 //
-// A stopped session requires an explicit resume before running more work.
+// Work that a new session can run resumes a stopped session, unless
+// disableImplicitResume is set.
 type sandboxImplPersistent struct {
 	client *Client
 	id     string // the persistent Sandbox ID
+	// disableImplicitResume is set before the handle is shared and never changes.
+	disableImplicitResume bool
+	// implicitResumeMu lets concurrent operations share one implicit resume.
+	implicitResumeMu sync.Mutex
 
 	mu       sync.Mutex // protects metadata, session, closed
 	metadata *pb.SxSandboxInfo
@@ -184,7 +189,7 @@ type sandboxImplPersistent struct {
 }
 
 func newSandboxImplPersistent(client *Client, id string, info *pb.SxSandboxInfo) *sandboxImplPersistent {
-	p := &sandboxImplPersistent{client: client, id: id}
+	p := &sandboxImplPersistent{client: client, id: id, disableImplicitResume: client.profile.SandboxExplicitResume}
 	if info != nil {
 		p.applyMetadata(info, nil, false)
 	}
@@ -193,11 +198,40 @@ func newSandboxImplPersistent(client *Client, id string, info *pb.SxSandboxInfo)
 
 // sessionForWork returns the session to send work to, going by metadata that
 // may be out of date. The returned session may still reject the work.
-func (p *sandboxImplPersistent) sessionForWork(ctx context.Context) (*sandboxImplV2, error) {
+// Session-bound work addresses a task, process or sidecar container of the
+// current session, so it never resumes.
+func (p *sandboxImplPersistent) sessionForWork(ctx context.Context, sessionBound bool) (*sandboxImplV2, error) {
 	if err := p.checkOpen(); err != nil {
 		return nil, err
 	}
 	if _, err := p.ensureMetadata(ctx); err != nil {
+		return nil, err
+	}
+	session, err := p.knownSession()
+	var paused SandboxPaused
+	if errors.As(err, &paused) && !sessionBound && !p.disableImplicitResume {
+		return p.resumeImplicitly(ctx, p.currentSession())
+	}
+	return session, err
+}
+
+// resumeImplicitly returns a session that replaces stopped, resuming unless a
+// concurrent operation already has.
+func (p *sandboxImplPersistent) resumeImplicitly(ctx context.Context, stopped *sandboxImplV2) (*sandboxImplV2, error) {
+	p.implicitResumeMu.Lock()
+	defer p.implicitResumeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	session, err := p.knownSession()
+	var paused SandboxPaused
+	if err != nil && !errors.As(err, &paused) {
+		return nil, err
+	}
+	if err == nil && session != stopped {
+		return session, nil
+	}
+	if err := p.resume(ctx); err != nil {
 		return nil, err
 	}
 	return p.knownSession()
@@ -296,7 +330,8 @@ func createSandboxPersistent(ctx context.Context, client *Client, app *App, imag
 	client.logger.DebugContext(ctx, "Created persistent Sandbox",
 		"persistent_sandbox_id", resp.GetSxId(),
 		"sandbox_id", resp.GetSandboxId())
-	return newSandboxImplPersistent(client, resp.GetSxId(), resp.GetSandbox()), nil
+	impl := newSandboxImplPersistent(client, resp.GetSxId(), resp.GetSandbox())
+	return impl, nil
 }
 
 func (p *sandboxImplPersistent) sandboxID() string    { return p.id }
@@ -321,23 +356,47 @@ func persistentSessionPaused() SandboxPaused {
 	return SandboxPaused{Exception: "The current Sandbox session has stopped or is shutting down. Call ExperimentalResume and retry."}
 }
 
-// run reports a session that stopped accepting work if the operation can
-// safely be retried.
+// maxResumesPerOperation is how many times one operation resumes a session
+// that stopped while the operation was being sent.
+const maxResumesPerOperation = 3
+
+// run runs op on the session. Each time the session has stopped accepting
+// work, it runs op on a resumed session. Another caller can pause a session
+// that was just resumed, so the operation may resume more than once. With
+// implicit resume disabled, or for session-bound work, a stopped session is
+// reported instead.
 func run[T any](
 	ctx context.Context,
 	p *sandboxImplPersistent,
+	sessionBound bool,
 	op func(session *sandboxImplV2) (T, error),
 ) (T, error) {
-	session, sessionErr := p.sessionForWork(ctx)
-	if sessionErr != nil {
-		var zero T
-		return zero, sessionErr
+	var zero T
+	session, err := p.sessionForWork(ctx, sessionBound)
+	if err != nil {
+		return zero, err
 	}
-	result, err := op(session)
-	if err != nil && canReportPaused(err) {
-		err = p.sessionError(ctx, session, err)
+	for resumesLeft := maxResumesPerOperation; ; resumesLeft-- {
+		result, err := op(session)
+		if err == nil || resumesLeft == 0 || !canReportPaused(err) {
+			return result, err
+		}
+		session, err = p.sessionAfterError(ctx, session, err, sessionBound)
+		if err != nil {
+			return result, err
+		}
 	}
-	return result, err
+}
+
+// sessionAfterError returns a resumed session to retry on if session has
+// stopped. Otherwise it returns the error to report.
+func (p *sandboxImplPersistent) sessionAfterError(ctx context.Context, session *sandboxImplV2, err error, sessionBound bool) (*sandboxImplV2, error) {
+	err = p.sessionError(ctx, session, err)
+	var paused SandboxPaused
+	if !errors.As(err, &paused) || sessionBound || p.disableImplicitResume {
+		return nil, err
+	}
+	return p.resumeImplicitly(ctx, session)
 }
 
 func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *sandboxImplV2, err error) error {
@@ -364,8 +423,8 @@ func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *sandb
 	return err
 }
 
-func runErr(ctx context.Context, p *sandboxImplPersistent, op func(session *sandboxImplV2) error) error {
-	_, err := run(ctx, p, func(session *sandboxImplV2) (struct{}, error) {
+func runErr(ctx context.Context, p *sandboxImplPersistent, sessionBound bool, op func(session *sandboxImplV2) error) error {
+	_, err := run(ctx, p, sessionBound, func(session *sandboxImplV2) (struct{}, error) {
 		return struct{}{}, op(session)
 	})
 	return err
@@ -635,7 +694,7 @@ func (p *sandboxImplPersistent) status(ctx context.Context) (*SandboxStatus, err
 }
 
 func (p *sandboxImplPersistent) waitForScheduling(ctx context.Context, timeout time.Duration) error {
-	session, err := p.sessionForWork(ctx)
+	session, err := p.sessionForWork(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -705,6 +764,10 @@ func (p *sandboxImplPersistent) snapshotMemory(ctx context.Context) (*SandboxSna
 }
 
 func (p *sandboxImplPersistent) getCommandRouter(ctx context.Context) (string, *taskCommandRouterClient, error) {
+	return p.commandRouter(ctx, false)
+}
+
+func (p *sandboxImplPersistent) commandRouter(ctx context.Context, sessionBound bool) (string, *taskCommandRouterClient, error) {
 	if err := p.checkOpen(); err != nil {
 		return "", nil, err
 	}
@@ -712,7 +775,7 @@ func (p *sandboxImplPersistent) getCommandRouter(ctx context.Context) (string, *
 		taskID string
 		client *taskCommandRouterClient
 	}
-	r, err := run(ctx, p, func(s *sandboxImplV2) (router, error) {
+	r, err := run(ctx, p, sessionBound, func(s *sandboxImplV2) (router, error) {
 		taskID, client, err := s.getCommandRouter(ctx)
 		return router{taskID, client}, err
 	})
@@ -720,7 +783,7 @@ func (p *sandboxImplPersistent) getCommandRouter(ctx context.Context) (string, *
 }
 
 func (p *sandboxImplPersistent) waitUntilReady(ctx context.Context, timeout time.Duration) error {
-	return runErr(ctx, p, func(s *sandboxImplV2) error { return s.waitUntilReady(ctx, timeout) })
+	return runErr(ctx, p, false, func(s *sandboxImplV2) error { return s.waitUntilReady(ctx, timeout) })
 }
 
 func (p *sandboxImplPersistent) updateNetworkPolicy(ctx context.Context, params SandboxUpdateNetworkPolicyParams) error {
@@ -736,13 +799,13 @@ func (p *sandboxImplPersistent) setOutboundPolicy(ctx context.Context, req *pb.S
 }
 
 func (p *sandboxImplPersistent) snapshotFilesystem(ctx context.Context, timeout, ttl time.Duration, containerID string) (*Image, error) {
-	return run(ctx, p, func(s *sandboxImplV2) (*Image, error) {
+	return run(ctx, p, containerID != "", func(s *sandboxImplV2) (*Image, error) {
 		return s.snapshotFilesystem(ctx, timeout, ttl, containerID)
 	})
 }
 
 func (p *sandboxImplPersistent) snapshotDirectory(ctx context.Context, path string, timeout, ttl time.Duration, params *SandboxSnapshotDirectoryParams) (*Image, error) {
-	return run(ctx, p, func(s *sandboxImplV2) (*Image, error) {
+	return run(ctx, p, false, func(s *sandboxImplV2) (*Image, error) {
 		return s.snapshotDirectory(ctx, path, timeout, ttl, params)
 	})
 }
@@ -756,30 +819,45 @@ func (p *sandboxImplPersistent) unmountImage(ctx context.Context, path string) e
 }
 
 func (p *sandboxImplPersistent) reloadVolumes(ctx context.Context, containerID string, timeout time.Duration) error {
-	return runErr(ctx, p, func(s *sandboxImplV2) error { return s.reloadVolumes(ctx, containerID, timeout) })
+	return runErr(ctx, p, containerID != "", func(s *sandboxImplV2) error {
+		return s.reloadVolumes(ctx, containerID, timeout)
+	})
 }
 
 func (p *sandboxImplPersistent) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
-	session, err := p.sessionForWork(ctx)
+	// A sidecar container doesn't carry over to a replacement session.
+	sessionBound := req.GetContainerId() != ""
+	session, err := p.sessionForWork(ctx, sessionBound)
 	if err != nil {
 		return nil, err
 	}
+	for resumesLeft := maxResumesPerOperation; ; resumesLeft-- {
+		router, neverStarted, err := startExecOn(ctx, session, req)
+		if err == nil || resumesLeft == 0 || !neverStarted {
+			return router, err
+		}
+		session, err = p.sessionAfterError(ctx, session, err, sessionBound)
+		if err != nil {
+			return router, err
+		}
+	}
+}
+
+// startExecOn starts the exec on session. neverStarted reports whether a
+// failed command is known not to have started, so that another session can
+// safely run it.
+func startExecOn(ctx context.Context, session *sandboxImplV2, req *pb.TaskExecStartRequest) (router *taskCommandRouterClient, neverStarted bool, err error) {
 	taskID, router, err := session.getCommandRouter(ctx)
 	if err != nil {
 		var closed ClientClosedError
-		if !errors.As(err, &closed) {
-			err = p.sessionError(ctx, session, err)
-		}
-		return nil, err
+		return nil, !errors.As(err, &closed), err
 	}
 	req.SetTaskId(taskID)
 	_, err = router.ExecStart(ctx, req)
-	if err != nil && (hasShuttingDownMarker(err) || requestNotStarted(err) || status.Code(err) == codes.NotFound) {
-		err = p.sessionError(ctx, session, err)
-	}
-	return router, err
+	neverStarted = err != nil && (hasShuttingDownMarker(err) || requestNotStarted(err) || status.Code(err) == codes.NotFound)
+	return router, neverStarted, err
 }
 
 func (p *sandboxImplPersistent) createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error) {
-	return run(ctx, p, func(s *sandboxImplV2) (sidecarCreateResult, error) { return s.createSidecar(ctx, in) })
+	return run(ctx, p, false, func(s *sandboxImplV2) (sidecarCreateResult, error) { return s.createSidecar(ctx, in) })
 }

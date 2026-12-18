@@ -101,6 +101,10 @@ Other possible configuration options are:
   return stored keys or values (e.g. `Dict.get`, `Dict.keys`, `Queue.get`) raise an
   error, since those are always pickled. Operations that only store or look up
   keys and values (e.g. `Dict.put`, `Dict.contains`, `Queue.put`) still work.
+* `sandbox_explicit_resume` (in the .toml file) / `MODAL_SANDBOX_EXPLICIT_RESUME` (as an env var).
+  Defaults to False. When True, an operation that needs a running session raises
+  `SandboxPaused` on a paused persistent Sandbox, which then has to be resumed explicitly.
+  When False, the Sandbox resumes on its own.
 
 TLS certificate trust
 ---------------------
@@ -509,6 +513,7 @@ _SETTINGS = {
     "log_pattern": _Setting(),
     # --- User-facing feature flags ----------------------------------------------
     "sandbox_v2": _Setting(True, transform=_to_boolean),
+    "sandbox_explicit_resume": _Setting(False, transform=_to_boolean),
     "payload_format": _Setting(
         "pickle",
         transform=_check_value(["pickle", "cbor"]),

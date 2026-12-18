@@ -5,10 +5,10 @@ import asyncio
 import copy
 import dataclasses
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager, suppress
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import suppress
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
 from google.protobuf.message import Message
 from grpclib import Status
@@ -25,6 +25,7 @@ from .._tunnel import Tunnel
 from .._utils.grpc_utils import Retry, is_closed_connection_error
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount, cloud_bucket_mounts_to_proto
+from ..config import config
 from ..exception import (
     ClientClosed,
     ConflictError,
@@ -67,6 +68,8 @@ from ._task_command_router_client import (
 if TYPE_CHECKING:
     import modal.app
 
+_T = TypeVar("_T")
+
 # Errors caused by the caller rather than by the session, which a new session can't fix.
 _NON_RECOVERABLE_ERRORS = (InvalidError, SandboxTerminatedError, ClientClosed)
 
@@ -104,6 +107,8 @@ _PAUSE_RETRY = Retry(base_delay=1.0, max_delay=10.0, max_retries=None, total_tim
 _WAIT_POLL_INTERVAL = 1.0
 
 _TERMINATED_RESULT = api_pb2.GenericResult(status=api_pb2.GenericResult.GENERIC_STATUS_TERMINATED)
+# How many times one operation resumes a session that stopped while the operation was being sent.
+_MAX_RESUMES_PER_OPERATION = 3
 _PAUSED_MESSAGE = "The Sandbox session has stopped or is shutting down. Call `_experimental_resume()` and retry."
 _STDIO_UNSUPPORTED_MESSAGE = (
     "Reading or writing the entrypoint's stdin, stdout or stderr isn't supported for persistent Sandboxes yet. "
@@ -147,7 +152,8 @@ def _is_transport_error(exc: Exception) -> bool:
 class SandboxImplPersistent:
     """Backs a persistent Sandbox, whose object ID is its persistent Sandbox ID (`sx-...`).
 
-    A stopped session requires an explicit resume before running more work.
+    Work that a new session can run resumes a stopped session, unless the `sandbox_explicit_resume`
+    setting is turned on.
     """
 
     def __init__(
@@ -168,6 +174,9 @@ class SandboxImplPersistent:
         self._session_expired = False
         self._metadata: api_pb2.SxSandboxInfo | None = None
         self._first_lookup_lock = asyncio.Lock()
+        self._disable_implicit_resume = bool(config.get("sandbox_explicit_resume"))
+        # Lets concurrent operations on this handle share one implicit resume.
+        self._implicit_resume_lock = asyncio.Lock()
         self._closed = False
 
     @property
@@ -311,29 +320,64 @@ class SandboxImplPersistent:
 
     # Session lookup and resume
 
-    async def _session_for_work(self) -> SandboxImplV2:
+    async def _session_for_work(self, *, session_bound: bool = False) -> SandboxImplV2:
         """Return the session to send work to, going by metadata that may be out of date.
 
-        The returned session may still reject the work.
+        The returned session may still reject the work. Session-bound work addresses a task, process or
+        sidecar container of the current session, so it never resumes.
         """
         self.ensure_attached()
         await self._ensure_metadata()
         self._check_not_terminated()
         session = self._current_session
         if session is None or self._session_expired:
-            raise SandboxPaused(_PAUSED_MESSAGE)
+            if session_bound or self._disable_implicit_resume:
+                raise SandboxPaused(_PAUSED_MESSAGE)
+            return await self._implicit_resume(session)
         return session
 
-    @asynccontextmanager
-    async def _session_operation(self) -> AsyncIterator[SandboxImplV2]:
-        """Report a session that has stopped accepting work if the operation can safely be retried."""
-        session = await self._session_for_work()
+    async def _implicit_resume(self, stopped: SandboxImplV2 | None) -> SandboxImplV2:
+        """Return a session that replaces `stopped`, resuming unless a concurrent operation already has."""
+        async with self._implicit_resume_lock:
+            self.ensure_attached()
+            self._check_not_terminated()
+            session = self._current_session
+            if session is None or session is stopped or self._session_expired:
+                await self.resume()
+                session = self._current_session
+            assert session is not None
+            return session
+
+    async def _session_operation(
+        self, op: Callable[[SandboxImplV2], Awaitable[_T]], *, session_bound: bool = False
+    ) -> _T:
+        """Run `op` on the session. Each time the session has stopped accepting work, run it on a resumed session.
+
+        Another caller can pause a session that was just resumed, so the operation may resume more than once.
+
+        With implicit resume disabled, or for session-bound work, a stopped session is reported instead.
+        """
+        session = await self._session_for_work(session_bound=session_bound)
+        for resumes_left in reversed(range(_MAX_RESUMES_PER_OPERATION + 1)):
+            try:
+                return await op(session)
+            except Exception as exc:
+                if not resumes_left or not _can_report_paused(exc):
+                    raise
+                session = await self._session_after_error(session, exc, session_bound=session_bound)
+        raise AssertionError("unreachable")
+
+    async def _session_after_error(
+        self, session: SandboxImplV2, exc: Exception, *, session_bound: bool = False
+    ) -> SandboxImplV2:
+        """Return a resumed session to retry on if `session` has stopped. Otherwise raise `exc`."""
         try:
-            yield session
-        except Exception as exc:
-            if _can_report_paused(exc):
-                await self._check_session_after_error(session, exc)
-            raise
+            await self._check_session_after_error(session, exc)
+        except SandboxPaused:
+            if session_bound or self._disable_implicit_resume:
+                raise
+            return await self._implicit_resume(session)
+        raise exc
 
     async def _check_session_after_error(self, session: SandboxImplV2, exc: Exception) -> None:
         """Record conclusive expiry on the session that handled the request."""
@@ -460,10 +504,11 @@ class SandboxImplPersistent:
     async def get_task_id(
         self, raise_if_task_complete: bool = False, timeout: float | None = None, retry_transient: bool = False
     ) -> str:
-        async with self._session_operation() as session:
-            return await session.get_task_id(
+        return await self._session_operation(
+            lambda session: session.get_task_id(
                 raise_if_task_complete=raise_if_task_complete, timeout=timeout, retry_transient=retry_transient
             )
+        )
 
     async def log_filters(self) -> LogsFilters:
         return LogsFilters(sandbox_id=self.sandbox_id)
@@ -525,8 +570,7 @@ class SandboxImplPersistent:
         return api_pb2.SandboxCreateConnectTokenResponse(url=resp.url, token=resp.token)
 
     async def wait_until_ready(self, timeout: int) -> None:
-        async with self._session_operation() as session:
-            await session.wait_until_ready(timeout)
+        return await self._session_operation(lambda session: session.wait_until_ready(timeout))
 
     async def set_network_access(self, network_access: api_pb2.NetworkAccess) -> None:
         raise NotImplementedError("Updating network access isn't supported for persistent Sandboxes yet.")
@@ -538,8 +582,10 @@ class SandboxImplPersistent:
         raise NotImplementedError("Updating the outbound policy isn't supported for persistent Sandboxes yet.")
 
     async def snapshot_filesystem(self, timeout: int, *, ttl: int | None, container_id: str = "") -> _Image:
-        async with self._session_operation() as session:
-            return await session.snapshot_filesystem(timeout, ttl=ttl, container_id=container_id)
+        return await self._session_operation(
+            lambda session: session.snapshot_filesystem(timeout, ttl=ttl, container_id=container_id),
+            session_bound=bool(container_id),
+        )
 
     async def mount_image(
         self,
@@ -563,35 +609,46 @@ class SandboxImplPersistent:
         encryption_key: bytes | None,
         container_id: str = "",
     ) -> _Image:
-        async with self._session_operation() as session:
-            return await session.snapshot_directory(
+        return await self._session_operation(
+            lambda session: session.snapshot_directory(
                 path, timeout=timeout, ttl=ttl, encryption_key=encryption_key, container_id=container_id
-            )
+            ),
+            session_bound=bool(container_id),
+        )
 
     async def reload_volumes(self, *, timeout: int, container_id: str = "") -> None:
-        async with self._session_operation() as session:
-            await session.reload_volumes(timeout=timeout, container_id=container_id)
+        return await self._session_operation(
+            lambda session: session.reload_volumes(timeout=timeout, container_id=container_id),
+            session_bound=bool(container_id),
+        )
 
     async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
-        session = await self._session_for_work()
-        router = None
-        try:
-            request.task_id, router = await command_router(session, raise_if_task_complete=True)
-            await router.exec_start(request)
-        except Exception as exc:
-            # The session said that it never started this request, so another session can safely run it.
-            not_started = _has_shutting_down_marker(exc) or request_not_started(getattr(exc, "_grpc_details", None))
-            resource_missing = isinstance(exc, NotFoundError)  # Can also be a missing Secret on a running session.
-            connection_never_opened = isinstance(exc, ROUTER_CONNECT_ERRORS)
-            transport_error = _is_transport_error(exc)
-            router_setup_failed = router is None and (isinstance(exc, ConflictError) or transport_error)
+        # A sidecar container doesn't carry over to a replacement session.
+        session_bound = bool(request.container_id)
+        session = await self._session_for_work(session_bound=session_bound)
+        for resumes_left in reversed(range(_MAX_RESUMES_PER_OPERATION + 1)):
+            router = None
+            try:
+                request.task_id, router = await command_router(session, raise_if_task_complete=True)
+                await router.exec_start(request)
+                return router
+            except Exception as exc:
+                # The session said that it never started this request, so another session can safely run it.
+                not_started = _has_shutting_down_marker(exc) or request_not_started(getattr(exc, "_grpc_details", None))
+                resource_missing = isinstance(exc, NotFoundError)  # Can also be a missing Secret on a running session.
+                connection_never_opened = isinstance(exc, ROUTER_CONNECT_ERRORS)
+                transport_error = _is_transport_error(exc)
+                router_setup_failed = router is None and (isinstance(exc, ConflictError) or transport_error)
 
-            if not_started or resource_missing or connection_never_opened or router_setup_failed:
-                await self._check_session_after_error(session, exc)
-            elif transport_error:
-                exc.add_note("The exec may already have started on this session.")
-            raise
-        return router
+                if not_started or resource_missing or connection_never_opened or router_setup_failed:
+                    if not resumes_left:
+                        raise
+                    session = await self._session_after_error(session, exc, session_bound=session_bound)
+                    continue
+                if transport_error:
+                    exc.add_note("The exec may already have started on this session.")
+                raise
+        raise AssertionError("unreachable")
 
     # Sidecar containers
 
@@ -611,8 +668,8 @@ class SandboxImplPersistent:
         pty_info: api_pb2.PTYInfo | None,
         memory_reserve_consume_mib: int | None,
     ) -> tuple[str, str]:
-        async with self._session_operation() as session:
-            return await session.create_sidecar(
+        return await self._session_operation(
+            lambda session: session.create_sidecar(
                 *args,
                 name=name,
                 image_id=image_id,
@@ -627,14 +684,13 @@ class SandboxImplPersistent:
                 pty_info=pty_info,
                 memory_reserve_consume_mib=memory_reserve_consume_mib,
             )
+        )
 
     async def get_sidecar(self, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:
-        async with self._session_operation() as session:
-            return await session.get_sidecar(name, include_terminated)
+        return await self._session_operation(lambda session: session.get_sidecar(name, include_terminated))
 
     async def list_sidecars(self, include_terminated: bool) -> list[sr_pb2.TaskContainerInfo]:
-        async with self._session_operation() as session:
-            return await session.list_sidecars(include_terminated)
+        return await self._session_operation(lambda session: session.list_sidecars(include_terminated))
 
     async def wait_sidecar(self, container_id: str, timeout: float) -> api_pb2.GenericResult | None:
         # Sidecar containers don't carry over to a replacement session.
