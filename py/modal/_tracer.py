@@ -2,7 +2,8 @@
 """Rollout traces on Modal Streams.
 
 A trace records one rollout (one end-to-end attempt, such as an agent run) in a Stream of its own,
-`<name>_<ref>`: event records, then a `trace_end` marker that says how many records were emitted and dropped.
+`<name>_<ref>`: span records (named, timed, nested operations) and event records, then a `trace_end` marker
+that says how many records were emitted and dropped.
 
 A tracer is a naming convention over Streams in one environment. Its settings Stream, `<name>_settings`, holds
 the sample rate and retention `configure` saves for every process that records under the name, each record
@@ -13,6 +14,7 @@ nothing until it knows its retention.
 import asyncio
 import atexit
 import concurrent.futures
+import contextvars
 import re
 import secrets
 import threading
@@ -20,7 +22,7 @@ import time
 import weakref
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 from ._object import _get_environment_name
 from ._stream import Entry, _check_metadata, _check_retention, _Stream, _StreamWriter
@@ -38,10 +40,17 @@ MAX_TRACE_RETENTION: timedelta = timedelta(days=3650)
 SETTINGS_RETRY_S = 60.0
 # Bounds buffered records in memory when a trace outpaces the streams service so tracing cannot OOM the caller.
 TRACE_MAX_PENDING_BYTES = 8 * 1024 * 1024
-# Keeps a long exception message from making a record or a trace's end too large to write.
+# Keeps a long exception message from making a span or a trace's end too large to write.
 ERROR_MAX_CHARS = 1000
 TRACE_CLOSE_TIMEOUT_S = 5.0
 RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
+
+SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "custom"]
+
+# Open traces and spans in this context as `(trace, span_id or None)`, innermost last.
+_current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = contextvars.ContextVar(
+    "modal_tracer_current", default=()
+)
 
 
 class _Tracer:
@@ -226,13 +235,15 @@ class _Tracer:
 _tracers: weakref.WeakSet[_Tracer] = weakref.WeakSet()
 
 
-# Not wrapped by synchronicity, which runs async methods on its own event loop rather than the caller's thread.
+# Not wrapped by synchronicity, which runs async methods on its own event loop rather than the caller's context.
 class Trace:
     """One rollout. `ref` is a random 128-bit id, made for every trace whether or not it is recorded.
 
     A recorded trace writes its own Stream through a drop-mode writer: once a record fails or finds no room, it and
-    subsequent records in this trace are dropped. Leaving the trace returns at once; what it recorded and its
-    `trace_end` marker are written in the background, which `Tracer.flush` waits for.
+    subsequent records in this trace are dropped, and a span still open when the trace is left counts as dropped
+    too. Leaving the trace returns at once; what it recorded and its `trace_end` marker are written in the
+    background, which `Tracer.flush` waits for. Entering and leaving track active spans in the current context
+    (`contextvars`) so spans nest.
     """
 
     ref: str
@@ -258,6 +269,7 @@ class Trace:
         self._lock = threading.Lock()
         self._emitted = 0
         self._dropped = 0
+        self._open_spans: set[str] = set()
         self._begun = False
         self._ended = False
         self._epoch_ns = time.time_ns()
@@ -277,13 +289,17 @@ class Trace:
     async def __aexit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
         self._leave(exc)
 
+    def span(self, name: str, *, kind: SpanKind = "custom", attrs: dict[str, Any] | None = None) -> "Span":
+        """A single-use timed operation for `with` or `async with`, the child of the open span on this trace."""
+        return Span(self, name, kind, attrs)
+
     def log_event(self, name: str, attrs: dict[str, Any] | None = None) -> None:
-        """Record a point in time."""
+        """Record a point in time under the open span."""
         self._record(
             {
                 "kind": "event",
                 "trace_id": self.ref,
-                "parent_id": None,
+                "parent_id": self._open_span(),
                 "name": name,
                 "ts_ns": self._now_ns(),
                 "attrs": dict(attrs or {}),
@@ -306,6 +322,7 @@ class Trace:
         ):
             self._writer = self._open_writer(retention)
         self._epoch_ns, self._monotonic_ns = time.time_ns(), time.monotonic_ns()
+        self._push_current(None)
 
     def _open_writer(self, retention: timedelta) -> _StreamWriter:
         tracer = self._tracer
@@ -331,13 +348,16 @@ class Trace:
         return stream.writer(max_pending_bytes=TRACE_MAX_PENDING_BYTES, overflow="drop")
 
     def _leave(self, exc: BaseException | None) -> None:
+        self._pop_current(None)
         with self._lock:
             if not self._begun or self._ended:
                 return
             self._ended = True
-            emitted, dropped = self._emitted, self._dropped
-        if self._writer is None:
-            return
+            unfinished = len(self._open_spans)
+            self._open_spans.clear()
+            if self._writer is None:
+                return
+            emitted, dropped = self._emitted + unfinished, self._dropped + unfinished
         end = {
             "kind": "trace_end",
             "trace_id": self.ref,
@@ -363,15 +383,68 @@ class Trace:
         finish = _finish(self._writer, self.ref)
         self._tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
 
+    def _push_current(self, span_id: str | None) -> None:
+        opened = tuple(
+            (trace, sid)
+            for trace, sid in _current.get()
+            if not trace._ended and (sid is None or sid in trace._open_spans)
+        )
+        _current.set((*opened, (self, span_id)))
+
+    def _pop_current(self, span_id: str | None) -> None:
+        current = _current.get()
+        kept = tuple(
+            (trace, sid) for trace, sid in current if trace is not self or (span_id is not None and sid != span_id)
+        )
+        if len(kept) != len(current):
+            _current.set(kept)
+
+    def _open_span(self) -> str | None:
+        # A span closed in another context than it was opened in is still listed in the one that opened it.
+        for trace, span_id in reversed(_current.get()):
+            if trace is self and span_id in self._open_spans:
+                return span_id
+        return None
+
     def _now_ns(self) -> int:
         """Epoch nanoseconds that never run backwards within the trace, whatever the wall clock does."""
         return self._epoch_ns + time.monotonic_ns() - self._monotonic_ns
 
-    def _record(self, value: dict[str, Any]) -> None:
-        if self._writer is None:
-            return
+    def _record_span(
+        self,
+        span_id: str,
+        parent_id: str | None,
+        kind: str,
+        name: str,
+        start_ns: int,
+        end_ns: int,
+        error: str | None,
+        attrs: dict[str, Any],
+    ) -> None:
+        self._record(
+            {
+                "kind": "span",
+                "trace_id": self.ref,
+                "span_id": span_id,
+                "parent_id": parent_id,
+                "span_kind": kind,
+                "name": name,
+                "start_ns": start_ns,
+                "end_ns": end_ns,
+                "status": "ok" if error is None else "error",
+                "error": error,
+                "attrs": attrs,
+            },
+            closes_span=span_id,
+        )
+
+    def _record(self, value: dict[str, Any], *, closes_span: str | None = None) -> None:
         with self._lock:
             if self._ended:
+                return
+            if closes_span is not None:
+                self._open_spans.discard(closes_span)
+            if self._writer is None:
                 return
             self._emitted += 1
             if self._dropped == 0:
@@ -381,6 +454,66 @@ class Trace:
                 except Exception as exc:
                     logger.debug(f"Trace '{self.ref}' stops recording: {exc}")
             self._dropped += 1
+
+
+class Span:
+    """A timed operation in a trace; its record is written when it ends, with status `error` if an exception
+    left it."""
+
+    trace: Trace
+    name: str
+    kind: SpanKind
+    attrs: dict[str, Any]
+    span_id: str
+    parent_id: str | None
+
+    def __init__(self, trace: Trace, name: str, kind: SpanKind, attrs: dict[str, Any] | None):
+        self.trace = trace
+        self.name = name
+        self.kind = kind
+        self.attrs = dict(attrs or {})
+        self.span_id = secrets.token_hex(8)
+        self.parent_id = None
+        self._start_ns = 0
+        self._entered = False
+        self._ended = False
+
+    def __enter__(self) -> "Span":
+        trace = self.trace
+        with trace._lock:
+            if self._entered:
+                raise InvalidError("A span can only be entered once. Call trace.span() for each operation.")
+            self._entered = True
+            self.parent_id = trace._open_span()
+            self._start_ns = trace._now_ns()
+            if not trace._ended:
+                trace._open_spans.add(self.span_id)
+            trace._push_current(self.span_id)
+        return self
+
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
+        trace = self.trace
+        with trace._lock:
+            if not self._entered or self._ended:
+                return
+            self._ended = True
+        trace._pop_current(self.span_id)
+        trace._record_span(
+            self.span_id,
+            self.parent_id,
+            self.kind,
+            self.name,
+            self._start_ns,
+            trace._now_ns(),
+            _describe(exc),
+            dict(self.attrs),
+        )
+
+    async def __aenter__(self) -> "Span":
+        return self.__enter__()
+
+    async def __aexit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
+        self.__exit__(exc_type, exc, tb)
 
 
 async def _finish(writer: _StreamWriter, ref: str) -> None:
@@ -406,7 +539,7 @@ def _seconds(retention: timedelta) -> int:
 
 
 def _describe(exc: BaseException | None) -> str | None:
-    """The exception as a trace error; lone surrogates, which JSON cannot store, become `?`."""
+    """The exception as a span or trace error; lone surrogates, which JSON cannot store, become `?`."""
     if exc is None:
         return None
     try:

@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2026
 import asyncio
+import contextvars
 import pytest
 import random
 import re
@@ -75,13 +76,27 @@ async def test_settings_are_read_once_and_again_after_a_failure(client, service,
 
 
 @pytest.mark.asyncio
-async def test_a_trace_records_events_and_its_end(client, service):
+async def test_a_trace_records_nested_spans_events_and_its_end(client, service):
     tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
     meta = {"agent": "deven"}
     async with tracer.trace(
         name="checkout", session_id="s1", attrs={"user": "u1", "tags": ["a"]}, metadata=meta
     ) as trace:
-        trace.log_event("answered", {"tokens": 3})
+        with trace.span("turn", kind="turn") as turn:
+
+            async def tool(n: int) -> None:
+                async with trace.span(f"tool:{n}", kind="tool", attrs={"n": n}):
+                    pass
+
+            await asyncio.gather(tool(1), tool(2))
+            trace.log_event("answered", {"tokens": 3})
+            turn.attrs["model"] = "m"
+        with pytest.raises(InvalidError, match="once"):
+            async with turn:
+                pass
+        with pytest.raises(ValueError):
+            with trace.span("failing"):
+                raise ValueError("boom")
     meta["agent"] = "mutated"
     trace.attrs["tags"].append("b")
     with pytest.raises(InvalidError, match="reserved"):
@@ -102,18 +117,10 @@ async def test_a_trace_records_events_and_its_end(client, service):
     unpickled = deserialize(serialize(lambda: hydrated), client=client)()
     assert (unpickled.sample_rate, unpickled.retention) == (1.0, timedelta(days=7))
 
-    class Unprintable(Exception):
-        def __str__(self) -> str:
-            raise AttributeError
-
     class Lazy(dict):
         def items(self):
             raise RuntimeError("lazy items")
 
-    with pytest.raises(Unprintable):
-        with tracer.trace() as unprintable:
-            unprintable.attrs["bad"] = {1}
-            raise Unprintable()
     with tracer.trace() as lazy:
         lazy.attrs["lazy"] = Lazy(x=1)
     assert await tracer.flush.aio(timeout=10)
@@ -134,18 +141,98 @@ async def test_a_trace_records_events_and_its_end(client, service):
         "kind": "trace",
         "trace_ref": long_name.ref,
     }
-    event, end = _records(service, trace.ref)
-    assert (event.pop("op_id"), event["parent_id"], event["attrs"]) == ("r1", None, {"tokens": 3})
-    assert (end["kind"], end["complete"], end["records_emitted"], end["records_dropped"]) == ("trace_end", True, 1, 0)
+    records = _records(service, trace.ref)
+    assert [r.pop("op_id") for r in records] == ["r1", "r2", "r3", "r4", "r5", "end"]
+    spans = {r["name"]: r for r in records if r["kind"] == "span"}
+    root = spans["turn"]
+    assert (root["span_id"], root["parent_id"], root["span_kind"], root["attrs"]) == (
+        turn.span_id,
+        None,
+        "turn",
+        {"model": "m"},
+    )
+    for n in (1, 2):
+        child = spans[f"tool:{n}"]
+        assert (child["parent_id"], child["span_kind"], child["attrs"]) == (turn.span_id, "tool", {"n": n})
+        assert root["start_ns"] <= child["start_ns"] <= child["end_ns"] <= root["end_ns"]
+    assert (spans["failing"]["parent_id"], spans["failing"]["error"]) == (None, "ValueError: boom")
+    [event] = [r for r in records if r["kind"] == "event"]
+    assert (event["parent_id"], event["attrs"]) == (turn.span_id, {"tokens": 3})
+    end = records[-1]
+    assert (end["kind"], end["complete"], end["records_emitted"], end["records_dropped"]) == ("trace_end", True, 5, 0)
     assert (end["status"], end["attrs"], end["name"], end["session_id"]) == (
         "ok",
         {"user": "u1", "tags": ["a"]},
         "checkout",
         "s1",
     )
+    # A span still open when its trace is left counts as emitted and dropped.
+    started, release = asyncio.Event(), asyncio.Event()
+    async with tracer.trace() as left_open:
+
+        async def lingering() -> None:
+            with left_open.span("late"):
+                started.set()
+                await release.wait()
+
+        task = asyncio.create_task(lingering())
+        await started.wait()
+    release.set()
+    await task
+
+    class Unprintable(Exception):
+        def __str__(self) -> str:
+            raise AttributeError
+
+    elsewhere = tracer.trace().__enter__()
+    closed = elsewhere.span("closed elsewhere").__enter__()
+    contextvars.copy_context().run(closed.__exit__, None, None, None)
+    elsewhere.log_event("after")
+    contextvars.copy_context().run(elsewhere.__exit__, None, None, None)
+    with pytest.raises(Unprintable):
+        with tracer.trace() as unprintable:
+            unprintable.attrs["bad"] = {1}
+            raise Unprintable()
+    with tracer.trace() as nested:
+        with nested.span("outer") as outer:
+            with nested.span("inner"):
+                inherited = contextvars.copy_context()
+            inherited.run(nested.log_event, "after inner")
+    with tracer.trace() as out_of_order:
+        s1 = out_of_order.span("s1").__enter__()
+        s2 = out_of_order.span("s2").__enter__()
+        s1.__exit__(None, None, None)
+        out_of_order.log_event("in_s2")
+        s2.__exit__(None, None, None)
+    assert await tracer.flush.aio(timeout=10)
+    [open_end] = _records(service, left_open.ref)
+    assert (open_end["complete"], open_end["records_emitted"], open_end["records_dropped"]) == (False, 1, 1)
+    assert [(r["kind"], r.get("parent_id")) for r in _records(service, elsewhere.ref)] == [
+        ("span", None),
+        ("event", None),
+        ("trace_end", None),
+    ]
     bad_end = _records(service, unprintable.ref)[-1]
     assert (bad_end["complete"], bad_end["attrs"], bad_end["error"]) == (False, {}, "Unprintable")
     assert (_records(service, lazy.ref)[-1]["complete"], _records(service, lazy.ref)[-1]["attrs"]) == (False, {})
+    assert [r["parent_id"] for r in _records(service, nested.ref) if r["kind"] == "event"] == [outer.span_id]
+    assert [r.get("parent_id") for r in _records(service, out_of_order.ref) if r["kind"] == "event"] == [s2.span_id]
+
+
+@pytest.mark.asyncio
+async def test_nested_rollouts_keep_their_own_span_parents(client, service):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=TRACE_RETENTION, client=client)
+    with tracer.trace() as outer, outer.span("turn") as turn:
+        with tracer.trace() as inner, inner.span("stage") as stage:
+            outer.log_event("progress")
+            with outer.span("tool"):
+                inner.log_event("inside")
+    assert await tracer.flush.aio(timeout=10)
+    progress, tool, _, _ = _records(service, outer.ref)
+    inside, root, _ = _records(service, inner.ref)
+    assert progress["parent_id"] == tool["parent_id"] == turn.span_id
+    assert inside["parent_id"] == stage.span_id
+    assert root["parent_id"] is None
 
 
 @pytest.mark.asyncio
@@ -169,8 +256,9 @@ async def test_a_trace_records_only_under_a_known_retention(client, service):
     cyclic["self"] = cyclic
     rng_state = random.getstate()
     for tracer in (unreadable, unsampled):
-        with tracer.trace(attrs=cyclic) as trace:
-            pass
+        with tracer.trace(attrs=cyclic) as trace, trace.span("turn") as turn:
+            with trace.span("tool") as tool:
+                assert tool.parent_id == turn.span_id
         assert re.fullmatch(r"[0-9a-f]{32}", trace.ref)
         assert await tracer.flush.aio(timeout=10)
     assert random.getstate() == rng_state
