@@ -375,6 +375,9 @@ class MockTaskCommandRouterServicer(task_command_router_grpc.TaskCommandRouterBa
                 metadata=[("x-modal-warning", quote(message, safe="")) for message in self.exec_poll_warnings]
             )
 
+    async def TaskExecTerminate(self, stream) -> None:
+        raise GRPCError(Status.UNIMPLEMENTED, "TaskExecTerminate is not mocked")
+
     async def TaskExecWait(self, stream) -> None:
         request: sr_pb2.TaskExecWaitRequest = await stream.recv_message()
         proc = self._task_state(request.task_id).procs[request.exec_id]

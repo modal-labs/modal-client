@@ -34,6 +34,7 @@ const (
 	TaskCommandRouter_TaskExecStdinWrite_FullMethodName       = "/modal.task_command_router.TaskCommandRouter/TaskExecStdinWrite"
 	TaskCommandRouter_TaskExecStdinWriteStream_FullMethodName = "/modal.task_command_router.TaskCommandRouter/TaskExecStdinWriteStream"
 	TaskCommandRouter_TaskExecStdioRead_FullMethodName        = "/modal.task_command_router.TaskCommandRouter/TaskExecStdioRead"
+	TaskCommandRouter_TaskExecTerminate_FullMethodName        = "/modal.task_command_router.TaskCommandRouter/TaskExecTerminate"
 	TaskCommandRouter_TaskExecWait_FullMethodName             = "/modal.task_command_router.TaskCommandRouter/TaskExecWait"
 	TaskCommandRouter_TaskMountDirectory_FullMethodName       = "/modal.task_command_router.TaskCommandRouter/TaskMountDirectory"
 	TaskCommandRouter_TaskReloadVolumes_FullMethodName        = "/modal.task_command_router.TaskCommandRouter/TaskReloadVolumes"
@@ -79,6 +80,9 @@ type TaskCommandRouterClient interface {
 	TaskExecStdinWriteStream(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[TaskExecStdinWriteStreamRequest, TaskExecStdinWriteStreamResponse], error)
 	// Get a stream of output from the stdout or stderr stream of an exec'd command.
 	TaskExecStdioRead(ctx context.Context, in *TaskExecStdioReadRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TaskExecStdioReadResponse], error)
+	// Stop an exec: send SIGTERM, then SIGKILL after 30s if it is still running.
+	// Returns once the stop is accepted, without waiting for the exec to exit.
+	TaskExecTerminate(ctx context.Context, in *TaskExecTerminateRequest, opts ...grpc.CallOption) (*TaskExecTerminateResponse, error)
 	// Wait for an exec'd command to exit and return the exit code.
 	TaskExecWait(ctx context.Context, in *TaskExecWaitRequest, opts ...grpc.CallOption) (*TaskExecWaitResponse, error)
 	// Mount an image at a directory in the container.
@@ -276,6 +280,16 @@ func (c *taskCommandRouterClient) TaskExecStdioRead(ctx context.Context, in *Tas
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type TaskCommandRouter_TaskExecStdioReadClient = grpc.ServerStreamingClient[TaskExecStdioReadResponse]
 
+func (c *taskCommandRouterClient) TaskExecTerminate(ctx context.Context, in *TaskExecTerminateRequest, opts ...grpc.CallOption) (*TaskExecTerminateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TaskExecTerminateResponse)
+	err := c.cc.Invoke(ctx, TaskCommandRouter_TaskExecTerminate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *taskCommandRouterClient) TaskExecWait(ctx context.Context, in *TaskExecWaitRequest, opts ...grpc.CallOption) (*TaskExecWaitResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TaskExecWaitResponse)
@@ -409,6 +423,9 @@ type TaskCommandRouterServer interface {
 	TaskExecStdinWriteStream(grpc.ClientStreamingServer[TaskExecStdinWriteStreamRequest, TaskExecStdinWriteStreamResponse]) error
 	// Get a stream of output from the stdout or stderr stream of an exec'd command.
 	TaskExecStdioRead(*TaskExecStdioReadRequest, grpc.ServerStreamingServer[TaskExecStdioReadResponse]) error
+	// Stop an exec: send SIGTERM, then SIGKILL after 30s if it is still running.
+	// Returns once the stop is accepted, without waiting for the exec to exit.
+	TaskExecTerminate(context.Context, *TaskExecTerminateRequest) (*TaskExecTerminateResponse, error)
 	// Wait for an exec'd command to exit and return the exit code.
 	TaskExecWait(context.Context, *TaskExecWaitRequest) (*TaskExecWaitResponse, error)
 	// Mount an image at a directory in the container.
@@ -486,6 +503,9 @@ func (UnimplementedTaskCommandRouterServer) TaskExecStdinWriteStream(grpc.Client
 }
 func (UnimplementedTaskCommandRouterServer) TaskExecStdioRead(*TaskExecStdioReadRequest, grpc.ServerStreamingServer[TaskExecStdioReadResponse]) error {
 	return status.Error(codes.Unimplemented, "method TaskExecStdioRead not implemented")
+}
+func (UnimplementedTaskCommandRouterServer) TaskExecTerminate(context.Context, *TaskExecTerminateRequest) (*TaskExecTerminateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TaskExecTerminate not implemented")
 }
 func (UnimplementedTaskCommandRouterServer) TaskExecWait(context.Context, *TaskExecWaitRequest) (*TaskExecWaitResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TaskExecWait not implemented")
@@ -765,6 +785,24 @@ func _TaskCommandRouter_TaskExecStdioRead_Handler(srv interface{}, stream grpc.S
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type TaskCommandRouter_TaskExecStdioReadServer = grpc.ServerStreamingServer[TaskExecStdioReadResponse]
 
+func _TaskCommandRouter_TaskExecTerminate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TaskExecTerminateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TaskCommandRouterServer).TaskExecTerminate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TaskCommandRouter_TaskExecTerminate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TaskCommandRouterServer).TaskExecTerminate(ctx, req.(*TaskExecTerminateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TaskCommandRouter_TaskExecWait_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(TaskExecWaitRequest)
 	if err := dec(in); err != nil {
@@ -995,6 +1033,10 @@ var TaskCommandRouter_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TaskExecStdinWrite",
 			Handler:    _TaskCommandRouter_TaskExecStdinWrite_Handler,
+		},
+		{
+			MethodName: "TaskExecTerminate",
+			Handler:    _TaskCommandRouter_TaskExecTerminate_Handler,
 		},
 		{
 			MethodName: "TaskExecWait",

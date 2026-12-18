@@ -308,6 +308,13 @@ message TaskExecStdioReadResponse {
   bytes data = 1;
 }
 
+message TaskExecTerminateRequest {
+  string task_id = 1;
+  string exec_id = 2;
+}
+
+message TaskExecTerminateResponse {}
+
 message TaskExecWaitRequest {
   // The ID of the task running the exec'd command.
   string task_id = 1;
@@ -479,6 +486,9 @@ service TaskCommandRouter {
   rpc TaskExecStdinWriteStream(stream TaskExecStdinWriteStreamRequest) returns (TaskExecStdinWriteStreamResponse);
   // Get a stream of output from the stdout or stderr stream of an exec'd command.
   rpc TaskExecStdioRead(TaskExecStdioReadRequest) returns (stream TaskExecStdioReadResponse);
+  // Stop an exec: send SIGTERM, then SIGKILL after 30s if it is still running.
+  // Returns once the stop is accepted, without waiting for the exec to exit.
+  rpc TaskExecTerminate(TaskExecTerminateRequest) returns (TaskExecTerminateResponse);
   // Wait for an exec'd command to exit and return the exit code.
   rpc TaskExecWait(TaskExecWaitRequest) returns (TaskExecWaitResponse);
   // Mount an image at a directory in the container.

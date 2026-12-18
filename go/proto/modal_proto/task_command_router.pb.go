@@ -3310,6 +3310,120 @@ func (b0 TaskExecStdioReadResponse_builder) Build() *TaskExecStdioReadResponse {
 	return m0
 }
 
+type TaskExecTerminateRequest struct {
+	state             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_TaskId string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3"`
+	xxx_hidden_ExecId string                 `protobuf:"bytes,2,opt,name=exec_id,json=execId,proto3"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TaskExecTerminateRequest) Reset() {
+	*x = TaskExecTerminateRequest{}
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskExecTerminateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskExecTerminateRequest) ProtoMessage() {}
+
+func (x *TaskExecTerminateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+func (x *TaskExecTerminateRequest) GetTaskId() string {
+	if x != nil {
+		return x.xxx_hidden_TaskId
+	}
+	return ""
+}
+
+func (x *TaskExecTerminateRequest) GetExecId() string {
+	if x != nil {
+		return x.xxx_hidden_ExecId
+	}
+	return ""
+}
+
+func (x *TaskExecTerminateRequest) SetTaskId(v string) {
+	x.xxx_hidden_TaskId = v
+}
+
+func (x *TaskExecTerminateRequest) SetExecId(v string) {
+	x.xxx_hidden_ExecId = v
+}
+
+type TaskExecTerminateRequest_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+	TaskId string
+	ExecId string
+}
+
+func (b0 TaskExecTerminateRequest_builder) Build() *TaskExecTerminateRequest {
+	m0 := &TaskExecTerminateRequest{}
+	b, x := &b0, m0
+	_, _ = b, x
+	x.xxx_hidden_TaskId = b.TaskId
+	x.xxx_hidden_ExecId = b.ExecId
+	return m0
+}
+
+type TaskExecTerminateResponse struct {
+	state         protoimpl.MessageState `protogen:"opaque.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TaskExecTerminateResponse) Reset() {
+	*x = TaskExecTerminateResponse{}
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TaskExecTerminateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TaskExecTerminateResponse) ProtoMessage() {}
+
+func (x *TaskExecTerminateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+type TaskExecTerminateResponse_builder struct {
+	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
+
+}
+
+func (b0 TaskExecTerminateResponse_builder) Build() *TaskExecTerminateResponse {
+	m0 := &TaskExecTerminateResponse{}
+	b, x := &b0, m0
+	_, _ = b, x
+	return m0
+}
+
 type TaskExecWaitRequest struct {
 	state             protoimpl.MessageState `protogen:"opaque.v1"`
 	xxx_hidden_TaskId string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3"`
@@ -3320,7 +3434,7 @@ type TaskExecWaitRequest struct {
 
 func (x *TaskExecWaitRequest) Reset() {
 	*x = TaskExecWaitRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[32]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3332,7 +3446,7 @@ func (x *TaskExecWaitRequest) String() string {
 func (*TaskExecWaitRequest) ProtoMessage() {}
 
 func (x *TaskExecWaitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[32]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3393,7 +3507,7 @@ type TaskExecWaitResponse struct {
 
 func (x *TaskExecWaitResponse) Reset() {
 	*x = TaskExecWaitResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[33]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3405,7 +3519,7 @@ func (x *TaskExecWaitResponse) String() string {
 func (*TaskExecWaitResponse) ProtoMessage() {}
 
 func (x *TaskExecWaitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[33]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3540,7 +3654,7 @@ func (b0 TaskExecWaitResponse_builder) Build() *TaskExecWaitResponse {
 type case_TaskExecWaitResponse_ExitStatus protoreflect.FieldNumber
 
 func (x case_TaskExecWaitResponse_ExitStatus) String() string {
-	md := file_modal_proto_task_command_router_proto_msgTypes[33].Descriptor()
+	md := file_modal_proto_task_command_router_proto_msgTypes[35].Descriptor()
 	if x == 0 {
 		return "not set"
 	}
@@ -3580,7 +3694,7 @@ type TaskMountDirectoryRequest struct {
 
 func (x *TaskMountDirectoryRequest) Reset() {
 	*x = TaskMountDirectoryRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[34]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3592,7 +3706,7 @@ func (x *TaskMountDirectoryRequest) String() string {
 func (*TaskMountDirectoryRequest) ProtoMessage() {}
 
 func (x *TaskMountDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[34]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3715,7 +3829,7 @@ type TaskReloadVolumesRequest struct {
 
 func (x *TaskReloadVolumesRequest) Reset() {
 	*x = TaskReloadVolumesRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[35]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3727,7 +3841,7 @@ func (x *TaskReloadVolumesRequest) String() string {
 func (*TaskReloadVolumesRequest) ProtoMessage() {}
 
 func (x *TaskReloadVolumesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[35]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3785,7 +3899,7 @@ type TaskReloadVolumesResponse struct {
 
 func (x *TaskReloadVolumesResponse) Reset() {
 	*x = TaskReloadVolumesResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[36]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3797,7 +3911,7 @@ func (x *TaskReloadVolumesResponse) String() string {
 func (*TaskReloadVolumesResponse) ProtoMessage() {}
 
 func (x *TaskReloadVolumesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[36]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3830,7 +3944,7 @@ type TaskSetExperimentalOutboundPolicyRequest struct {
 
 func (x *TaskSetExperimentalOutboundPolicyRequest) Reset() {
 	*x = TaskSetExperimentalOutboundPolicyRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[37]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3842,7 +3956,7 @@ func (x *TaskSetExperimentalOutboundPolicyRequest) String() string {
 func (*TaskSetExperimentalOutboundPolicyRequest) ProtoMessage() {}
 
 func (x *TaskSetExperimentalOutboundPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[37]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3911,7 +4025,7 @@ type TaskSetExperimentalOutboundPolicyResponse struct {
 
 func (x *TaskSetExperimentalOutboundPolicyResponse) Reset() {
 	*x = TaskSetExperimentalOutboundPolicyResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[38]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3923,7 +4037,7 @@ func (x *TaskSetExperimentalOutboundPolicyResponse) String() string {
 func (*TaskSetExperimentalOutboundPolicyResponse) ProtoMessage() {}
 
 func (x *TaskSetExperimentalOutboundPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[38]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3956,7 +4070,7 @@ type TaskSetNetworkAccessRequest struct {
 
 func (x *TaskSetNetworkAccessRequest) Reset() {
 	*x = TaskSetNetworkAccessRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[39]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3968,7 +4082,7 @@ func (x *TaskSetNetworkAccessRequest) String() string {
 func (*TaskSetNetworkAccessRequest) ProtoMessage() {}
 
 func (x *TaskSetNetworkAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[39]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4038,7 +4152,7 @@ type TaskSetNetworkAccessResponse struct {
 
 func (x *TaskSetNetworkAccessResponse) Reset() {
 	*x = TaskSetNetworkAccessResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[40]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4050,7 +4164,7 @@ func (x *TaskSetNetworkAccessResponse) String() string {
 func (*TaskSetNetworkAccessResponse) ProtoMessage() {}
 
 func (x *TaskSetNetworkAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[40]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4083,7 +4197,7 @@ type TaskShuttingDown struct {
 
 func (x *TaskShuttingDown) Reset() {
 	*x = TaskShuttingDown{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[41]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4095,7 +4209,7 @@ func (x *TaskShuttingDown) String() string {
 func (*TaskShuttingDown) ProtoMessage() {}
 
 func (x *TaskShuttingDown) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[41]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4134,7 +4248,7 @@ type TaskSnapshotDirectoryRequest struct {
 
 func (x *TaskSnapshotDirectoryRequest) Reset() {
 	*x = TaskSnapshotDirectoryRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[42]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4146,7 +4260,7 @@ func (x *TaskSnapshotDirectoryRequest) String() string {
 func (*TaskSnapshotDirectoryRequest) ProtoMessage() {}
 
 func (x *TaskSnapshotDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[42]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4309,7 +4423,7 @@ type TaskSnapshotDirectoryResponse struct {
 
 func (x *TaskSnapshotDirectoryResponse) Reset() {
 	*x = TaskSnapshotDirectoryResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[43]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4321,7 +4435,7 @@ func (x *TaskSnapshotDirectoryResponse) String() string {
 func (*TaskSnapshotDirectoryResponse) ProtoMessage() {}
 
 func (x *TaskSnapshotDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[43]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4372,7 +4486,7 @@ type TaskSnapshotFilesystemRequest struct {
 
 func (x *TaskSnapshotFilesystemRequest) Reset() {
 	*x = TaskSnapshotFilesystemRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[44]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4384,7 +4498,7 @@ func (x *TaskSnapshotFilesystemRequest) String() string {
 func (*TaskSnapshotFilesystemRequest) ProtoMessage() {}
 
 func (x *TaskSnapshotFilesystemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[44]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4527,7 +4641,7 @@ type TaskSnapshotFilesystemResponse struct {
 
 func (x *TaskSnapshotFilesystemResponse) Reset() {
 	*x = TaskSnapshotFilesystemResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[45]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4539,7 +4653,7 @@ func (x *TaskSnapshotFilesystemResponse) String() string {
 func (*TaskSnapshotFilesystemResponse) ProtoMessage() {}
 
 func (x *TaskSnapshotFilesystemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[45]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4585,7 +4699,7 @@ type TaskSnapshotMemoryRequest struct {
 
 func (x *TaskSnapshotMemoryRequest) Reset() {
 	*x = TaskSnapshotMemoryRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[46]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4597,7 +4711,7 @@ func (x *TaskSnapshotMemoryRequest) String() string {
 func (*TaskSnapshotMemoryRequest) ProtoMessage() {}
 
 func (x *TaskSnapshotMemoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[46]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4655,7 +4769,7 @@ type TaskSnapshotMemoryResponse struct {
 
 func (x *TaskSnapshotMemoryResponse) Reset() {
 	*x = TaskSnapshotMemoryResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[47]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4667,7 +4781,7 @@ func (x *TaskSnapshotMemoryResponse) String() string {
 func (*TaskSnapshotMemoryResponse) ProtoMessage() {}
 
 func (x *TaskSnapshotMemoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[47]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4717,7 +4831,7 @@ type TaskSnapshotRequest struct {
 
 func (x *TaskSnapshotRequest) Reset() {
 	*x = TaskSnapshotRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[48]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4729,7 +4843,7 @@ func (x *TaskSnapshotRequest) String() string {
 func (*TaskSnapshotRequest) ProtoMessage() {}
 
 func (x *TaskSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[48]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4842,7 +4956,7 @@ type TaskSnapshotResponse struct {
 
 func (x *TaskSnapshotResponse) Reset() {
 	*x = TaskSnapshotResponse{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[49]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4854,7 +4968,7 @@ func (x *TaskSnapshotResponse) String() string {
 func (*TaskSnapshotResponse) ProtoMessage() {}
 
 func (x *TaskSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[49]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4901,7 +5015,7 @@ type TaskUnmountDirectoryRequest struct {
 
 func (x *TaskUnmountDirectoryRequest) Reset() {
 	*x = TaskUnmountDirectoryRequest{}
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[50]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4913,7 +5027,7 @@ func (x *TaskUnmountDirectoryRequest) String() string {
 func (*TaskUnmountDirectoryRequest) ProtoMessage() {}
 
 func (x *TaskUnmountDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_modal_proto_task_command_router_proto_msgTypes[50]
+	mi := &file_modal_proto_task_command_router_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5131,7 +5245,11 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	"\x06offset\x18\x03 \x01(\x04R\x06offset\x12_\n" +
 	"\x0ffile_descriptor\x18\x04 \x01(\x0e26.modal.task_command_router.TaskExecStdioFileDescriptorR\x0efileDescriptor\"/\n" +
 	"\x19TaskExecStdioReadResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"G\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"L\n" +
+	"\x18TaskExecTerminateRequest\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x17\n" +
+	"\aexec_id\x18\x02 \x01(\tR\x06execId\"\x1b\n" +
+	"\x19TaskExecTerminateResponse\"G\n" +
 	"\x13TaskExecWaitRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x17\n" +
 	"\aexec_id\x18\x02 \x01(\tR\x06execId\"\xa5\x01\n" +
@@ -5221,7 +5339,7 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	"\x1cTASK_EXEC_STDOUT_CONFIG_PIPE\x10\x01*d\n" +
 	"\x12TaskExecStopReason\x12%\n" +
 	"!TASK_EXEC_STOP_REASON_UNSPECIFIED\x10\x00\x12'\n" +
-	"#TASK_EXEC_STOP_REASON_TASK_SHUTDOWN\x10\x012\xd0\x18\n" +
+	"#TASK_EXEC_STOP_REASON_TASK_SHUTDOWN\x10\x012\xd0\x19\n" +
 	"\x11TaskCommandRouter\x12\x84\x01\n" +
 	"\x13SandboxStdinWriteV2\x125.modal.task_command_router.SandboxStdinWriteV2Request\x1a6.modal.task_command_router.SandboxStdinWriteV2Response\x12\x83\x01\n" +
 	"\x12SandboxStdioReadV2\x124.modal.task_command_router.SandboxStdioReadV2Request\x1a5.modal.task_command_router.SandboxStdioReadV2Response0\x01\x12\x90\x01\n" +
@@ -5236,7 +5354,8 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	"\x13TaskExecStdinStatus\x125.modal.task_command_router.TaskExecStdinStatusRequest\x1a6.modal.task_command_router.TaskExecStdinStatusResponse\x12\x81\x01\n" +
 	"\x12TaskExecStdinWrite\x124.modal.task_command_router.TaskExecStdinWriteRequest\x1a5.modal.task_command_router.TaskExecStdinWriteResponse\x12\x95\x01\n" +
 	"\x18TaskExecStdinWriteStream\x12:.modal.task_command_router.TaskExecStdinWriteStreamRequest\x1a;.modal.task_command_router.TaskExecStdinWriteStreamResponse(\x01\x12\x80\x01\n" +
-	"\x11TaskExecStdioRead\x123.modal.task_command_router.TaskExecStdioReadRequest\x1a4.modal.task_command_router.TaskExecStdioReadResponse0\x01\x12o\n" +
+	"\x11TaskExecStdioRead\x123.modal.task_command_router.TaskExecStdioReadRequest\x1a4.modal.task_command_router.TaskExecStdioReadResponse0\x01\x12~\n" +
+	"\x11TaskExecTerminate\x123.modal.task_command_router.TaskExecTerminateRequest\x1a4.modal.task_command_router.TaskExecTerminateResponse\x12o\n" +
 	"\fTaskExecWait\x12..modal.task_command_router.TaskExecWaitRequest\x1a/.modal.task_command_router.TaskExecWaitResponse\x12b\n" +
 	"\x12TaskMountDirectory\x124.modal.task_command_router.TaskMountDirectoryRequest\x1a\x16.google.protobuf.Empty\x12~\n" +
 	"\x11TaskReloadVolumes\x123.modal.task_command_router.TaskReloadVolumesRequest\x1a4.modal.task_command_router.TaskReloadVolumesResponse\x12\x87\x01\n" +
@@ -5249,7 +5368,7 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	"\x14TaskUnmountDirectory\x126.modal.task_command_router.TaskUnmountDirectoryRequest\x1a\x16.google.protobuf.EmptyB&Z$github.com/modal-labs/modal/go/protob\x06proto3"
 
 var file_modal_proto_task_command_router_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_modal_proto_task_command_router_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
+var file_modal_proto_task_command_router_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
 var file_modal_proto_task_command_router_proto_goTypes = []any{
 	(SandboxStdioFileDescriptor)(0),                   // 0: modal.task_command_router.SandboxStdioFileDescriptor
 	(TaskExecStderrConfig)(0),                         // 1: modal.task_command_router.TaskExecStderrConfig
@@ -5290,62 +5409,64 @@ var file_modal_proto_task_command_router_proto_goTypes = []any{
 	(*TaskExecStdinWriteStreamStart)(nil),             // 36: modal.task_command_router.TaskExecStdinWriteStreamStart
 	(*TaskExecStdioReadRequest)(nil),                  // 37: modal.task_command_router.TaskExecStdioReadRequest
 	(*TaskExecStdioReadResponse)(nil),                 // 38: modal.task_command_router.TaskExecStdioReadResponse
-	(*TaskExecWaitRequest)(nil),                       // 39: modal.task_command_router.TaskExecWaitRequest
-	(*TaskExecWaitResponse)(nil),                      // 40: modal.task_command_router.TaskExecWaitResponse
-	(*TaskMountDirectoryRequest)(nil),                 // 41: modal.task_command_router.TaskMountDirectoryRequest
-	(*TaskReloadVolumesRequest)(nil),                  // 42: modal.task_command_router.TaskReloadVolumesRequest
-	(*TaskReloadVolumesResponse)(nil),                 // 43: modal.task_command_router.TaskReloadVolumesResponse
-	(*TaskSetExperimentalOutboundPolicyRequest)(nil),  // 44: modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest
-	(*TaskSetExperimentalOutboundPolicyResponse)(nil), // 45: modal.task_command_router.TaskSetExperimentalOutboundPolicyResponse
-	(*TaskSetNetworkAccessRequest)(nil),               // 46: modal.task_command_router.TaskSetNetworkAccessRequest
-	(*TaskSetNetworkAccessResponse)(nil),              // 47: modal.task_command_router.TaskSetNetworkAccessResponse
-	(*TaskShuttingDown)(nil),                          // 48: modal.task_command_router.TaskShuttingDown
-	(*TaskSnapshotDirectoryRequest)(nil),              // 49: modal.task_command_router.TaskSnapshotDirectoryRequest
-	(*TaskSnapshotDirectoryResponse)(nil),             // 50: modal.task_command_router.TaskSnapshotDirectoryResponse
-	(*TaskSnapshotFilesystemRequest)(nil),             // 51: modal.task_command_router.TaskSnapshotFilesystemRequest
-	(*TaskSnapshotFilesystemResponse)(nil),            // 52: modal.task_command_router.TaskSnapshotFilesystemResponse
-	(*TaskSnapshotMemoryRequest)(nil),                 // 53: modal.task_command_router.TaskSnapshotMemoryRequest
-	(*TaskSnapshotMemoryResponse)(nil),                // 54: modal.task_command_router.TaskSnapshotMemoryResponse
-	(*TaskSnapshotRequest)(nil),                       // 55: modal.task_command_router.TaskSnapshotRequest
-	(*TaskSnapshotResponse)(nil),                      // 56: modal.task_command_router.TaskSnapshotResponse
-	(*TaskUnmountDirectoryRequest)(nil),               // 57: modal.task_command_router.TaskUnmountDirectoryRequest
-	nil,                                               // 58: modal.task_command_router.TaskContainerCreateRequest.EnvEntry
-	nil,                                               // 59: modal.task_command_router.TaskExecStartRequest.EnvEntry
-	(*VolumeMount)(nil),                               // 60: modal.client.VolumeMount
-	(*NetworkAccess)(nil),                             // 61: modal.client.NetworkAccess
-	(*PTYInfo)(nil),                                   // 62: modal.client.PTYInfo
-	(*SecretSource)(nil),                              // 63: modal.client.SecretSource
-	(*GenericResult)(nil),                             // 64: modal.client.GenericResult
-	(*ExperimentalOutboundPolicy)(nil),                // 65: modal.client.ExperimentalOutboundPolicy
-	(*SnapshotSpec)(nil),                              // 66: modal.client.SnapshotSpec
-	(*emptypb.Empty)(nil),                             // 67: google.protobuf.Empty
+	(*TaskExecTerminateRequest)(nil),                  // 39: modal.task_command_router.TaskExecTerminateRequest
+	(*TaskExecTerminateResponse)(nil),                 // 40: modal.task_command_router.TaskExecTerminateResponse
+	(*TaskExecWaitRequest)(nil),                       // 41: modal.task_command_router.TaskExecWaitRequest
+	(*TaskExecWaitResponse)(nil),                      // 42: modal.task_command_router.TaskExecWaitResponse
+	(*TaskMountDirectoryRequest)(nil),                 // 43: modal.task_command_router.TaskMountDirectoryRequest
+	(*TaskReloadVolumesRequest)(nil),                  // 44: modal.task_command_router.TaskReloadVolumesRequest
+	(*TaskReloadVolumesResponse)(nil),                 // 45: modal.task_command_router.TaskReloadVolumesResponse
+	(*TaskSetExperimentalOutboundPolicyRequest)(nil),  // 46: modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest
+	(*TaskSetExperimentalOutboundPolicyResponse)(nil), // 47: modal.task_command_router.TaskSetExperimentalOutboundPolicyResponse
+	(*TaskSetNetworkAccessRequest)(nil),               // 48: modal.task_command_router.TaskSetNetworkAccessRequest
+	(*TaskSetNetworkAccessResponse)(nil),              // 49: modal.task_command_router.TaskSetNetworkAccessResponse
+	(*TaskShuttingDown)(nil),                          // 50: modal.task_command_router.TaskShuttingDown
+	(*TaskSnapshotDirectoryRequest)(nil),              // 51: modal.task_command_router.TaskSnapshotDirectoryRequest
+	(*TaskSnapshotDirectoryResponse)(nil),             // 52: modal.task_command_router.TaskSnapshotDirectoryResponse
+	(*TaskSnapshotFilesystemRequest)(nil),             // 53: modal.task_command_router.TaskSnapshotFilesystemRequest
+	(*TaskSnapshotFilesystemResponse)(nil),            // 54: modal.task_command_router.TaskSnapshotFilesystemResponse
+	(*TaskSnapshotMemoryRequest)(nil),                 // 55: modal.task_command_router.TaskSnapshotMemoryRequest
+	(*TaskSnapshotMemoryResponse)(nil),                // 56: modal.task_command_router.TaskSnapshotMemoryResponse
+	(*TaskSnapshotRequest)(nil),                       // 57: modal.task_command_router.TaskSnapshotRequest
+	(*TaskSnapshotResponse)(nil),                      // 58: modal.task_command_router.TaskSnapshotResponse
+	(*TaskUnmountDirectoryRequest)(nil),               // 59: modal.task_command_router.TaskUnmountDirectoryRequest
+	nil,                                               // 60: modal.task_command_router.TaskContainerCreateRequest.EnvEntry
+	nil,                                               // 61: modal.task_command_router.TaskExecStartRequest.EnvEntry
+	(*VolumeMount)(nil),                               // 62: modal.client.VolumeMount
+	(*NetworkAccess)(nil),                             // 63: modal.client.NetworkAccess
+	(*PTYInfo)(nil),                                   // 64: modal.client.PTYInfo
+	(*SecretSource)(nil),                              // 65: modal.client.SecretSource
+	(*GenericResult)(nil),                             // 66: modal.client.GenericResult
+	(*ExperimentalOutboundPolicy)(nil),                // 67: modal.client.ExperimentalOutboundPolicy
+	(*SnapshotSpec)(nil),                              // 68: modal.client.SnapshotSpec
+	(*emptypb.Empty)(nil),                             // 69: google.protobuf.Empty
 }
 var file_modal_proto_task_command_router_proto_depIdxs = []int32{
 	0,  // 0: modal.task_command_router.SandboxStdioReadV2Request.file_descriptor:type_name -> modal.task_command_router.SandboxStdioFileDescriptor
-	58, // 1: modal.task_command_router.TaskContainerCreateRequest.env:type_name -> modal.task_command_router.TaskContainerCreateRequest.EnvEntry
-	60, // 2: modal.task_command_router.TaskContainerCreateRequest.volume_mounts:type_name -> modal.client.VolumeMount
-	61, // 3: modal.task_command_router.TaskContainerCreateRequest.network_access:type_name -> modal.client.NetworkAccess
-	62, // 4: modal.task_command_router.TaskContainerCreateRequest.pty_info:type_name -> modal.client.PTYInfo
-	63, // 5: modal.task_command_router.TaskContainerCreateRequest.secret_sources:type_name -> modal.client.SecretSource
+	60, // 1: modal.task_command_router.TaskContainerCreateRequest.env:type_name -> modal.task_command_router.TaskContainerCreateRequest.EnvEntry
+	62, // 2: modal.task_command_router.TaskContainerCreateRequest.volume_mounts:type_name -> modal.client.VolumeMount
+	63, // 3: modal.task_command_router.TaskContainerCreateRequest.network_access:type_name -> modal.client.NetworkAccess
+	64, // 4: modal.task_command_router.TaskContainerCreateRequest.pty_info:type_name -> modal.client.PTYInfo
+	65, // 5: modal.task_command_router.TaskContainerCreateRequest.secret_sources:type_name -> modal.client.SecretSource
 	17, // 6: modal.task_command_router.TaskContainerGetResponse.container:type_name -> modal.task_command_router.TaskContainerInfo
-	64, // 7: modal.task_command_router.TaskContainerInfo.result:type_name -> modal.client.GenericResult
+	66, // 7: modal.task_command_router.TaskContainerInfo.result:type_name -> modal.client.GenericResult
 	17, // 8: modal.task_command_router.TaskContainerListResponse.containers:type_name -> modal.task_command_router.TaskContainerInfo
-	64, // 9: modal.task_command_router.TaskContainerWaitResponse.result:type_name -> modal.client.GenericResult
+	66, // 9: modal.task_command_router.TaskContainerWaitResponse.result:type_name -> modal.client.GenericResult
 	5,  // 10: modal.task_command_router.TaskErrorDetail.task_state:type_name -> modal.task_command_router.TaskErrorDetail.TaskState
 	6,  // 11: modal.task_command_router.TaskErrorDetail.request_progress:type_name -> modal.task_command_router.TaskErrorDetail.RequestProgress
 	4,  // 12: modal.task_command_router.TaskExecPollResponse.stop_reason:type_name -> modal.task_command_router.TaskExecStopReason
 	3,  // 13: modal.task_command_router.TaskExecStartRequest.stdout_config:type_name -> modal.task_command_router.TaskExecStdoutConfig
 	1,  // 14: modal.task_command_router.TaskExecStartRequest.stderr_config:type_name -> modal.task_command_router.TaskExecStderrConfig
-	62, // 15: modal.task_command_router.TaskExecStartRequest.pty_info:type_name -> modal.client.PTYInfo
-	59, // 16: modal.task_command_router.TaskExecStartRequest.env:type_name -> modal.task_command_router.TaskExecStartRequest.EnvEntry
-	63, // 17: modal.task_command_router.TaskExecStartRequest.secret_sources:type_name -> modal.client.SecretSource
+	64, // 15: modal.task_command_router.TaskExecStartRequest.pty_info:type_name -> modal.client.PTYInfo
+	61, // 16: modal.task_command_router.TaskExecStartRequest.env:type_name -> modal.task_command_router.TaskExecStartRequest.EnvEntry
+	65, // 17: modal.task_command_router.TaskExecStartRequest.secret_sources:type_name -> modal.client.SecretSource
 	36, // 18: modal.task_command_router.TaskExecStdinWriteStreamRequest.start:type_name -> modal.task_command_router.TaskExecStdinWriteStreamStart
 	33, // 19: modal.task_command_router.TaskExecStdinWriteStreamRequest.end:type_name -> modal.task_command_router.TaskExecStdinWriteStreamEnd
 	2,  // 20: modal.task_command_router.TaskExecStdioReadRequest.file_descriptor:type_name -> modal.task_command_router.TaskExecStdioFileDescriptor
 	4,  // 21: modal.task_command_router.TaskExecWaitResponse.stop_reason:type_name -> modal.task_command_router.TaskExecStopReason
-	65, // 22: modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest.experimental_outbound_policy:type_name -> modal.client.ExperimentalOutboundPolicy
-	61, // 23: modal.task_command_router.TaskSetNetworkAccessRequest.network_access:type_name -> modal.client.NetworkAccess
-	66, // 24: modal.task_command_router.TaskSnapshotRequest.spec:type_name -> modal.client.SnapshotSpec
+	67, // 22: modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest.experimental_outbound_policy:type_name -> modal.client.ExperimentalOutboundPolicy
+	63, // 23: modal.task_command_router.TaskSetNetworkAccessRequest.network_access:type_name -> modal.client.NetworkAccess
+	68, // 24: modal.task_command_router.TaskSnapshotRequest.spec:type_name -> modal.client.SnapshotSpec
 	7,  // 25: modal.task_command_router.TaskCommandRouter.SandboxStdinWriteV2:input_type -> modal.task_command_router.SandboxStdinWriteV2Request
 	9,  // 26: modal.task_command_router.TaskCommandRouter.SandboxStdioReadV2:input_type -> modal.task_command_router.SandboxStdioReadV2Request
 	11, // 27: modal.task_command_router.TaskCommandRouter.SandboxWaitUntilReady:input_type -> modal.task_command_router.SandboxWaitUntilReadyTcrRequest
@@ -5360,42 +5481,44 @@ var file_modal_proto_task_command_router_proto_depIdxs = []int32{
 	31, // 36: modal.task_command_router.TaskCommandRouter.TaskExecStdinWrite:input_type -> modal.task_command_router.TaskExecStdinWriteRequest
 	34, // 37: modal.task_command_router.TaskCommandRouter.TaskExecStdinWriteStream:input_type -> modal.task_command_router.TaskExecStdinWriteStreamRequest
 	37, // 38: modal.task_command_router.TaskCommandRouter.TaskExecStdioRead:input_type -> modal.task_command_router.TaskExecStdioReadRequest
-	39, // 39: modal.task_command_router.TaskCommandRouter.TaskExecWait:input_type -> modal.task_command_router.TaskExecWaitRequest
-	41, // 40: modal.task_command_router.TaskCommandRouter.TaskMountDirectory:input_type -> modal.task_command_router.TaskMountDirectoryRequest
-	42, // 41: modal.task_command_router.TaskCommandRouter.TaskReloadVolumes:input_type -> modal.task_command_router.TaskReloadVolumesRequest
-	46, // 42: modal.task_command_router.TaskCommandRouter.TaskSetNetworkAccess:input_type -> modal.task_command_router.TaskSetNetworkAccessRequest
-	44, // 43: modal.task_command_router.TaskCommandRouter.TaskSetOutboundPolicy:input_type -> modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest
-	55, // 44: modal.task_command_router.TaskCommandRouter.TaskSnapshot:input_type -> modal.task_command_router.TaskSnapshotRequest
-	49, // 45: modal.task_command_router.TaskCommandRouter.TaskSnapshotDirectory:input_type -> modal.task_command_router.TaskSnapshotDirectoryRequest
-	51, // 46: modal.task_command_router.TaskCommandRouter.TaskSnapshotFilesystem:input_type -> modal.task_command_router.TaskSnapshotFilesystemRequest
-	53, // 47: modal.task_command_router.TaskCommandRouter.TaskSnapshotMemory:input_type -> modal.task_command_router.TaskSnapshotMemoryRequest
-	57, // 48: modal.task_command_router.TaskCommandRouter.TaskUnmountDirectory:input_type -> modal.task_command_router.TaskUnmountDirectoryRequest
-	8,  // 49: modal.task_command_router.TaskCommandRouter.SandboxStdinWriteV2:output_type -> modal.task_command_router.SandboxStdinWriteV2Response
-	10, // 50: modal.task_command_router.TaskCommandRouter.SandboxStdioReadV2:output_type -> modal.task_command_router.SandboxStdioReadV2Response
-	12, // 51: modal.task_command_router.TaskCommandRouter.SandboxWaitUntilReady:output_type -> modal.task_command_router.SandboxWaitUntilReadyTcrResponse
-	14, // 52: modal.task_command_router.TaskCommandRouter.TaskContainerCreate:output_type -> modal.task_command_router.TaskContainerCreateResponse
-	16, // 53: modal.task_command_router.TaskCommandRouter.TaskContainerGet:output_type -> modal.task_command_router.TaskContainerGetResponse
-	19, // 54: modal.task_command_router.TaskCommandRouter.TaskContainerList:output_type -> modal.task_command_router.TaskContainerListResponse
-	21, // 55: modal.task_command_router.TaskCommandRouter.TaskContainerTerminate:output_type -> modal.task_command_router.TaskContainerTerminateResponse
-	23, // 56: modal.task_command_router.TaskCommandRouter.TaskContainerWait:output_type -> modal.task_command_router.TaskContainerWaitResponse
-	26, // 57: modal.task_command_router.TaskCommandRouter.TaskExecPoll:output_type -> modal.task_command_router.TaskExecPollResponse
-	28, // 58: modal.task_command_router.TaskCommandRouter.TaskExecStart:output_type -> modal.task_command_router.TaskExecStartResponse
-	30, // 59: modal.task_command_router.TaskCommandRouter.TaskExecStdinStatus:output_type -> modal.task_command_router.TaskExecStdinStatusResponse
-	32, // 60: modal.task_command_router.TaskCommandRouter.TaskExecStdinWrite:output_type -> modal.task_command_router.TaskExecStdinWriteResponse
-	35, // 61: modal.task_command_router.TaskCommandRouter.TaskExecStdinWriteStream:output_type -> modal.task_command_router.TaskExecStdinWriteStreamResponse
-	38, // 62: modal.task_command_router.TaskCommandRouter.TaskExecStdioRead:output_type -> modal.task_command_router.TaskExecStdioReadResponse
-	40, // 63: modal.task_command_router.TaskCommandRouter.TaskExecWait:output_type -> modal.task_command_router.TaskExecWaitResponse
-	67, // 64: modal.task_command_router.TaskCommandRouter.TaskMountDirectory:output_type -> google.protobuf.Empty
-	43, // 65: modal.task_command_router.TaskCommandRouter.TaskReloadVolumes:output_type -> modal.task_command_router.TaskReloadVolumesResponse
-	47, // 66: modal.task_command_router.TaskCommandRouter.TaskSetNetworkAccess:output_type -> modal.task_command_router.TaskSetNetworkAccessResponse
-	45, // 67: modal.task_command_router.TaskCommandRouter.TaskSetOutboundPolicy:output_type -> modal.task_command_router.TaskSetExperimentalOutboundPolicyResponse
-	56, // 68: modal.task_command_router.TaskCommandRouter.TaskSnapshot:output_type -> modal.task_command_router.TaskSnapshotResponse
-	50, // 69: modal.task_command_router.TaskCommandRouter.TaskSnapshotDirectory:output_type -> modal.task_command_router.TaskSnapshotDirectoryResponse
-	52, // 70: modal.task_command_router.TaskCommandRouter.TaskSnapshotFilesystem:output_type -> modal.task_command_router.TaskSnapshotFilesystemResponse
-	54, // 71: modal.task_command_router.TaskCommandRouter.TaskSnapshotMemory:output_type -> modal.task_command_router.TaskSnapshotMemoryResponse
-	67, // 72: modal.task_command_router.TaskCommandRouter.TaskUnmountDirectory:output_type -> google.protobuf.Empty
-	49, // [49:73] is the sub-list for method output_type
-	25, // [25:49] is the sub-list for method input_type
+	39, // 39: modal.task_command_router.TaskCommandRouter.TaskExecTerminate:input_type -> modal.task_command_router.TaskExecTerminateRequest
+	41, // 40: modal.task_command_router.TaskCommandRouter.TaskExecWait:input_type -> modal.task_command_router.TaskExecWaitRequest
+	43, // 41: modal.task_command_router.TaskCommandRouter.TaskMountDirectory:input_type -> modal.task_command_router.TaskMountDirectoryRequest
+	44, // 42: modal.task_command_router.TaskCommandRouter.TaskReloadVolumes:input_type -> modal.task_command_router.TaskReloadVolumesRequest
+	48, // 43: modal.task_command_router.TaskCommandRouter.TaskSetNetworkAccess:input_type -> modal.task_command_router.TaskSetNetworkAccessRequest
+	46, // 44: modal.task_command_router.TaskCommandRouter.TaskSetOutboundPolicy:input_type -> modal.task_command_router.TaskSetExperimentalOutboundPolicyRequest
+	57, // 45: modal.task_command_router.TaskCommandRouter.TaskSnapshot:input_type -> modal.task_command_router.TaskSnapshotRequest
+	51, // 46: modal.task_command_router.TaskCommandRouter.TaskSnapshotDirectory:input_type -> modal.task_command_router.TaskSnapshotDirectoryRequest
+	53, // 47: modal.task_command_router.TaskCommandRouter.TaskSnapshotFilesystem:input_type -> modal.task_command_router.TaskSnapshotFilesystemRequest
+	55, // 48: modal.task_command_router.TaskCommandRouter.TaskSnapshotMemory:input_type -> modal.task_command_router.TaskSnapshotMemoryRequest
+	59, // 49: modal.task_command_router.TaskCommandRouter.TaskUnmountDirectory:input_type -> modal.task_command_router.TaskUnmountDirectoryRequest
+	8,  // 50: modal.task_command_router.TaskCommandRouter.SandboxStdinWriteV2:output_type -> modal.task_command_router.SandboxStdinWriteV2Response
+	10, // 51: modal.task_command_router.TaskCommandRouter.SandboxStdioReadV2:output_type -> modal.task_command_router.SandboxStdioReadV2Response
+	12, // 52: modal.task_command_router.TaskCommandRouter.SandboxWaitUntilReady:output_type -> modal.task_command_router.SandboxWaitUntilReadyTcrResponse
+	14, // 53: modal.task_command_router.TaskCommandRouter.TaskContainerCreate:output_type -> modal.task_command_router.TaskContainerCreateResponse
+	16, // 54: modal.task_command_router.TaskCommandRouter.TaskContainerGet:output_type -> modal.task_command_router.TaskContainerGetResponse
+	19, // 55: modal.task_command_router.TaskCommandRouter.TaskContainerList:output_type -> modal.task_command_router.TaskContainerListResponse
+	21, // 56: modal.task_command_router.TaskCommandRouter.TaskContainerTerminate:output_type -> modal.task_command_router.TaskContainerTerminateResponse
+	23, // 57: modal.task_command_router.TaskCommandRouter.TaskContainerWait:output_type -> modal.task_command_router.TaskContainerWaitResponse
+	26, // 58: modal.task_command_router.TaskCommandRouter.TaskExecPoll:output_type -> modal.task_command_router.TaskExecPollResponse
+	28, // 59: modal.task_command_router.TaskCommandRouter.TaskExecStart:output_type -> modal.task_command_router.TaskExecStartResponse
+	30, // 60: modal.task_command_router.TaskCommandRouter.TaskExecStdinStatus:output_type -> modal.task_command_router.TaskExecStdinStatusResponse
+	32, // 61: modal.task_command_router.TaskCommandRouter.TaskExecStdinWrite:output_type -> modal.task_command_router.TaskExecStdinWriteResponse
+	35, // 62: modal.task_command_router.TaskCommandRouter.TaskExecStdinWriteStream:output_type -> modal.task_command_router.TaskExecStdinWriteStreamResponse
+	38, // 63: modal.task_command_router.TaskCommandRouter.TaskExecStdioRead:output_type -> modal.task_command_router.TaskExecStdioReadResponse
+	40, // 64: modal.task_command_router.TaskCommandRouter.TaskExecTerminate:output_type -> modal.task_command_router.TaskExecTerminateResponse
+	42, // 65: modal.task_command_router.TaskCommandRouter.TaskExecWait:output_type -> modal.task_command_router.TaskExecWaitResponse
+	69, // 66: modal.task_command_router.TaskCommandRouter.TaskMountDirectory:output_type -> google.protobuf.Empty
+	45, // 67: modal.task_command_router.TaskCommandRouter.TaskReloadVolumes:output_type -> modal.task_command_router.TaskReloadVolumesResponse
+	49, // 68: modal.task_command_router.TaskCommandRouter.TaskSetNetworkAccess:output_type -> modal.task_command_router.TaskSetNetworkAccessResponse
+	47, // 69: modal.task_command_router.TaskCommandRouter.TaskSetOutboundPolicy:output_type -> modal.task_command_router.TaskSetExperimentalOutboundPolicyResponse
+	58, // 70: modal.task_command_router.TaskCommandRouter.TaskSnapshot:output_type -> modal.task_command_router.TaskSnapshotResponse
+	52, // 71: modal.task_command_router.TaskCommandRouter.TaskSnapshotDirectory:output_type -> modal.task_command_router.TaskSnapshotDirectoryResponse
+	54, // 72: modal.task_command_router.TaskCommandRouter.TaskSnapshotFilesystem:output_type -> modal.task_command_router.TaskSnapshotFilesystemResponse
+	56, // 73: modal.task_command_router.TaskCommandRouter.TaskSnapshotMemory:output_type -> modal.task_command_router.TaskSnapshotMemoryResponse
+	69, // 74: modal.task_command_router.TaskCommandRouter.TaskUnmountDirectory:output_type -> google.protobuf.Empty
+	50, // [50:75] is the sub-list for method output_type
+	25, // [25:50] is the sub-list for method input_type
 	25, // [25:25] is the sub-list for extension type_name
 	25, // [25:25] is the sub-list for extension extendee
 	0,  // [0:25] is the sub-list for field type_name
@@ -5418,21 +5541,21 @@ func file_modal_proto_task_command_router_proto_init() {
 		(*taskExecStdinWriteStreamRequest_Data)(nil),
 		(*taskExecStdinWriteStreamRequest_End)(nil),
 	}
-	file_modal_proto_task_command_router_proto_msgTypes[33].OneofWrappers = []any{
+	file_modal_proto_task_command_router_proto_msgTypes[35].OneofWrappers = []any{
 		(*taskExecWaitResponse_Code)(nil),
 		(*taskExecWaitResponse_Signal)(nil),
 	}
-	file_modal_proto_task_command_router_proto_msgTypes[34].OneofWrappers = []any{}
-	file_modal_proto_task_command_router_proto_msgTypes[42].OneofWrappers = []any{}
+	file_modal_proto_task_command_router_proto_msgTypes[36].OneofWrappers = []any{}
 	file_modal_proto_task_command_router_proto_msgTypes[44].OneofWrappers = []any{}
-	file_modal_proto_task_command_router_proto_msgTypes[48].OneofWrappers = []any{}
+	file_modal_proto_task_command_router_proto_msgTypes[46].OneofWrappers = []any{}
+	file_modal_proto_task_command_router_proto_msgTypes[50].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_modal_proto_task_command_router_proto_rawDesc), len(file_modal_proto_task_command_router_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   53,
+			NumMessages:   55,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
