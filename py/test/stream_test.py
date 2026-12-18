@@ -8,6 +8,7 @@ import pytest
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import aiohttp.web
 import jwt
@@ -108,7 +109,8 @@ class FakeStreamsService:
     async def mint_token(self, request):
         body, run = await request.json(), request.match_info["run"]
         if body.get("create_if_missing"):
-            self.runs.setdefault(run, {"gen": 1, "events": [], "sealed": False, "retention_s": body.get("retention_s")})
+            fields = {"retention_s": body.get("retention_s"), "meta": body.get("meta", {})}
+            self.runs.setdefault(run, {"gen": 1, "events": [], "sealed": False, **fields})
         if run not in self.runs:
             return _error(404, "not_found")
         grant = {"run": run, "access": body["access"], "ttl_s": body["ttl_s"], "sandbox": body.get("sandbox_id")}
@@ -140,6 +142,9 @@ class FakeStreamsService:
         body = await request.json()
         if body["run_id"] in self.runs:
             return _error(409, "already_exists")
+        meta = body.get("meta", {})
+        if len(json.dumps(meta, separators=(",", ":"), ensure_ascii=False).encode()) > 4096:
+            return _error(400, "invalid")
         events, retention_s = [], body.get("retention_s")
         if (parent := body.get("parent_run_id")) is not None:
             if parent not in self.runs:
@@ -152,6 +157,7 @@ class FakeStreamsService:
             "events": events,
             "sealed": False,
             "retention_s": retention_s,
+            "meta": meta,
             "parent_run_id": parent,
             "fork_seq": len(events) if parent else None,
         }
@@ -175,7 +181,14 @@ class FakeStreamsService:
         limit = int(q.get("limit", 100))
         if not 1 <= limit <= 100:
             return _error(400, "invalid")
-        names = sorted(n for n in self.runs if n.startswith(q.get("prefix", "")) and n > q.get("cursor", ""))
+        meta = {k.removeprefix("meta."): v for k, v in q.items() if k.startswith("meta.")}
+        names = sorted(
+            n
+            for n, run in self.runs.items()
+            if n.startswith(q.get("prefix", ""))
+            and n > q.get("cursor", "")
+            and (not meta or (isinstance(run.get("meta"), dict) and meta.items() <= run["meta"].items()))
+        )
         page = names[:limit]
         next_cursor = page[-1] if len(names) > limit else None
         runs = [{"run_id": name, **self._record_of(self.runs[name])} for name in page if name not in self.expired_runs]
@@ -197,7 +210,12 @@ class FakeStreamsService:
         }
         if run["sealed"]:
             fields["sealed_seq"] = len(run["events"])
-        return {**fields, "parent_run_id": run.get("parent_run_id"), "fork_seq": run.get("fork_seq")}
+        return {
+            **fields,
+            "meta": run.get("meta", {}),
+            "parent_run_id": run.get("parent_run_id"),
+            "fork_seq": run.get("fork_seq"),
+        }
 
     async def append(self, request):
         self.append_arrived.set()
@@ -542,6 +560,46 @@ async def test_list(client, service, monkeypatch):
     with pytest.raises(InvalidError, match="prefix"):
         await Stream.objects.list.aio(prefix="a.b", client=client)
     assert len(service.requests) == sent
+
+
+@pytest.mark.asyncio
+async def test_metadata(client, service):
+    history = {"chat": "1", "kind": "history"}
+    stream = Stream.from_name("chat-1-history", create_if_missing=True, metadata=history, client=client)
+    info = await stream.info.aio()
+    assert info.metadata == history
+    assert len({info, await stream.info.aio()}) == 1
+    # Metadata is recorded only by the call that creates the stream.
+    again = Stream.from_name("chat-1-history", create_if_missing=True, metadata={"chat": "2"}, client=client)
+    assert (await again.info.aio()).metadata == history
+    turns = {"chat": "1", "kind": "turns"}
+    await Stream.from_name("chat-1-turns", create_if_missing=True, metadata=turns, client=client).append.aio(1)
+    plain = Stream.from_name("plain", create_if_missing=True, client=client)
+    assert (await plain.info.aio()).metadata == {}
+    service.runs["plain"]["meta"] = ["chat", "c1"]
+    listed = await Stream.objects.list.aio(client=client)
+    assert {i.name: i.metadata for i in listed} == {"chat-1-history": history, "chat-1-turns": turns, "plain": {}}
+    assert (await plain.info.aio()).metadata == {}
+    # A token that creates its stream records the handle's metadata too.
+    minted = Stream.from_name("chat-2-history", metadata={"chat": "2"}, client=client)
+    await minted.create_token.aio(create_if_missing=True)
+    assert (await minted.info.aio()).metadata == {"chat": "2"}
+    at_limit = {"k": "x" * (4096 - len('{"k":""}'))}
+    at_limit_stream = Stream.from_name("at-limit", create_if_missing=True, metadata=at_limit, client=client)
+    assert (await at_limit_stream.info.aio()).metadata == at_limit
+    invalid_metadata: list[Any] = [{"chat": 1}, {"": "1"}, {"k": at_limit["k"] + "x"}, {"k": "\ud800"}]
+    sent = len(service.requests)
+    for invalid in invalid_metadata:
+        with pytest.raises(InvalidError, match="metadata"):
+            Stream.from_name("s", metadata=invalid, client=client)
+        with pytest.raises(InvalidError, match="metadata"):
+            await Stream.objects.list.aio(metadata=invalid, client=client)
+    assert len(service.requests) == sent
+
+    listed = await Stream.objects.list.aio(metadata={"chat": "1"}, client=client)
+    assert [(i.name, i.metadata) for i in listed] == [("chat-1-history", history), ("chat-1-turns", turns)]
+    assert [i.name for i in await Stream.objects.list.aio(metadata=turns, client=client)] == ["chat-1-turns"]
+    assert dict(service.requests[-1].query) == {"limit": "100", "meta.chat": "1", "meta.kind": "turns"}
 
 
 @pytest.mark.asyncio

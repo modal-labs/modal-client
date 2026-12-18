@@ -2,6 +2,7 @@
 import asyncio
 import builtins
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -9,7 +10,7 @@ import time
 import urllib.parse
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -41,6 +42,8 @@ STREAM_NAME_PREFIX = re.compile(r"[A-Za-z0-9_-]{0,64}")
 MAX_VALUE_BYTES: int = 64 * 1024
 # The service's limit on an uploaded value, checked here so an oversized value fails before it is uploaded.
 MAX_BLOB_BYTES = 1 << 30
+# Reject metadata larger than the service's 4 KiB JSON limit before sending it.
+MAX_METADATA_BYTES: int = 4096
 # Uploads one handle runs at once, which bounds the connections that large values take.
 MAX_CONCURRENT_UPLOADS = 4
 # Serialized bytes one handle holds for uploads in flight; a new upload waits while this many are held, so a
@@ -77,7 +80,8 @@ WRITER_MAX_PENDING = 1000
 
 @dataclass(frozen=True)
 class StreamInfo:
-    """A Stream's state: `last_seq` is the sequence number of its latest entry, or 0 while it is empty."""
+    """A Stream's state: `last_seq` is the sequence number of its latest entry, or 0 while it is empty, and
+    `metadata` is what the Stream was created with. It is empty if you only have write access to a sensitive Stream."""
 
     name: str
     last_seq: int
@@ -85,6 +89,14 @@ class StreamInfo:
     created_at: datetime
     last_written_at: datetime
     expires_at: datetime | None
+    metadata: Mapping[str, str] = field(default_factory=dict, hash=False)
+
+
+# Synchronicity emits the dataclass default as `<factory>`, which is invalid Python in a generated stub.
+_info_init = inspect.signature(StreamInfo.__init__)
+StreamInfo.__init__.__signature__ = _info_init.replace(  # type: ignore[attr-defined]
+    parameters=[p.replace(default={}) if p.name == "metadata" else p for p in _info_init.parameters.values()]
+)
 
 
 @dataclass(frozen=True)
@@ -153,6 +165,21 @@ def _check_name(name: str) -> None:
         raise InvalidError(
             f"Invalid Stream name: '{name}'. Names must be 1-64 alphanumeric characters, dashes, and underscores."
         )
+
+
+def _check_metadata(metadata: Mapping[str, str] | None) -> None:
+    if metadata is None:
+        return
+    if not isinstance(metadata, Mapping) or not all(
+        isinstance(key, str) and key and isinstance(value, str) for key, value in metadata.items()
+    ):
+        raise InvalidError("`metadata` must map non-empty string keys to string values.")
+    try:
+        size = len(json.dumps(dict(metadata), separators=(",", ":"), ensure_ascii=False).encode())
+    except UnicodeEncodeError:
+        raise InvalidError("`metadata` keys and values must be valid UTF-8 strings.") from None
+    if size > MAX_METADATA_BYTES:
+        raise InvalidError(f"`metadata` is limited to {MAX_METADATA_BYTES} bytes as JSON; this is {size} bytes.")
 
 
 def _check_retention(retention: timedelta | None) -> None:
@@ -225,6 +252,7 @@ def _utc(ts_us: int) -> datetime:
 
 def _info(name: str, run: dict[str, Any]) -> StreamInfo:
     expires_us = run.get("expires_ts_us")
+    raw_meta = run.get("meta")
     return StreamInfo(
         name=name,
         last_seq=int(run["head_seq"]),
@@ -232,6 +260,9 @@ def _info(name: str, run: dict[str, Any]) -> StreamInfo:
         created_at=_utc(run["created_ts_us"]),
         last_written_at=_utc(run["last_event_ts_us"]),
         expires_at=None if expires_us is None else _utc(expires_us),
+        metadata={k: v for k, v in raw_meta.items() if isinstance(k, str) and isinstance(v, str)}
+        if isinstance(raw_meta, Mapping)
+        else {},
     )
 
 
@@ -262,6 +293,7 @@ class _StreamManager:
         *,
         max_objects: int | None = None,
         prefix: str | None = None,
+        metadata: Mapping[str, str] | None = None,
         environment_name: str = "",
         client: _Client | None = None,
     ) -> builtins.list[StreamInfo]:
@@ -272,6 +304,7 @@ class _StreamManager:
         Args:
             max_objects: Maximum number of Streams to return.
             prefix: Only include Streams whose names start with this prefix.
+            metadata: Only include Streams created with every one of these metadata keys set to its value.
             environment_name: Environment to list from; defaults to the active environment.
             client: Modal client to use; defaults to `Client.from_env()` when omitted.
 
@@ -304,6 +337,7 @@ class _StreamManager:
                 f"Invalid Stream name prefix: '{prefix}'. Names are 1-64 alphanumeric characters, dashes, and"
                 " underscores."
             )
+        _check_metadata(metadata)
         # A handle with no name makes requests for the whole namespace, with the same credentials and retries.
         handle = _Stream("", _get_environment_name(environment_name), False, None, client)
         infos: builtins.list[StreamInfo] = []
@@ -313,6 +347,7 @@ class _StreamManager:
             params: dict[str, Any] = {"limit": limit}
             if prefix:
                 params["prefix"] = prefix
+            params.update({f"meta.{key}": value for key, value in (metadata or {}).items()})
             if cursor:
                 params["cursor"] = cursor
             data, _ = await handle._call("GET", "/v1/runs", params=params)
@@ -388,6 +423,7 @@ class _Stream:
         retention: timedelta | None,
         client: _Client | None,
         token: str | None = None,
+        metadata: Mapping[str, str] | None = None,
     ):
         """mdmd:hidden"""
         self.name = name
@@ -395,6 +431,7 @@ class _Stream:
         self._environment_name = environment_name
         self._create_if_missing = create_if_missing
         self._retention = retention
+        self._metadata = dict(metadata or {})
         self._client = client
         self._token = token
         self._refreshing: asyncio.Task[bool] | None = None
@@ -416,17 +453,23 @@ class _Stream:
         environment_name: str | None = None,
         create_if_missing: bool = False,
         retention: timedelta | None = None,
+        metadata: Mapping[str, str] | None = None,
         client: _Client | None = None,
     ) -> "_Stream":
         """Reference a Stream by name; nothing is sent until its first use, which creates it if asked.
 
         `retention` sets how long a stream this call creates is kept after its last write, from one hour
-        up to the service's maximum; without it the service's default applies. It has no effect on a
-        stream that already exists.
+        up to the service's maximum; without it the service's default applies. `metadata`, string keys to
+        string values of at most 4 KiB as JSON, is recorded on a stream this call creates and cannot be
+        changed; `StreamInfo.metadata` returns it and `Stream.objects.list` filters on it. Neither has an
+        effect on a stream that already exists.
         """
         _check_retention(retention)
+        _check_metadata(metadata)
         _check_name(name)
-        return _Stream(name, _get_environment_name(environment_name), create_if_missing, retention, client)
+        return _Stream(
+            name, _get_environment_name(environment_name), create_if_missing, retention, client, metadata=metadata
+        )
 
     @staticmethod
     def from_token(token: str, *, name: str) -> "_Stream":
@@ -455,7 +498,7 @@ class _Stream:
 
         A `read` token can read the stream, and a `write` token can also append to and seal it. The token
         is valid for `ttl`, at most one hour. `create_if_missing` and `retention` create the stream as
-        `Stream.from_name` does.
+        `Stream.from_name` does, with this handle's `metadata`.
 
         A token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
         `Stream.from_token` there replaces it when it expires, proving it runs in the Sandbox with the
@@ -473,6 +516,8 @@ class _Stream:
             if retention is not None:
                 _check_retention(retention)
                 body["retention_s"] = int(retention.total_seconds())
+            if self._metadata:
+                body["meta"] = self._metadata
         elif retention is not None:
             raise InvalidError("`retention` requires `create_if_missing=True`.")
         if sandbox is not None:
@@ -619,6 +664,8 @@ class _Stream:
             body: dict[str, Any] = {"run_id": self.name}
             if self._retention is not None:
                 body["retention_s"] = int(self._retention.total_seconds())
+            if self._metadata:
+                body["meta"] = self._metadata
             try:
                 data, _ = await self._call("POST", "/v1/runs", body)
                 self._gen = json.loads(data)["gen"]
