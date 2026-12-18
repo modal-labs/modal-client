@@ -766,6 +766,9 @@ type Sandbox struct {
 	// Logs provides access to entrypoint logs emitted by this Sandbox.
 	Logs *SandboxLogsManager
 
+	// Events provides access to exec, TCP, and HTTP activity in this Sandbox.
+	Events *SandboxEvents
+
 	impl   sandboxImpl
 	client *Client
 
@@ -802,6 +805,7 @@ func newSandboxFromImpl(impl sandboxImpl) *Sandbox {
 	sb.Stdout = impl.outputStream(pb.FileDescriptor_FILE_DESCRIPTOR_STDOUT)
 	sb.Stderr = impl.outputStream(pb.FileDescriptor_FILE_DESCRIPTOR_STDERR)
 	sb.Logs = &SandboxLogsManager{client: client, sandboxID: sb.SandboxID, getAppIDFunc: impl.getAppID, getFiltersFunc: impl.logFilters}
+	sb.Events = &SandboxEvents{sandbox: sb}
 	return sb
 }
 

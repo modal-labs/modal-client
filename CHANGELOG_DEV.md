@@ -27,6 +27,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## Go
 
+- Added `Sandbox.Events.Fetch()` and `Sandbox.Events.Tail()` to inspect exec, TCP, and HTTP activity in a Sandbox.
 - Adds `Tell()` and `Seek()` to Sandbox.Exec stdout and stderr readers to get and set the current byte offset of the reader
 - Reattach to a process started with `Sandbox.Exec()` using `sandbox.Processes.Get()` with the process ID returned by `execProcess.ProcessID()`.
 - Add trusted CA certificates via `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR`, or in a `.modal.toml` profile.

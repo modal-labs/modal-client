@@ -135,6 +135,7 @@ var typeRegistry = []typeEntry{
 	{name: "FunctionLogsManager", typ: reflect.TypeOf((*FunctionLogsManager)(nil)), isInterface: false},
 	{name: "FunctionCallLogsManager", typ: reflect.TypeOf((*FunctionCallLogsManager)(nil)), isInterface: false},
 	{name: "SandboxLogsManager", typ: reflect.TypeOf((*SandboxLogsManager)(nil)), isInterface: false},
+	{name: "SandboxEvents", typ: reflect.TypeOf((*SandboxEvents)(nil)), isInterface: false},
 }
 
 // excludedTypes lists exported types that are intentionally absent from
@@ -144,11 +145,17 @@ var typeRegistry = []typeEntry{
 // Types whose names end in "Params" or "Error" are automatically excluded and
 // do not need to appear here.
 var excludedTypes = map[string]string{
-	"TimeSeriesPoint":  "data type, no public methods",
-	"MetricSeries":     "data type, no public methods",
-	"MetricDefinition": "data type, no public methods",
-	"MetricsSchema":    "data type, no public methods",
-	"ObjectMetrics":    "data type, no public methods",
+	"SandboxEventType":  "string enum, no public methods",
+	"SandboxEventState": "string enum, no public methods",
+	"SandboxEvent":      "sealed interface, no public methods",
+	"SandboxExecEvent":  "data type, no public methods",
+	"SandboxTCPEvent":   "data type, no public methods",
+	"SandboxHTTPEvent":  "data type, no public methods",
+	"TimeSeriesPoint":   "data type, no public methods",
+	"MetricSeries":      "data type, no public methods",
+	"MetricDefinition":  "data type, no public methods",
+	"MetricsSchema":     "data type, no public methods",
+	"ObjectMetrics":     "data type, no public methods",
 
 	"Environment":                     "resource handle with namespaces, no public methods",
 	"FunctionStats":                   "data type",
