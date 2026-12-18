@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2026
 import asyncio
+import builtins
 import hashlib
 import json
 import os
@@ -35,6 +36,7 @@ from .sandbox._sandbox import _Sandbox
 ENVIRONMENT_HEADER = "x-streams-environment"
 # URL-safe characters only, since names appear in URL paths; 64 matches other Modal object names.
 STREAM_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+STREAM_NAME_PREFIX = re.compile(r"[A-Za-z0-9_-]{0,64}")
 # The service's limit on a value stored in its entry; a larger one is uploaded separately and its entry refers to it.
 MAX_VALUE_BYTES: int = 64 * 1024
 # The service's limit on an uploaded value, checked here so an oversized value fails before it is uploaded.
@@ -65,6 +67,8 @@ FOLLOW_REOPEN_DELAY_S = 0.1
 FENCED_RETRIES = 10
 # The most entries the service returns per read request.
 READ_PAGE_SIZE = 1000
+# The most streams the service returns per listing request.
+LIST_PAGE_SIZE = 100
 # Values per write request, which keeps a request to a few MiB at the largest values.
 WRITER_MAX_BATCH = 100
 # Values a writer queues before `append` waits, at most about 64 MiB of serialized JSON at the largest values.
@@ -156,6 +160,11 @@ def _check_retention(retention: timedelta | None) -> None:
         raise InvalidError("`retention` must be at least one hour.")
 
 
+def _subject(stream_name: str) -> str:
+    """How errors name the stream a request was for; requests for no one stream, such as listing, name none."""
+    return f"Stream '{stream_name}'" if stream_name else "Streams"
+
+
 def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
     err: dict[str, Any] = {}
     try:
@@ -163,9 +172,9 @@ def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
     except (ValueError, KeyError, TypeError):
         pass
     code: str = err.get("code") or ""
-    message = f"Stream '{stream_name}': {err.get('message') or body.decode(errors='replace')[:500] or status}"
+    message = f"{_subject(stream_name)}: {err.get('message') or body.decode(errors='replace')[:500] or status}"
     if code == "too_large":
-        return InvalidError(f"Stream '{stream_name}': the value is too large to store: {err.get('message') or status}")
+        return InvalidError(f"{_subject(stream_name)}: the value is too large to store: {err.get('message') or status}")
     if status in (429, 500, 502, 503, 504):
         return _Transient(message)
     if status == 409:
@@ -214,6 +223,18 @@ def _utc(ts_us: int) -> datetime:
     return datetime.fromtimestamp(ts_us / 1_000_000, tz=UTC)
 
 
+def _info(name: str, run: dict[str, Any]) -> StreamInfo:
+    expires_us = run.get("expires_ts_us")
+    return StreamInfo(
+        name=name,
+        last_seq=int(run["head_seq"]),
+        sealed=bool(run["sealed"]),
+        created_at=_utc(run["created_ts_us"]),
+        last_written_at=_utc(run["last_event_ts_us"]),
+        expires_at=None if expires_us is None else _utc(expires_us),
+    )
+
+
 async def _sse_messages(content: Any) -> AsyncGenerator[tuple[str, str], None]:
     """The (event, data) of each server-sent event; lines are split by hand since values can exceed
     aiohttp's 64 KiB line limit."""
@@ -235,6 +256,73 @@ async def _sse_messages(content: Any) -> AsyncGenerator[tuple[str, str], None]:
 
 class _StreamManager:
     """Namespace with methods for managing named Streams."""
+
+    async def list(
+        self,
+        *,
+        max_objects: int | None = None,
+        prefix: str | None = None,
+        environment_name: str = "",
+        client: _Client | None = None,
+    ) -> builtins.list[StreamInfo]:
+        """List the Streams in the workspace environment, with each one's state as `Stream.info` reports it.
+
+        Results are ordered by name. By default, all Streams are returned.
+
+        Args:
+            max_objects: Maximum number of Streams to return.
+            prefix: Only include Streams whose names start with this prefix.
+            environment_name: Environment to list from; defaults to the active environment.
+            client: Modal client to use; defaults to `Client.from_env()` when omitted.
+
+        Returns:
+            A `StreamInfo` for each Stream in the listing. Reference one with
+            `Stream.from_name(info.name, environment_name=environment_name)` to preserve the listed environment.
+
+        Examples:
+            ```python notest
+            streams = modal._stream.Stream.objects.list()
+            print([s.name for s in streams])
+            ```
+
+            Streams will be retrieved from the active environment, or another one can be specified:
+
+            ```python notest
+            dev_streams = modal._stream.Stream.objects.list(environment_name="dev")
+            ```
+
+            It's also possible to limit the number of results and to filter by name:
+
+            ```python notest
+            streams = modal._stream.Stream.objects.list(max_objects=10, prefix="chat-")
+            ```
+        """
+        if max_objects is not None and max_objects < 0:
+            raise InvalidError("max_objects cannot be negative")
+        if prefix is not None and not STREAM_NAME_PREFIX.fullmatch(prefix):
+            raise InvalidError(
+                f"Invalid Stream name prefix: '{prefix}'. Names are 1-64 alphanumeric characters, dashes, and"
+                " underscores."
+            )
+        # A handle with no name makes requests for the whole namespace, with the same credentials and retries.
+        handle = _Stream("", _get_environment_name(environment_name), False, None, client)
+        infos: builtins.list[StreamInfo] = []
+        cursor: str | None = None
+        while max_objects is None or len(infos) < max_objects:
+            limit = LIST_PAGE_SIZE if max_objects is None else min(LIST_PAGE_SIZE, max_objects - len(infos))
+            params: dict[str, Any] = {"limit": limit}
+            if prefix:
+                params["prefix"] = prefix
+            if cursor:
+                params["cursor"] = cursor
+            data, _ = await handle._call("GET", "/v1/runs", params=params)
+            page = json.loads(data)
+            infos.extend(_info(run["run_id"], run) for run in page["runs"])
+            # A page can hold fewer than `limit` streams, so only a missing cursor ends the listing.
+            cursor = page.get("next_cursor")
+            if not cursor:
+                break
+        return infos
 
     async def delete(
         self,
@@ -522,7 +610,7 @@ class _Stream:
     def _unreachable(self, exc: Exception) -> Exception:
         if isinstance(exc, _Transient):
             return exc
-        return ServiceError(f"Stream '{self.name}': could not reach the streams service: {exc!r}")
+        return ServiceError(f"{_subject(self.name)}: could not reach the streams service: {exc!r}")
 
     async def _create_locked(self) -> None:
         """Create the stream on this handle's first request if `create_if_missing` was set; the caller
@@ -603,16 +691,7 @@ class _Stream:
         async with self._lock:
             await self._create_locked()
         data, _ = await self._call("GET", self._path)
-        run = json.loads(data)
-        expires_us = run.get("expires_ts_us")
-        return StreamInfo(
-            name=self.name,
-            last_seq=int(run["head_seq"]),
-            sealed=bool(run["sealed"]),
-            created_at=_utc(run["created_ts_us"]),
-            last_written_at=_utc(run["last_event_ts_us"]),
-            expires_at=None if expires_us is None else _utc(expires_us),
-        )
+        return _info(self.name, json.loads(data))
 
     async def __getitem__(self, seq: int) -> Entry:
         """The entry at sequence number `seq`; raises `IndexError` past the end of the stream. Use `read` for

@@ -62,11 +62,16 @@ class FakeStreamsService:
         self.follow_script: list[int] = []
         # Creates and deletes that apply and then answer 503, as if the response were lost.
         self.lose_write_responses = 0
+        # An error status every listing answers with, if set.
+        self.list_status = 0
+        # Runs omitted from listing pages after slicing, producing short or empty pages with a next_cursor.
+        self.expired_runs: set[str] = set()
         self.changed = asyncio.Condition()
         self.app = aiohttp.web.Application(middlewares=[self._record])
         self.app.add_routes(
             [
                 aiohttp.web.post("/v1/runs", self.create),
+                aiohttp.web.get("/v1/runs", self.list_runs),
                 aiohttp.web.get("/v1/runs/{run}", self.get_run),
                 aiohttp.web.delete("/v1/runs/{run}", self.delete),
                 aiohttp.web.post("/v1/runs/{run}/append", self.append),
@@ -163,9 +168,25 @@ class FakeStreamsService:
             return _error(404, "not_found")
         return self._maybe_lose(aiohttp.web.Response(status=204))
 
+    async def list_runs(self, request):
+        if self.list_status:
+            return _error(self.list_status, "permission_denied")
+        q = request.query
+        limit = int(q.get("limit", 100))
+        if not 1 <= limit <= 100:
+            return _error(400, "invalid")
+        names = sorted(n for n in self.runs if n.startswith(q.get("prefix", "")) and n > q.get("cursor", ""))
+        page = names[:limit]
+        next_cursor = page[-1] if len(names) > limit else None
+        runs = [{"run_id": name, **self._record_of(self.runs[name])} for name in page if name not in self.expired_runs]
+        return aiohttp.web.json_response({"runs": runs, "next_cursor": next_cursor})
+
     async def get_run(self, request):
         if (run := self.runs.get(request.match_info["run"])) is None:
             return _error(404, "not_found")
+        return aiohttp.web.json_response(self._record_of(run))
+
+    def _record_of(self, run):
         fields = {
             "gen": run["gen"],
             "head_seq": len(run["events"]),
@@ -176,9 +197,7 @@ class FakeStreamsService:
         }
         if run["sealed"]:
             fields["sealed_seq"] = len(run["events"])
-        return aiohttp.web.json_response(
-            {**fields, "parent_run_id": run.get("parent_run_id"), "fork_seq": run.get("fork_seq")}
-        )
+        return {**fields, "parent_run_id": run.get("parent_run_id"), "fork_seq": run.get("fork_seq")}
 
     async def append(self, request):
         self.append_arrived.set()
@@ -459,6 +478,77 @@ async def test_read_and_info(client, service):
     kept = Stream.from_name("kept", create_if_missing=True, retention=timedelta(hours=1), client=client)
     info = await kept.info.aio()
     assert (info.last_seq, info.expires_at) == (0, epoch + timedelta(hours=1))
+
+
+@pytest.mark.asyncio
+async def test_list(client, service, monkeypatch):
+    assert await Stream.objects.list.aio(client=client) == []
+    monkeypatch.setattr("modal._stream.LIST_PAGE_SIZE", 2)
+    for name in ["chat-b", "chat-a", "other", "chat-c"]:
+        await Stream.from_name(name, create_if_missing=True, client=client).append.aio(name)
+    await Stream.from_name("chat-a", client=client).seal.aio()
+
+    infos = await Stream.objects.list.aio(client=client)
+    assert [i.name for i in infos] == ["chat-a", "chat-b", "chat-c", "other"]
+    epoch = datetime.fromtimestamp(0, tz=UTC)
+    assert infos[0] == StreamInfo("chat-a", 2, True, epoch, epoch + timedelta(seconds=2), None)
+    assert infos[1] == StreamInfo("chat-b", 1, False, epoch, epoch + timedelta(seconds=1), None)
+
+    listings = [r for r in service.requests if r.method == "GET" and r.path == "/v1/runs"]
+    assert [dict(r.query) for r in listings[1:]] == [
+        {"limit": "2"},
+        {"limit": "2", "cursor": "chat-b"},
+    ]
+    assert {r.headers["x-streams-environment"] for r in listings} == {"main"}
+
+    assert [i.name for i in await Stream.objects.list.aio(prefix="chat-", client=client)] == [
+        "chat-a",
+        "chat-b",
+        "chat-c",
+    ]
+    start = len(service.requests)
+    assert [i.name for i in await Stream.objects.list.aio(max_objects=2, client=client)] == ["chat-a", "chat-b"]
+    assert [r.query.get("cursor") for r in service.requests[start:]] == [None]
+    start = len(service.requests)
+    assert [i.name for i in await Stream.objects.list.aio(max_objects=3, client=client)] == [
+        "chat-a",
+        "chat-b",
+        "chat-c",
+    ]
+    assert [r.query.get("cursor") for r in service.requests[start:]] == [None, "chat-b"]
+    start = len(service.requests)
+    assert await Stream.objects.list.aio(max_objects=0, client=client) == []
+    assert len(service.requests) == start
+    assert await Stream.objects.list.aio(prefix="none", client=client) == []
+
+    # Short and empty pages still follow next_cursor until it is absent or max_objects is met.
+    service.expired_runs = {"chat-a"}
+    assert [i.name for i in await Stream.objects.list.aio(client=client)] == ["chat-b", "chat-c", "other"]
+    start = len(service.requests)
+    assert [i.name for i in await Stream.objects.list.aio(max_objects=2, client=client)] == ["chat-b", "chat-c"]
+    assert [r.query.get("cursor") for r in service.requests[start:]] == [None, "chat-b"]
+    service.expired_runs = {"chat-a", "chat-b"}
+    assert [i.name for i in await Stream.objects.list.aio(client=client)] == ["chat-c", "other"]
+    service.expired_runs.clear()
+
+    dev_start = len(service.requests)
+    dev_infos = await Stream.objects.list.aio(environment_name="dev", client=client)
+    await Stream.from_name(dev_infos[0].name, environment_name="dev", client=client).info.aio()
+    assert {r.headers["x-streams-environment"] for r in service.requests[dev_start:]} == {"dev"}
+
+    sent = len(service.requests)
+    with pytest.raises(InvalidError, match="negative"):
+        await Stream.objects.list.aio(max_objects=-1, client=client)
+    with pytest.raises(InvalidError, match="prefix"):
+        await Stream.objects.list.aio(prefix="a.b", client=client)
+    assert len(service.requests) == sent
+
+
+@pytest.mark.asyncio
+async def test_list_errors_name_no_stream(client, service):
+    service.list_status = 403
+    with pytest.raises(PermissionDeniedError, match="^Streams: permission_denied$"):
+        await Stream.objects.list.aio(client=client)
 
 
 @pytest.mark.asyncio
