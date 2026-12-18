@@ -12,12 +12,22 @@ import time
 import types
 import warnings
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 from modal import _stream
 from modal._serialization import deserialize, serialize
 from modal._stream import AppendResult, IdempotencyConflict, Stream, _Stream, _StreamWriter
-from modal._tracer import TRACE_RESERVED_BYTES, TRACE_RETENTION, Outcome, OutcomeConflict, Tracer, TraceSummary
+from modal._tracer import (
+    ERROR_MAX_CHARS,
+    TRACE_RESERVED_BYTES,
+    TRACE_RETENTION,
+    Outcome,
+    OutcomeConflict,
+    Tracer,
+    TraceSummary,
+)
+from modal._tracer_otel import SpanProcessor
 from modal.exception import InvalidError, NotFoundError
 from test import stream_test
 
@@ -30,6 +40,21 @@ def _settings_reads(service) -> int:
 
 def _records(service, ref: str) -> list[dict]:
     return [{"op_id": e["op_id"], **e["value"]} for e in service.runs[f"t_{ref}"]["events"]]
+
+
+def _otel_span(span_id: int, parent: int | None = None, error: str | None = None) -> SimpleNamespace:
+    """The parts of an OpenTelemetry ReadableSpan that `SpanProcessor` reads."""
+    return SimpleNamespace(
+        name=f"otel-{span_id}",
+        context=SimpleNamespace(span_id=span_id),
+        parent=None if parent is None else SimpleNamespace(span_id=parent),
+        start_time=time.time_ns(),
+        end_time=time.time_ns(),
+        status=SimpleNamespace(
+            status_code=SimpleNamespace(name="UNSET" if error is None else "ERROR"), description=error
+        ),
+        attributes={"gen_ai.operation.name": "chat"},
+    )
 
 
 @pytest.mark.asyncio
@@ -321,16 +346,18 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
 @pytest.mark.parametrize("held_at_fork", [False, True])
 async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, service, held_at_fork):
     tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    processor = SpanProcessor()
+    parent_span = _otel_span(1)
     with tracer.trace() as trace:
         trace.log_event("parent")
+        processor.on_start(parent_span)
         held, release = threading.Event(), threading.Event()
         if held_at_fork:
-            # Another thread holds the trace's lock across the fork, as one recording an event would. A lock the
-            # forking thread held comes back released for the child, so it takes a second thread to inherit one.
+            # Another thread holds both locks across the fork; the forking thread's locks reset in the child.
             lock = vars(trace)["_lock"]
 
             def hold_trace_lock():
-                with lock:
+                with lock, vars(processor)["_lock"]:
                     held.set()
                     release.wait()
 
@@ -347,6 +374,10 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
                 signal.signal(signal.SIGALRM, lambda *_: os._exit(3))
                 signal.alarm(10)
                 warnings.simplefilter("ignore")
+                processor.on_end(parent_span)
+                child_span = _otel_span(2)
+                processor.on_start(child_span)
+                processor.on_end(child_span)
                 trace.log_event("child")
                 with trace.span("child") as child:
                     with trace.span("nested") as nested:
@@ -364,12 +395,14 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
                 os._exit(0 if tracer.flush(timeout=0) else 1)
             except BaseException:
                 os._exit(2)
+        processor.on_end(parent_span)
     if held_at_fork:
         holder.join()
     assert os.waitpid(pid, 0)[1] == 0
     assert await tracer.flush.aio(timeout=10)
     assert [(r["kind"], r.get("name")) for r in _records(service, trace.ref)] == [
         ("event", "parent"),
+        ("span", "otel-1"),
         ("trace_end", None),
     ]
 
@@ -689,6 +722,117 @@ async def test_outcomes_resolve_by_revision_and_read_returns_the_whole_trace(cli
     for src, rev, val in (("a", 1, "pending"), ("b", 1, "pass"), ("a", 2, "fail"), ("b", 1, "review")):
         await step.record_outcome.aio(st.ref, "judge", val, revision=rev, source=src)
     assert (await step.read.aio(st.ref)).conflicts["judge"] == OutcomeConflict("judge", 2, ("pass", "fail", "review"))
+
+
+@pytest.mark.asyncio
+async def test_opentelemetry_spans_are_recorded_on_the_trace_they_start_in(client, service, monkeypatch):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    processor = SpanProcessor()
+    processor.on_start(_otel_span(1))
+    with tracer.trace() as trace:
+        with trace.span("turn") as turn:
+            started = [
+                _otel_span(2),
+                _otel_span(3, parent=2),
+                _otel_span(4, parent=99, error="boom"),
+                _otel_span(5, error="bad \ud800 " + "x" * 70_000),
+            ]
+            for span in started:
+                processor.on_start(span)
+        # Parents are settled when spans start, so they may end in an empty context.
+        for span in reversed(started):
+            await asyncio.to_thread(contextvars.Context().run, processor.on_end, span)
+        trace.log_event("after")
+        with tracer.trace():
+            stale = contextvars.copy_context()
+        stale.run(processor.on_start, _otel_span(6))
+        stale.run(processor.on_end, _otel_span(6))
+    processor.on_end(_otel_span(1))
+    assert await tracer.flush.aio(timeout=10)
+    recs = _records(service, trace.ref)
+    by_name = {r["name"]: r for r in recs if r["kind"] == "span"}
+    assert sorted(by_name) == ["otel-2", "otel-3", "otel-4", "otel-5", "otel-6", "turn"]
+    assert (by_name["otel-2"]["span_id"], by_name["otel-2"]["parent_id"]) == (f"{2:016x}", turn.span_id)
+    assert by_name["otel-2"]["attrs"] == {"gen_ai.operation.name": "chat"}
+    assert by_name["otel-3"]["parent_id"] == f"{2:016x}"
+    assert (by_name["otel-4"]["parent_id"], by_name["otel-4"]["error"]) == (turn.span_id, "boom")
+    assert by_name["otel-5"]["error"] == ("bad ? " + "x" * (ERROR_MAX_CHARS - 6))
+    assert recs[-1]["complete"] and any(r["name"] == "after" for r in recs)
+
+    # A second processor on the same provider sees the same spans and holds its own bytes for them.
+    second = SpanProcessor()
+    with tracer.trace() as doubled:
+        for each in (processor, second):
+            each.on_start(_otel_span(30))
+        for each in (processor, second):
+            each.on_end(_otel_span(30))
+    assert await tracer.flush.aio(timeout=10)
+    assert [r["kind"] for r in _records(service, doubled.ref)] == ["span", "span", "trace_end"]
+
+    # Each open span holds part of the bound until it or its trace ends; one with no room counts as dropped.
+    monkeypatch.setattr("modal._tracer_otel.OPEN_SPAN_BYTES", 4000)
+    tracer = Tracer.from_name(
+        "t", sample_rate=1, retention=timedelta(days=1), max_pending_bytes=TRACE_RESERVED_BYTES + 5000, client=client
+    )
+    with tracer.trace() as one_at_a_time:
+        for span_id in (10, 11):
+            processor.on_start(_otel_span(span_id))
+            processor.on_end(_otel_span(span_id))
+    assert await tracer.flush.aio(timeout=10)
+    with tracer.trace() as no_room:
+        for span_id in (12, 13):
+            processor.on_start(_otel_span(span_id))
+        for span_id in (12, 13):
+            processor.on_end(_otel_span(span_id))
+    assert await tracer.flush.aio(timeout=10)
+    with tracer.trace() as left_open:
+        processor.on_start(_otel_span(14))
+    assert 14 not in vars(processor)["_traces"] and left_open not in vars(processor)["_parents"]
+    assert await tracer.flush.aio(timeout=10)
+    with tracer.trace() as after:
+        processor.on_start(_otel_span(15))
+        processor.on_end(_otel_span(15))
+    assert await tracer.flush.aio(timeout=10)
+    for trace, counts in ((one_at_a_time, (2, 0)), (no_room, (2, 2)), (left_open, (1, 1)), (after, (1, 0))):
+        end = _records(service, trace.ref)[-1]
+        assert (end["records_emitted"], end["records_dropped"]) == counts
+
+
+@pytest.mark.asyncio
+async def test_spans_from_an_opentelemetry_provider(client, service, monkeypatch):
+    sdk_trace = pytest.importorskip("opentelemetry.sdk.trace")
+    provider = sdk_trace.TracerProvider()
+    provider.add_span_processor(SpanProcessor())
+    otel = provider.get_tracer("test")
+    called: concurrent.futures.Future[None] = concurrent.futures.Future()
+    orig_call = _Stream._call
+
+    async def instrumented_call(self, *args, **kwargs):
+        with otel.start_as_current_span("http"):
+            if not called.done():
+                called.set_result(None)
+            return await orig_call(self, *args, **kwargs)
+
+    monkeypatch.setattr(_Stream, "_call", instrumented_call)
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    async with tracer.trace() as trace:
+        with otel.start_as_current_span("llm", attributes={"gen_ai.request.model": "m"}) as llm:
+            with otel.start_as_current_span("tool"):
+                pass
+        trace.log_event("app")
+        await asyncio.wrap_future(called)
+    assert await tracer.flush.aio(timeout=10)
+    spans = {r["name"]: r for r in _records(service, trace.ref) if r["kind"] == "span"}
+    llm_id = f"{llm.get_span_context().span_id:016x}"
+    assert set(spans) == {"llm", "tool"}
+    assert (spans["llm"]["span_id"], spans["llm"]["parent_id"], spans["llm"]["attrs"]) == (
+        llm_id,
+        None,
+        {"gen_ai.request.model": "m"},
+    )
+    assert spans["tool"]["parent_id"] == llm_id
+    end = _records(service, trace.ref)[-1]
+    assert (end["complete"], end["records_emitted"], end["records_dropped"]) == (True, 3, 0)
 
 
 @pytest.mark.asyncio

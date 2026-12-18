@@ -25,7 +25,7 @@ import secrets
 import threading
 import time
 import weakref
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -60,7 +60,7 @@ SETTINGS_RETRY_S = 60.0
 # Bounds buffered records in memory when a trace outpaces the streams service so tracing cannot OOM the caller.
 TRACE_MAX_PENDING_BYTES = 8 * 1024 * 1024
 # Keeps a long exception message from making a span or a trace's end too large to write.
-ERROR_MAX_CHARS = 1000
+ERROR_MAX_CHARS: int = 1000
 # Held for each recording trace until its end is written, and enough for an end without attributes or names (an
 # error escapes each character to at most 6 bytes), so every trace that starts recording can write its end.
 TRACE_RESERVED_BYTES: int = 8 * 1024
@@ -309,8 +309,8 @@ class _Tracer:
             loading = self._loading_soon is not None and not self._loading_soon.done()
             if self._settings is not None or loading or time.monotonic() < self._settings_retry_at:
                 return
-            self._loading_soon = asyncio.run_coroutine_threadsafe(
-                self._ensure_settings(), synchronizer._get_loop(start=True)
+            self._loading_soon = _without_current(
+                asyncio.run_coroutine_threadsafe, self._ensure_settings(), synchronizer._get_loop(start=True)
             )
 
     def _track(self, finishing: concurrent.futures.Future) -> None:
@@ -628,6 +628,8 @@ class Trace:
         self._emitted = 0
         self._dropped = 0
         self._open_spans: set[str] = set()
+        self._held = 0
+        self._forget: dict[Any, Callable[[], None]] = {}
         self._begun = False
         self._ended = False
         self._forks = _forks
@@ -733,11 +735,16 @@ class Trace:
             if not self._begun or self._ended:
                 return
             self._ended = True
-            unfinished = len(self._open_spans)
+            unfinished = len(self._open_spans) + len(self._forget)
             self._open_spans.clear()
             if self._forks != _forks or self._writer is None:
                 return
+            held, self._held = self._held, 0
+            forget, self._forget = list(self._forget.values()), {}
             emitted, dropped = self._emitted + unfinished, self._dropped + unfinished
+        for forget_span in forget:
+            forget_span()
+        self._tracer._budget.give(held)
         end = {
             "kind": "trace_end",
             "trace_id": self.ref,
@@ -758,18 +765,20 @@ class Trace:
             tracer._budget.give(TRACE_RESERVED_BYTES)
             snapshot = {**end, "complete": False, "attrs": {}, "name": None, "session_id": None}
         finish = _finish(tracer, self._writes, writer, snapshot, self._retention)
-        tracer._track(asyncio.run_coroutine_threadsafe(finish, synchronizer._get_loop(start=True)))
+        tracer._track(_without_current(asyncio.run_coroutine_threadsafe, finish, synchronizer._get_loop(start=True)))
 
     def _queue_end(self, writer: _StreamWriter, end: dict[str, Any]) -> dict[str, Any] | None:
         """Queue the end, paid for by the trace's reservation, returning its snapshot or None if dropped."""
         try:
             try:
-                if (snapshot := writer._append_reserved(end, "end", TRACE_RESERVED_BYTES)) is not None:
+                if (
+                    snapshot := _without_current(writer._append_reserved, end, "end", TRACE_RESERVED_BYTES)
+                ) is not None:
                     return snapshot
             except Exception:
                 pass
             end.update(complete=False, attrs={}, name=None, session_id=None)
-            return writer._append_reserved(end, "end", TRACE_RESERVED_BYTES)
+            return _without_current(writer._append_reserved, end, "end", TRACE_RESERVED_BYTES)
         except Exception as exc:
             logger.debug(f"Trace '{self.ref}' could not queue its end: {exc}")
             return None
@@ -801,6 +810,37 @@ class Trace:
         """Epoch nanoseconds that never run backwards within the trace, whatever the wall clock does."""
         return self._epoch_ns + time.monotonic_ns() - self._monotonic_ns
 
+    def _hold_span(self, key: Any, size: int, forget: Callable[[], None]) -> bool:
+        """Count a span another library opened in the trace, holding `size` bytes of the bound until it ends or the
+        trace does, when `forget` is called first. False if the trace records nothing more, counting the span as
+        dropped when the bound is full or records have already been dropped."""
+        if self._writer is None or self._forks != _forks:
+            return False
+        budget = self._tracer._budget
+        taken = budget.take(size)
+        with self._span_lock:
+            if not self._ended:
+                if taken and self._dropped == 0:
+                    self._held += size
+                    self._forget[key] = forget
+                    return True
+                self._emitted += 1
+                self._dropped += 1
+        if taken:
+            budget.give(size)
+        return False
+
+    def _release_span(self, key: Any, size: int, span_id: str) -> None:
+        """Give back what `_hold_span` held, unless the trace already did when it ended, leaving `span_id` open until
+        its record closes it."""
+        with self._span_lock:
+            if self._ended:
+                return
+            self._held -= size
+            del self._forget[key]
+            self._open_spans.add(span_id)
+        self._tracer._budget.give(size)
+
     def _record_span(
         self,
         span_id: str,
@@ -823,7 +863,7 @@ class Trace:
                 "start_ns": start_ns,
                 "end_ns": end_ns,
                 "status": "ok" if error is None else "error",
-                "error": error,
+                "error": None if error is None else _clean_error(error),
                 "attrs": attrs,
             },
             closes_span=span_id,
@@ -842,10 +882,11 @@ class Trace:
                 key = f"r{self._emitted}"
                 try:
                     try:
-                        if self._writer.append_nowait(value, idempotency_key=key):
+                        if _without_current(self._writer.append_nowait, value, idempotency_key=key):
                             return
                     except Exception:
-                        if self._writer.append_nowait({**value, "attrs": {"attrs_omitted": True}}, idempotency_key=key):
+                        stripped = {**value, "attrs": {"attrs_omitted": True}}
+                        if _without_current(self._writer.append_nowait, stripped, idempotency_key=key):
                             return
                 except Exception as exc:
                     logger.debug(f"Trace '{self.ref}' stops recording: {exc}")
@@ -1051,6 +1092,27 @@ def _seconds(retention: timedelta) -> int:
     return int(retention.total_seconds())
 
 
+def _active_trace() -> Trace | None:
+    """The innermost live trace in the current context, skipping ended traces from outer copied contexts."""
+    return next((trace for trace, _ in reversed(_current.get()) if not trace._ended), None)
+
+
+def _without_current(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Clear the active trace context so background trace writes are not treated as child work."""
+    if not _current.get():
+        return fn(*args, **kwargs)
+    token = _current.set(())
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        _current.reset(token)
+
+
+def _clean_error(text: str) -> str:
+    """Clip and sanitize error text so one exception cannot break JSON serialization or trace limits."""
+    return text[:ERROR_MAX_CHARS].encode(errors="replace").decode()
+
+
 def _describe(exc: BaseException | None) -> str | None:
     """The exception as a span or trace error; lone surrogates, which JSON cannot store, become `?`."""
     if exc is None:
@@ -1059,7 +1121,7 @@ def _describe(exc: BaseException | None) -> str | None:
         text = f"{type(exc).__name__}: {exc}"
     except Exception:
         text = type(exc).__name__
-    return text[:ERROR_MAX_CHARS].encode(errors="replace").decode()
+    return _clean_error(text)
 
 
 def _finish_at_exit() -> None:
