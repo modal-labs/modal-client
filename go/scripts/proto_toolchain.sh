@@ -8,12 +8,14 @@
 # modal-client repo, where gen-proto.sh must run self-contained; the
 # monorepo-only go/proto/protoc.sh sources it via a relative path.
 #
+# Source with a supported release version to select a different pinned protoc.
+#
 # After sourcing, the caller can use:
-#   PROTOC      path to the pinned protoc binary
+#   PROTOC      path to the selected protoc binary
 #   TOOLS_BIN   directory containing protoc-gen-go and protoc-gen-go-grpc
 # The caller is responsible for `set -o errexit`/`pipefail`; this assumes both.
 
-# Pinned tool versions. These MUST match the versions baked into the checked-in
+# Default tool versions. These MUST match the versions baked into the checked-in
 # client/go *.pb.go headers and the hermetic Bazel generation
 # (//client/go/proto/modal_proto:proto_generated); otherwise regeneration
 # produces spurious version-header and codegen churn, and CI's generated-code
@@ -21,19 +23,30 @@
 # version in go/go.mod, so PROTOC_GEN_GO_VERSION must equal that version. Whatever protoc and
 # plugins happen to be on PATH are deliberately ignored, so the output is
 # reproducible regardless of the developer's local toolchain.
-PROTOC_VERSION=21.6
+PROTOC_VERSION="${1:-21.6}"
 PROTOC_GEN_GO_VERSION=v1.36.12
 PROTOC_GEN_GO_GRPC_VERSION=v1.6.2
 
-# protoc release archive name + checksum for this platform. The checksums are
-# sha256 in base64 ("sha256-..." form), identical to the `integrity` values in
-# the repo's MODULE.bazel so the two generation paths can be cross-checked.
+# protoc release archive name for this platform.
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64)  protoc_plat=linux-x86_64;   protoc_sha256="sha256-ap/DY2Oi0F1z/DY6Rs1X2EkGjTMwXbOfd9qsi6Bz6Bg=" ;;
-  Linux-aarch64) protoc_plat=linux-aarch_64; protoc_sha256="sha256-T6l5fr85Fofjk5flgivdAluRlwXtR/h04lG6dJyXv0k=" ;;
-  Darwin-x86_64) protoc_plat=osx-x86_64;     protoc_sha256="sha256-RayeZprwcIpHICHv4YdTx5V8Lz01kQAgL4DTCcHDlwg=" ;;
-  Darwin-arm64)  protoc_plat=osx-aarch_64;   protoc_sha256="sha256-D/GVg2LbcWuTE1zNsQhL3MsOtCAoTc6CA4NchXLKvgs=" ;;
+  Linux-x86_64)  protoc_plat=linux-x86_64 ;;
+  Linux-aarch64) protoc_plat=linux-aarch_64 ;;
+  Darwin-x86_64) protoc_plat=osx-x86_64 ;;
+  Darwin-arm64)  protoc_plat=osx-aarch_64 ;;
   *) echo "proto_toolchain.sh: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+
+# Release archive SHA-256 digests in base64.
+case "$PROTOC_VERSION/$protoc_plat" in
+  21.6/linux-x86_64)   protoc_sha256="sha256-ap/DY2Oi0F1z/DY6Rs1X2EkGjTMwXbOfd9qsi6Bz6Bg=" ;;
+  21.6/linux-aarch_64) protoc_sha256="sha256-T6l5fr85Fofjk5flgivdAluRlwXtR/h04lG6dJyXv0k=" ;;
+  21.6/osx-x86_64)     protoc_sha256="sha256-RayeZprwcIpHICHv4YdTx5V8Lz01kQAgL4DTCcHDlwg=" ;;
+  21.6/osx-aarch_64)   protoc_sha256="sha256-D/GVg2LbcWuTE1zNsQhL3MsOtCAoTc6CA4NchXLKvgs=" ;;
+  34.0/linux-x86_64)   protoc_sha256="sha256-6akbb8/kF37CzTX8jxXB6BH6Ds3vk3J1XNbTUT1fqqs=" ;;
+  34.0/linux-aarch_64) protoc_sha256="sha256-8Liq0ovl6mFQwIL5asV+AoFUr7nuKfTOCStaOd+K5sg=" ;;
+  34.0/osx-x86_64)     protoc_sha256="sha256-1Y/NQTqe1FgoPVQCPkCf1c92faTtIl0f+v/YPPJ2T1M=" ;;
+  34.0/osx-aarch_64)   protoc_sha256="sha256-PvNRh6PIrtge5X55Iifkg+VY+lbJP85SXlab/1V5TBo=" ;;
+  *) echo "proto_toolchain.sh: unsupported protoc release $PROTOC_VERSION" >&2; exit 1 ;;
 esac
 
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/modal-go-proto"
