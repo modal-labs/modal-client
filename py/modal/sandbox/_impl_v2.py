@@ -396,7 +396,7 @@ class SandboxImplV2:
         req = api_pb2.SandboxTerminateRequest(sandbox_id=self.sandbox_id)
         await client._stub.SandboxTerminateV2(req, metadata=await self._metadata(client))
 
-    async def pause(self, drain_timeout: int | None, *, wait: bool) -> None:
+    async def pause(self, *, wait: bool) -> None:
         raise NotImplementedError(_PERSISTENT_ONLY_MESSAGE.format("_experimental_pause()"))
 
     async def resume(self) -> None:

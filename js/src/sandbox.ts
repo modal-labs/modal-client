@@ -1112,13 +1112,6 @@ export function implClassForCreateParams(
 
 /** Optional parameters for {@link Sandbox#experimentalPause Sandbox.experimentalPause()}. */
 export type SandboxExperimentalPauseParams = {
-  /**
-   * How long running exec commands may finish before the Sandbox pauses. New
-   * exec commands are refused meanwhile. Must be a multiple of 1000ms.
-   * Defaults to the Sandbox's own drain timeout: the `drain_timeout_secs`
-   * experimental option it was created with, or 60 seconds.
-   */
-  drainTimeoutMs?: number;
   /** Wait for the session to stop before returning. Defaults to false. */
   wait?: boolean;
 };
@@ -1924,8 +1917,8 @@ export class Sandbox {
    * `experimentalPersistent: true`. If the Sandbox is already paused, this
    * method has no effect.
    *
-   * Running exec commands have up to `params.drainTimeoutMs` to finish. Call
-   * `experimentalResume()` to resume a paused Sandbox.
+   * Running exec commands have up to the Sandbox's `drain_timeout_secs` to
+   * finish. Call `experimentalResume()` to resume a paused Sandbox.
    *
    * By default, returns when the pause request is accepted. Pass
    * `wait: true` to wait until the session being paused has fully stopped.
@@ -1936,7 +1929,7 @@ export class Sandbox {
     params: SandboxExperimentalPauseParams = {},
   ): Promise<void> {
     this.#ensureAttached();
-    await this.#impl.pause(params.drainTimeoutMs, params.wait ?? false);
+    await this.#impl.pause(params.wait ?? false);
   }
 
   /**

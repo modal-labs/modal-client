@@ -3557,20 +3557,15 @@ func TestPersistentResumeGivesUpEventually(t *testing.T) {
 	})
 }
 
-// pauseStub records the drain timeout of each SxSandboxPause, nil when unset,
-// answers it with a running session, and reports that session as terminated.
+// pauseStub records each SxSandboxPause call, answers it with a running
+// session, and reports that session as terminated.
 type pauseStub struct {
 	pb.ModalClientClient
-	drainTimeouts []*uint32
+	pauseCalls int
 }
 
-func (s *pauseStub) SxSandboxPause(_ context.Context, req *pb.SxSandboxPauseRequest, _ ...grpc.CallOption) (*pb.SxSandboxPauseResponse, error) {
-	var drainTimeout *uint32
-	if req.HasDrainTimeoutSecs() {
-		secs := req.GetDrainTimeoutSecs()
-		drainTimeout = &secs
-	}
-	s.drainTimeouts = append(s.drainTimeouts, drainTimeout)
+func (s *pauseStub) SxSandboxPause(_ context.Context, _ *pb.SxSandboxPauseRequest, _ ...grpc.CallOption) (*pb.SxSandboxPauseResponse, error) {
+	s.pauseCalls++
 	sessionID := testV2SandboxID
 	return pb.SxSandboxPauseResponse_builder{SandboxId: &sessionID, Sandbox: sxMetadata(sessionID)}.Build(), nil
 }
@@ -3581,7 +3576,7 @@ func (s *pauseStub) SandboxWaitV2(context.Context, *pb.SandboxWaitRequest, ...gr
 	}.Build(), nil
 }
 
-func TestPersistentPauseDrains(t *testing.T) {
+func TestPersistentPause(t *testing.T) {
 	t.Parallel()
 	g := gomega.NewWithT(t)
 	stub := &pauseStub{}
@@ -3589,13 +3584,8 @@ func TestPersistentPauseDrains(t *testing.T) {
 	sb := newSandboxFromImpl(newSandboxImplPersistent(client, "sx-1", nil))
 
 	g.Expect(sb.ExperimentalPause(t.Context(), nil)).To(gomega.Succeed())
-	g.Expect(sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 5 * time.Minute})).To(gomega.Succeed())
-	fiveMinutes := uint32(300)
-	g.Expect(stub.drainTimeouts).To(gomega.Equal([]*uint32{nil, &fiveMinutes}), "by default the session drains for its own drain timeout")
-
-	var invalidErr InvalidError
-	err := sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{DrainTimeout: 11 * time.Minute})
-	g.Expect(errors.As(err, &invalidErr)).To(gomega.BeTrue())
+	g.Expect(sb.ExperimentalPause(t.Context(), &SandboxExperimentalPauseParams{Wait: true})).To(gomega.Succeed())
+	g.Expect(stub.pauseCalls).To(gomega.Equal(2))
 }
 
 func sxMetadata(sessionID string) *pb.SxSandboxInfo {

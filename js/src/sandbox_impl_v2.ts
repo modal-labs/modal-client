@@ -303,7 +303,7 @@ export class SandboxImplV2 implements SandboxImpl {
     });
   }
 
-  async pause(_drainTimeoutMs: number | undefined): Promise<void> {
+  async pause(): Promise<void> {
     throw new InvalidError(persistentOnlyMessage("experimentalPause()"));
   }
 

@@ -5638,7 +5638,7 @@ message SxSandboxCreateResponse {
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 3;
   oneof outcome {
-    // Fast path: generation 1 is already RUNNING at return time.
+    // Fast path: generation 1 is already running at return time.
     SxSandboxSessionAccess access = 4;
     // Generation 1 is starting; poll SxSandboxSessionWaitStart.
     SxSandboxSessionWait wait_start = 5;
@@ -5676,8 +5676,9 @@ message SxSandboxInfo {
   ResourceInfo resource_info = 6;
   repeated string regions = 7;
   uint32 timeout_secs = 8;
-  // Legacy: true once current_sandbox_id's session should not be sent new work.
-  // Superseded by response outcomes and generation; retained for older SDKs.
+  // True once current_sandbox_id's session is stopping or has finished and
+  // should not be sent new work. Legacy: newer clients use response outcomes
+  // and session generations instead.
   bool current_session_expired = 9;
   // The tags the SX Sandbox was created with.
   repeated SandboxTag tags = 10;
@@ -5689,10 +5690,9 @@ message SxSandboxInfo {
 }
 
 message SxSandboxPauseRequest {
+  reserved 2;
+  reserved "drain_timeout_secs";
   string sx_id = 1;
-  // How long the session lets running exec commands finish before it stops,
-  // refusing new ones meanwhile. Unset uses the SX Sandbox's own drain timeout.
-  optional uint32 drain_timeout_secs = 2;
 }
 
 message SxSandboxPauseResponse {
@@ -5702,9 +5702,9 @@ message SxSandboxPauseResponse {
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
   oneof outcome {
-    // Fast path: the sandbox was already PAUSED (session already stopped).
+    // Fast path: the sandbox was already paused (session already stopped).
     SxSandboxSessionStopped stopped = 3;
-    // The session is draining/pausing; poll SxSandboxSessionWaitStop.
+    // The session is stopping; poll SxSandboxSessionWaitStop.
     SxSandboxSessionWait wait_stop = 4;
   }
 }
@@ -5722,11 +5722,11 @@ message SxSandboxResumeResponse {
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
   oneof outcome {
-    // Fast path: a session (> after_generation) is already RUNNING.
+    // Fast path: a session (> after_generation) is already running.
     SxSandboxSessionAccess access = 3;
     // A session (> after_generation) is starting; poll SxSandboxSessionWaitStart.
     SxSandboxSessionWait wait_start = 4;
-    // Sandbox is PAUSING, or still on a generation <= after_generation;
+    // The sandbox is still stopping or on a generation <= after_generation;
     // sleep poll_after_ms and call SxSandboxResume again.
     SxSandboxSessionWait wait_resume = 5;
   }
@@ -5743,10 +5743,10 @@ message SxSandboxSessionAccess {
 message SxSandboxSessionStopped {
   // Session generation that finished stopping.
   int64 generation = 1;
-  // Exit snapshot image ID saved by this session, set only when the sandbox is
-  // terminated or failed and a snapshot succeeded.
+  // Exit snapshot image ID saved by the sandbox's final session, set only when
+  // the sandbox has terminated or failed and a snapshot succeeded.
   optional string exit_snapshot_image_id = 2;
-  // Failure message if the session's exit snapshot failed or the worker was lost.
+  // Failure message if the session failed to start or stop cleanly.
   optional string error = 3;
 }
 
@@ -5762,7 +5762,7 @@ message SxSandboxSessionWaitStartRequest {
   // Session generation to wait for. 0 targets the sandbox's current generation.
   int64 generation = 2;
   // When true, wait until the session has also passed its readiness probe
-  // (ready_at recorded) before returning access.
+  // before returning access.
   bool wait_until_ready = 3;
 }
 
@@ -5770,15 +5770,15 @@ message SxSandboxSessionWaitStartResponse {
   // The SX Sandbox as SxSandboxGet reports it when this call returns.
   SxSandboxInfo sandbox = 1;
   oneof outcome {
-    // Target generation is RUNNING (and ready if wait_until_ready is true).
+    // Target generation is running (and ready if wait_until_ready is true).
     SxSandboxSessionAccess access = 2;
-    // Target generation is still starting (or awaiting ready_at); poll WaitStart again.
+    // Target generation is still starting (or awaiting readiness); poll WaitStart again.
     SxSandboxSessionWait wait_start = 3;
-    // Target generation is still stopping (PAUSING, or TERMINATED with exit-snapshot
-    // cleanup still pending — check sandbox.terminated_at first).
+    // Target generation is still stopping (check sandbox.terminated_at to
+    // distinguish a terminated sandbox whose shutdown is still finishing).
     SxSandboxSessionWait wait_stop = 4;
-    // Target generation has finished stopping (PAUSED, superseded by sandbox.generation > G,
-    // or TERMINATED with cleanup complete — check sandbox.terminated_at first).
+    // Target generation has finished stopping (paused, superseded by
+    // sandbox.generation > G, or terminated — check sandbox.terminated_at first).
     SxSandboxSessionStopped stopped = 5;
   }
 }

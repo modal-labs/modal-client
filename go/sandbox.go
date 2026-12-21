@@ -1421,11 +1421,6 @@ func (sb *Sandbox) ensureAttached() error {
 
 // SandboxExperimentalPauseParams are options for Sandbox.ExperimentalPause.
 type SandboxExperimentalPauseParams struct {
-	// How long running exec commands may finish before the Sandbox pauses. New
-	// exec commands are refused meanwhile. Must be a whole number of seconds.
-	// Defaults to the Sandbox's own drain timeout: the "drain_timeout_secs"
-	// experimental option it was created with, or 1 minute.
-	DrainTimeout time.Duration
 	// Wait for the session to stop before returning. Defaults to false.
 	Wait bool
 }
@@ -1439,8 +1434,8 @@ type SandboxExperimentalResumeParams struct{}
 // ExperimentalPersistent set to true. If the Sandbox is already paused, this
 // method has no effect.
 //
-// Running exec commands have up to params.DrainTimeout to finish. Call
-// ExperimentalResume to resume a paused Sandbox.
+// Running exec commands have up to the Sandbox's drain_timeout_secs to finish.
+// Call ExperimentalResume to resume a paused Sandbox.
 //
 // By default, returns when the pause request is accepted. Set params.Wait to
 // wait until the session being paused has fully stopped.
@@ -1450,11 +1445,7 @@ func (sb *Sandbox) ExperimentalPause(ctx context.Context, params *SandboxExperim
 	if err := sb.ensureAttached(); err != nil {
 		return err
 	}
-	var drainTimeout time.Duration
-	if params != nil {
-		drainTimeout = params.DrainTimeout
-	}
-	return sb.impl.pause(ctx, drainTimeout, params != nil && params.Wait)
+	return sb.impl.pause(ctx, params != nil && params.Wait)
 }
 
 // ExperimentalResume resumes a paused Sandbox from its saved state.

@@ -1156,19 +1156,19 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             return self.returncode
         return None
 
-    async def _experimental_pause(self, drain_timeout: int | None = None, *, wait: bool = False) -> None:
+    async def _experimental_pause(self, *, wait: bool = False) -> None:
         """Save the Sandbox's state and stop its current session.
 
         Only supported for persistent Sandboxes, which are created with `_experimental_persistent=True`.
         If the Sandbox is already paused, this method has no effect.
 
-        Running exec commands have up to `drain_timeout` seconds to finish. Call
+        Running exec commands have up to the Sandbox's `drain_timeout_secs` to finish. Call
         `_experimental_resume()` to resume a paused Sandbox.
 
         By default, returns when the pause request is accepted. Pass `wait=True` to wait until
         the session being paused has fully stopped.
         """
-        await self._impl.pause(drain_timeout, wait=wait)
+        await self._impl.pause(wait=wait)
 
     async def _experimental_resume(self) -> None:
         """Resume a paused Sandbox from its saved state.

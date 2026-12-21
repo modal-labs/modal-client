@@ -67887,7 +67887,7 @@ type SxSandboxCreateResponse_builder struct {
 	// The SX Sandbox as SxSandboxGet reports it once this call is done.
 	Sandbox *SxSandboxInfo
 	// Fields of oneof xxx_hidden_Outcome:
-	// Fast path: generation 1 is already RUNNING at return time.
+	// Fast path: generation 1 is already running at return time.
 	Access *SxSandboxSessionAccess
 	// Generation 1 is starting; poll SxSandboxSessionWaitStart.
 	WaitStart *SxSandboxSessionWait
@@ -67925,7 +67925,7 @@ type isSxSandboxCreateResponse_Outcome interface {
 }
 
 type sxSandboxCreateResponse_Access struct {
-	// Fast path: generation 1 is already RUNNING at return time.
+	// Fast path: generation 1 is already running at return time.
 	Access *SxSandboxSessionAccess `protobuf:"bytes,4,opt,name=access,proto3,oneof"`
 }
 
@@ -68397,8 +68397,9 @@ type SxSandboxInfo_builder struct {
 	ResourceInfo *ResourceInfo
 	Regions      []string
 	TimeoutSecs  uint32
-	// Legacy: true once current_sandbox_id's session should not be sent new work.
-	// Superseded by response outcomes and generation; retained for older SDKs.
+	// True once current_sandbox_id's session is stopping or has finished and
+	// should not be sent new work. Legacy: newer clients use response outcomes
+	// and session generations instead.
 	CurrentSessionExpired bool
 	// The tags the SX Sandbox was created with.
 	Tags      []*SandboxTag
@@ -68433,13 +68434,10 @@ func (b0 SxSandboxInfo_builder) Build() *SxSandboxInfo {
 }
 
 type SxSandboxPauseRequest struct {
-	state                       protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_SxId             string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
-	xxx_hidden_DrainTimeoutSecs uint32                 `protobuf:"varint,2,opt,name=drain_timeout_secs,json=drainTimeoutSecs,proto3,oneof"`
-	XXX_raceDetectHookData      protoimpl.RaceDetectHookData
-	XXX_presence                [1]uint32
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_SxId string                 `protobuf:"bytes,1,opt,name=sx_id,json=sxId,proto3"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SxSandboxPauseRequest) Reset() {
@@ -68474,41 +68472,14 @@ func (x *SxSandboxPauseRequest) GetSxId() string {
 	return ""
 }
 
-func (x *SxSandboxPauseRequest) GetDrainTimeoutSecs() uint32 {
-	if x != nil {
-		return x.xxx_hidden_DrainTimeoutSecs
-	}
-	return 0
-}
-
 func (x *SxSandboxPauseRequest) SetSxId(v string) {
 	x.xxx_hidden_SxId = v
-}
-
-func (x *SxSandboxPauseRequest) SetDrainTimeoutSecs(v uint32) {
-	x.xxx_hidden_DrainTimeoutSecs = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 1, 2)
-}
-
-func (x *SxSandboxPauseRequest) HasDrainTimeoutSecs() bool {
-	if x == nil {
-		return false
-	}
-	return protoimpl.X.Present(&(x.XXX_presence[0]), 1)
-}
-
-func (x *SxSandboxPauseRequest) ClearDrainTimeoutSecs() {
-	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 1)
-	x.xxx_hidden_DrainTimeoutSecs = 0
 }
 
 type SxSandboxPauseRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	SxId string
-	// How long the session lets running exec commands finish before it stops,
-	// refusing new ones meanwhile. Unset uses the SX Sandbox's own drain timeout.
-	DrainTimeoutSecs *uint32
 }
 
 func (b0 SxSandboxPauseRequest_builder) Build() *SxSandboxPauseRequest {
@@ -68516,10 +68487,6 @@ func (b0 SxSandboxPauseRequest_builder) Build() *SxSandboxPauseRequest {
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_SxId = b.SxId
-	if b.DrainTimeoutSecs != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 1, 2)
-		x.xxx_hidden_DrainTimeoutSecs = *b.DrainTimeoutSecs
-	}
 	return m0
 }
 
@@ -68708,9 +68675,9 @@ type SxSandboxPauseResponse_builder struct {
 	// The SX Sandbox as SxSandboxGet reports it once this call is done.
 	Sandbox *SxSandboxInfo
 	// Fields of oneof xxx_hidden_Outcome:
-	// Fast path: the sandbox was already PAUSED (session already stopped).
+	// Fast path: the sandbox was already paused (session already stopped).
 	Stopped *SxSandboxSessionStopped
-	// The session is draining/pausing; poll SxSandboxSessionWaitStop.
+	// The session is stopping; poll SxSandboxSessionWaitStop.
 	WaitStop *SxSandboxSessionWait
 	// -- end of xxx_hidden_Outcome
 }
@@ -68748,12 +68715,12 @@ type isSxSandboxPauseResponse_Outcome interface {
 }
 
 type sxSandboxPauseResponse_Stopped struct {
-	// Fast path: the sandbox was already PAUSED (session already stopped).
+	// Fast path: the sandbox was already paused (session already stopped).
 	Stopped *SxSandboxSessionStopped `protobuf:"bytes,3,opt,name=stopped,proto3,oneof"`
 }
 
 type sxSandboxPauseResponse_WaitStop struct {
-	// The session is draining/pausing; poll SxSandboxSessionWaitStop.
+	// The session is stopping; poll SxSandboxSessionWaitStop.
 	WaitStop *SxSandboxSessionWait `protobuf:"bytes,4,opt,name=wait_stop,json=waitStop,proto3,oneof"`
 }
 
@@ -69052,11 +69019,11 @@ type SxSandboxResumeResponse_builder struct {
 	// The SX Sandbox as SxSandboxGet reports it once this call is done.
 	Sandbox *SxSandboxInfo
 	// Fields of oneof xxx_hidden_Outcome:
-	// Fast path: a session (> after_generation) is already RUNNING.
+	// Fast path: a session (> after_generation) is already running.
 	Access *SxSandboxSessionAccess
 	// A session (> after_generation) is starting; poll SxSandboxSessionWaitStart.
 	WaitStart *SxSandboxSessionWait
-	// Sandbox is PAUSING, or still on a generation <= after_generation;
+	// The sandbox is still stopping or on a generation <= after_generation;
 	// sleep poll_after_ms and call SxSandboxResume again.
 	WaitResume *SxSandboxSessionWait
 	// -- end of xxx_hidden_Outcome
@@ -69095,7 +69062,7 @@ type isSxSandboxResumeResponse_Outcome interface {
 }
 
 type sxSandboxResumeResponse_Access struct {
-	// Fast path: a session (> after_generation) is already RUNNING.
+	// Fast path: a session (> after_generation) is already running.
 	Access *SxSandboxSessionAccess `protobuf:"bytes,3,opt,name=access,proto3,oneof"`
 }
 
@@ -69105,7 +69072,7 @@ type sxSandboxResumeResponse_WaitStart struct {
 }
 
 type sxSandboxResumeResponse_WaitResume struct {
-	// Sandbox is PAUSING, or still on a generation <= after_generation;
+	// The sandbox is still stopping or on a generation <= after_generation;
 	// sleep poll_after_ms and call SxSandboxResume again.
 	WaitResume *SxSandboxSessionWait `protobuf:"bytes,5,opt,name=wait_resume,json=waitResume,proto3,oneof"`
 }
@@ -69333,10 +69300,10 @@ type SxSandboxSessionStopped_builder struct {
 
 	// Session generation that finished stopping.
 	Generation int64
-	// Exit snapshot image ID saved by this session, set only when the sandbox is
-	// terminated or failed and a snapshot succeeded.
+	// Exit snapshot image ID saved by the sandbox's final session, set only when
+	// the sandbox has terminated or failed and a snapshot succeeded.
 	ExitSnapshotImageId *string
-	// Failure message if the session's exit snapshot failed or the worker was lost.
+	// Failure message if the session failed to start or stop cleanly.
 	Error *string
 }
 
@@ -69521,7 +69488,7 @@ type SxSandboxSessionWaitStartRequest_builder struct {
 	// Session generation to wait for. 0 targets the sandbox's current generation.
 	Generation int64
 	// When true, wait until the session has also passed its readiness probe
-	// (ready_at recorded) before returning access.
+	// before returning access.
 	WaitUntilReady bool
 }
 
@@ -69755,15 +69722,15 @@ type SxSandboxSessionWaitStartResponse_builder struct {
 	// The SX Sandbox as SxSandboxGet reports it when this call returns.
 	Sandbox *SxSandboxInfo
 	// Fields of oneof xxx_hidden_Outcome:
-	// Target generation is RUNNING (and ready if wait_until_ready is true).
+	// Target generation is running (and ready if wait_until_ready is true).
 	Access *SxSandboxSessionAccess
-	// Target generation is still starting (or awaiting ready_at); poll WaitStart again.
+	// Target generation is still starting (or awaiting readiness); poll WaitStart again.
 	WaitStart *SxSandboxSessionWait
-	// Target generation is still stopping (PAUSING, or TERMINATED with exit-snapshot
-	// cleanup still pending — check sandbox.terminated_at first).
+	// Target generation is still stopping (check sandbox.terminated_at to
+	// distinguish a terminated sandbox whose shutdown is still finishing).
 	WaitStop *SxSandboxSessionWait
-	// Target generation has finished stopping (PAUSED, superseded by sandbox.generation > G,
-	// or TERMINATED with cleanup complete — check sandbox.terminated_at first).
+	// Target generation has finished stopping (paused, superseded by
+	// sandbox.generation > G, or terminated — check sandbox.terminated_at first).
 	Stopped *SxSandboxSessionStopped
 	// -- end of xxx_hidden_Outcome
 }
@@ -69803,24 +69770,24 @@ type isSxSandboxSessionWaitStartResponse_Outcome interface {
 }
 
 type sxSandboxSessionWaitStartResponse_Access struct {
-	// Target generation is RUNNING (and ready if wait_until_ready is true).
+	// Target generation is running (and ready if wait_until_ready is true).
 	Access *SxSandboxSessionAccess `protobuf:"bytes,2,opt,name=access,proto3,oneof"`
 }
 
 type sxSandboxSessionWaitStartResponse_WaitStart struct {
-	// Target generation is still starting (or awaiting ready_at); poll WaitStart again.
+	// Target generation is still starting (or awaiting readiness); poll WaitStart again.
 	WaitStart *SxSandboxSessionWait `protobuf:"bytes,3,opt,name=wait_start,json=waitStart,proto3,oneof"`
 }
 
 type sxSandboxSessionWaitStartResponse_WaitStop struct {
-	// Target generation is still stopping (PAUSING, or TERMINATED with exit-snapshot
-	// cleanup still pending — check sandbox.terminated_at first).
+	// Target generation is still stopping (check sandbox.terminated_at to
+	// distinguish a terminated sandbox whose shutdown is still finishing).
 	WaitStop *SxSandboxSessionWait `protobuf:"bytes,4,opt,name=wait_stop,json=waitStop,proto3,oneof"`
 }
 
 type sxSandboxSessionWaitStartResponse_Stopped struct {
-	// Target generation has finished stopping (PAUSED, superseded by sandbox.generation > G,
-	// or TERMINATED with cleanup complete — check sandbox.terminated_at first).
+	// Target generation has finished stopping (paused, superseded by
+	// sandbox.generation > G, or terminated — check sandbox.terminated_at first).
 	Stopped *SxSandboxSessionStopped `protobuf:"bytes,5,opt,name=stopped,proto3,oneof"`
 }
 
@@ -90984,11 +90951,9 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\r \x01(\x03R\n" +
 	"generationB\x15\n" +
-	"\x13_current_sandbox_id\"v\n" +
+	"\x13_current_sandbox_id\"F\n" +
 	"\x15SxSandboxPauseRequest\x12\x13\n" +
-	"\x05sx_id\x18\x01 \x01(\tR\x04sxId\x121\n" +
-	"\x12drain_timeout_secs\x18\x02 \x01(\rH\x00R\x10drainTimeoutSecs\x88\x01\x01B\x15\n" +
-	"\x13_drain_timeout_secs\"\x93\x02\n" +
+	"\x05sx_id\x18\x01 \x01(\tR\x04sxIdJ\x04\b\x02\x10\x03R\x12drain_timeout_secs\"\x93\x02\n" +
 	"\x16SxSandboxPauseResponse\x12\"\n" +
 	"\n" +
 	"sandbox_id\x18\x01 \x01(\tH\x01R\tsandboxId\x88\x01\x01\x125\n" +
@@ -94831,7 +94796,6 @@ func file_modal_proto_api_proto_init() {
 	}
 	file_modal_proto_api_proto_msgTypes[579].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[580].OneofWrappers = []any{}
-	file_modal_proto_api_proto_msgTypes[581].OneofWrappers = []any{}
 	file_modal_proto_api_proto_msgTypes[582].OneofWrappers = []any{
 		(*sxSandboxPauseResponse_Stopped)(nil),
 		(*sxSandboxPauseResponse_WaitStop)(nil),

@@ -369,7 +369,7 @@ export interface SandboxImpl {
 
   terminate(): Promise<void>;
   /** Stop the current session of a persistent Sandbox, keeping its state. */
-  pause(drainTimeoutMs: number | undefined, wait: boolean): Promise<void>;
+  pause(wait: boolean): Promise<void>;
   /** Resume a paused persistent Sandbox from its saved state. */
   resume(): Promise<void>;
   /** Release local resources (e.g. connections); the Sandbox keeps running. */

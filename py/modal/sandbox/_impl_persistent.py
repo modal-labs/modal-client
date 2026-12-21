@@ -451,12 +451,10 @@ class SandboxImplPersistent:
         resp = await client._stub.SxSandboxTerminate(req, metadata=await auth_metadata(client))
         await self._apply_metadata(resp.sandbox)
 
-    async def pause(self, drain_timeout: int | None, *, wait: bool) -> None:
+    async def pause(self, *, wait: bool) -> None:
         self._check_not_terminated()
-        if drain_timeout is not None and not 0 < drain_timeout <= PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT:
-            raise InvalidError(f"`drain_timeout` must be between 1 and {PERSISTENT_SANDBOX_MAX_DRAIN_TIMEOUT} seconds.")
         client = await self._get_client()
-        req = api_pb2.SxSandboxPauseRequest(sx_id=self.sandbox_id, drain_timeout_secs=drain_timeout)
+        req = api_pb2.SxSandboxPauseRequest(sx_id=self.sandbox_id)
         current = self._current_session
         resp = await client._stub.SxSandboxPause(req, metadata=await auth_metadata(client), retry=_PAUSE_RETRY)
         if self._current_session is current or resp.sandbox.HasField("terminated_at"):

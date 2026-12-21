@@ -493,19 +493,13 @@ def test_persistent_app_id_comes_from_lifecycle_info(app, client, servicer):
         assert not ctx.get_requests("SxSandboxResume")
 
 
-def test_persistent_sandbox_pause_drain_timeout(app, client, servicer):
+def test_persistent_sandbox_pause_does_not_wait_by_default(app, client, servicer):
     sb = _create(app, client)
 
     with servicer.intercept() as ctx:
         sb._experimental_pause()
         assert ctx.get_requests("SandboxWaitV2") == []
-    sb._experimental_pause(drain_timeout=300, wait=False)
-    default, explicit = servicer.persistent_sandbox_pause_requests
-    assert not default.HasField("drain_timeout_secs"), "the session drains for its own drain timeout"
-    assert explicit.drain_timeout_secs == 300
-
-    with pytest.raises(InvalidError, match="must be between 1 and 600 seconds"):
-        sb._experimental_pause(drain_timeout=0)
+    assert len(servicer.persistent_sandbox_pause_requests) == 1
 
 
 def test_persistent_sandbox_resume_waits_out_a_long_drain(app, client, servicer, fake_resume_clock):

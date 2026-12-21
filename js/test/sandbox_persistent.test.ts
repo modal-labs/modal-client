@@ -410,8 +410,6 @@ test("pause stops the session and resume starts a new one", async () => {
   // Pausing stops the running session, then waits for it to stop.
   handleSx(mock, "/SxSandboxPause", (req: any) => {
     expect(req.sxId).toBe(PERSISTENT_ID);
-    // Unset, so the session drains for its own drain timeout.
-    expect(req.drainTimeoutSecs).toBeUndefined();
     return { sandboxId: SESSION_1 };
   });
   mock.handleUnary("/SandboxWaitV2", (req: any) => {
@@ -738,20 +736,16 @@ test("a failed operation is not retried while its session is still running", asy
   mock.assertExhausted();
 });
 
-test("pause drains for the requested time", async () => {
+test("pause marks the current session expired", async () => {
   vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
   const { sb, mock } = await createPersistent();
 
   handleSx(mock, "/SxSandboxPause", (req: any) => {
-    expect(req.drainTimeoutSecs).toBe(300);
+    expect(req.sxId).toBe(PERSISTENT_ID);
     return { sandboxId: SESSION_1 };
   });
-  await sb.experimentalPause({ drainTimeoutMs: 300_000 });
+  await sb.experimentalPause();
   await expect(sb.exec(["true"])).rejects.toThrow(SandboxPaused);
-
-  await expect(sb.experimentalPause({ drainTimeoutMs: 0 })).rejects.toThrow(
-    InvalidError,
-  );
   mock.assertExhausted();
 });
 

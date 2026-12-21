@@ -56,7 +56,7 @@ type sandboxImpl interface {
 
 	terminate(ctx context.Context) error
 	// pause stops the current session of a persistent Sandbox, keeping its state.
-	pause(ctx context.Context, drainTimeout time.Duration, wait bool) error
+	pause(ctx context.Context, wait bool) error
 	// resume resumes a paused persistent Sandbox from its saved state.
 	resume(ctx context.Context) error
 	// close releases local resources (e.g. connections); the Sandbox keeps running.
