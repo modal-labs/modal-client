@@ -69300,10 +69300,14 @@ type SxSandboxSessionStopped_builder struct {
 
 	// Session generation that finished stopping.
 	Generation int64
-	// Exit snapshot image ID saved by the sandbox's final session, set only when
-	// the sandbox has terminated or failed and a snapshot succeeded.
+	// Exit snapshot image ID saved by the sandbox's final session (or the most
+	// recent prior session if the final generation never started), set only when
+	// the sandbox has terminated or failed and a snapshot is available. May be
+	// set alongside error.
 	ExitSnapshotImageId *string
-	// Failure message if the session failed to start or stop cleanly.
+	// Failure or terminal reason if the session failed to start or stop cleanly,
+	// or if the sandbox reached a terminal state with an error (for example,
+	// retention expiry). May be set alongside exit_snapshot_image_id.
 	Error *string
 }
 
