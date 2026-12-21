@@ -12,6 +12,8 @@ Draft releases notes should be added as part of the PR introducing the change. D
 
 ## JS
 
+- Added `Volume.iterDir()` and `Volume.listDir()` to list the files in a Volume.
+
 ## Go
 
 - Added `Volume.IterDir()` and `Volume.ListDir()` to list the files in a Volume.

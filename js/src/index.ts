@@ -197,6 +197,10 @@ export {
   type VolumeEphemeralParams,
   type VolumeDeleteParams,
   type VolumeMountOptionsParams,
+  type VolumeIterDirParams,
+  type VolumeListDirParams,
+  type FileEntry,
+  type VolumeFileType,
 } from "./volume";
 export { Proxy, ProxyService, type ProxyFromNameParams } from "./proxy";
 export {

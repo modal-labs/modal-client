@@ -1,4 +1,5 @@
 import {
+  FileEntry_FileType,
   ObjectCreationType,
   VolumeFsVersion,
   type VolumeMount,
@@ -96,7 +97,14 @@ export class VolumeService {
         "volume_name",
         name,
       );
-      return new Volume(resp.volumeId, name);
+      return new Volume(
+        resp.volumeId,
+        name,
+        undefined,
+        undefined,
+        this.#client,
+        resp.metadata?.version,
+      );
     } catch (err) {
       if (err instanceof ClientError && err.code === Status.NOT_FOUND)
         throw new NotFoundError(err.details);
@@ -124,7 +132,14 @@ export class VolumeService {
       this.#client.cpClient.volumeHeartbeat({ volumeId: resp.volumeId }),
     );
 
-    return new Volume(resp.volumeId, undefined, undefined, ephemeralHbManager);
+    return new Volume(
+      resp.volumeId,
+      undefined,
+      undefined,
+      ephemeralHbManager,
+      this.#client,
+      resp.metadata?.version,
+    );
   }
 
   /**
@@ -184,6 +199,8 @@ export class Volume {
    */
   readonly _mountOptions: ResolvedMountOptions = DEFAULT_MOUNT_OPTIONS;
   readonly #ephemeralHbManager?: EphemeralHeartbeatManager;
+  readonly #client?: ModalClient;
+  readonly #version?: VolumeFsVersion;
 
   /** @ignore */
   constructor(
@@ -191,6 +208,8 @@ export class Volume {
     name?: string,
     mountOptions?: ResolvedMountOptions,
     ephemeralHbManager?: EphemeralHeartbeatManager,
+    client?: ModalClient,
+    version?: VolumeFsVersion,
   ) {
     this.volumeId = volumeId;
     this.name = name;
@@ -198,6 +217,8 @@ export class Volume {
       this._mountOptions = mountOptions;
     }
     this.#ephemeralHbManager = ephemeralHbManager;
+    this.#client = client;
+    this.#version = version;
   }
 
   /**
@@ -217,7 +238,74 @@ export class Volume {
         subPath,
       },
       this.#ephemeralHbManager,
+      this.#client,
+      this.#version,
     );
+  }
+
+  /**
+   * Iterate over the entries under a path in the Volume.
+   *
+   * A directory path lists the entries in that directory, and a file path lists only that file.
+   * With `recursive`, it lists all files and directories under the path.
+   */
+  async *iterDir(
+    path: string,
+    params: VolumeIterDirParams = {},
+  ): AsyncGenerator<FileEntry, void, undefined> {
+    if (!this.#client) {
+      throw new InvalidError(
+        "Volume must come from client.volumes to list its files",
+      );
+    }
+    if (path.endsWith("*")) {
+      throw new InvalidError(
+        "Glob patterns are not supported; remove the `*` suffix and set recursive instead",
+      );
+    }
+    const request = {
+      volumeId: this.volumeId,
+      path,
+      recursive: params.recursive ?? false,
+    };
+    // Aborting ends the call when the caller stops iterating early.
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const cpClient = this.#client.cpClient;
+    const stream =
+      this.#version === VolumeFsVersion.VOLUME_FS_VERSION_V2
+        ? cpClient.volumeListFiles2(request, options)
+        : cpClient.volumeListFiles(request, options);
+    try {
+      for await (const batch of stream) {
+        for (const entry of batch.entries) {
+          yield {
+            path: entry.path,
+            type: volumeFileType(entry.type),
+            mtime: new Date(entry.mtime * 1000),
+            size: entry.size,
+          };
+        }
+      }
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.NOT_FOUND)
+        throw new NotFoundError(err.details);
+      throw err;
+    } finally {
+      controller.abort();
+    }
+  }
+
+  /** List the entries under a path in the Volume. See {@link Volume#iterDir}. */
+  async listDir(
+    path: string,
+    params: VolumeListDirParams = {},
+  ): Promise<FileEntry[]> {
+    const entries: FileEntry[] = [];
+    for await (const entry of this.iterDir(path, params)) {
+      entries.push(entry);
+    }
+    return entries;
   }
 
   /** Delete the ephemeral Volume. Only usable with emphemeral Volumes. */
@@ -248,6 +336,50 @@ export function volumeToMountProto(
     readOnly: opts.readOnly,
     subPath: opts.subPath,
   };
+}
+
+/** Type of a {@link FileEntry}. */
+export type VolumeFileType =
+  | "file"
+  | "directory"
+  | "symlink"
+  | "fifo"
+  | "socket"
+  | "unspecified";
+
+/** A file or directory entry listed from a {@link Volume}. */
+export type FileEntry = {
+  path: string;
+  type: VolumeFileType;
+  mtime: Date; // whole seconds
+  size: number; // bytes
+};
+
+/** Optional parameters for {@link Volume#iterDir Volume.iterDir()}. */
+export type VolumeIterDirParams = {
+  recursive?: boolean;
+};
+
+/** Optional parameters for {@link Volume#listDir Volume.listDir()}. */
+export type VolumeListDirParams = {
+  recursive?: boolean;
+};
+
+function volumeFileType(type: FileEntry_FileType): VolumeFileType {
+  switch (type) {
+    case FileEntry_FileType.FILE:
+      return "file";
+    case FileEntry_FileType.DIRECTORY:
+      return "directory";
+    case FileEntry_FileType.SYMLINK:
+      return "symlink";
+    case FileEntry_FileType.FIFO:
+      return "fifo";
+    case FileEntry_FileType.SOCKET:
+      return "socket";
+    default:
+      return "unspecified";
+  }
 }
 
 /** Options for mounting a {@link Volume}. */

@@ -4,7 +4,12 @@ import { createMockModalClients } from "../test-support/grpc_mock";
 import { InvalidError, NotFoundError } from "../src/errors";
 import { volumeToMountProto } from "../src/volume";
 import { ClientError, Status } from "nice-grpc";
-import { ObjectCreationType, VolumeFsVersion } from "../proto/modal_proto/api";
+import {
+  FileEntry_FileType,
+  ObjectCreationType,
+  VolumeFsVersion,
+} from "../proto/modal_proto/api";
+import { ModalClient, Volume } from "modal";
 
 test("client.volumes.fromName", async () => {
   const volume = await tc.volumes.fromName("libmodal-test-volume", {
@@ -252,4 +257,118 @@ test("VolumeDelete with allowMissing=false throws", async () => {
   await expect(
     mc.volumes.delete("missing", { allowMissing: false }),
   ).rejects.toThrow(NotFoundError);
+});
+
+type ListCall = { rpc: string; req: any; signal?: AbortSignal };
+
+function listingClient(
+  version: VolumeFsVersion,
+  batches: any[],
+  error?: unknown,
+): { client: ModalClient; calls: ListCall[] } {
+  const calls: ListCall[] = [];
+  const list = (rpc: string) =>
+    async function* (req: any, options?: { signal?: AbortSignal }) {
+      calls.push({ rpc, req, signal: options?.signal });
+      for (const entries of batches) yield { entries };
+      if (error) throw error;
+    };
+  const client = new ModalClient({
+    cpClient: {
+      volumeGetOrCreate: () =>
+        Promise.resolve({ volumeId: "vo-123", metadata: { version } }),
+      volumeListFiles: list("VolumeListFiles"),
+      volumeListFiles2: list("VolumeListFiles2"),
+    } as any,
+    tokenId: "test-token-id",
+    tokenSecret: "test-token-secret",
+  });
+  return { client, calls };
+}
+
+const notFound = new ClientError(
+  "/modal.client.ModalClient/VolumeListFiles2",
+  Status.NOT_FOUND,
+  "path not found",
+);
+
+test.each([
+  [VolumeFsVersion.VOLUME_FS_VERSION_V1, "VolumeListFiles"],
+  [VolumeFsVersion.VOLUME_FS_VERSION_UNSPECIFIED, "VolumeListFiles"],
+  [VolumeFsVersion.VOLUME_FS_VERSION_V2, "VolumeListFiles2"],
+])("Volume.listDir version %s calls %s", async (version, rpc) => {
+  const { client, calls } = listingClient(version, [
+    [
+      { path: "a/b", type: FileEntry_FileType.DIRECTORY, mtime: 10, size: 0 },
+      { path: "a/c.json", type: FileEntry_FileType.FILE, mtime: 20, size: 7 },
+    ],
+    [
+      { path: "a/l", type: FileEntry_FileType.SYMLINK, mtime: 0, size: 0 },
+      { path: "a/f", type: FileEntry_FileType.FIFO, mtime: 0, size: 0 },
+      { path: "a/s", type: FileEntry_FileType.SOCKET, mtime: 0, size: 0 },
+      { path: "a/u", type: FileEntry_FileType.UNSPECIFIED, mtime: 0, size: 0 },
+      { path: "a/x", type: 99, mtime: 0, size: 0 },
+    ],
+  ]);
+  const volume = await client.volumes.fromName("v");
+
+  const entries = await volume
+    .withMountOptions({ readOnly: true })
+    .listDir("a", { recursive: true });
+
+  expect(calls.map((c) => [c.rpc, c.req])).toEqual([
+    [rpc, { volumeId: "vo-123", path: "a", recursive: true }],
+  ]);
+  expect(entries.slice(0, 2)).toEqual([
+    { path: "a/b", type: "directory", mtime: new Date(10_000), size: 0 },
+    { path: "a/c.json", type: "file", mtime: new Date(20_000), size: 7 },
+  ]);
+  expect(entries.slice(2).map((e) => e.type)).toEqual([
+    "symlink",
+    "fifo",
+    "socket",
+    "unspecified",
+    "unspecified",
+  ]);
+
+  await volume.listDir("a");
+  expect(calls[1].req.recursive).toBe(false);
+});
+
+test("Volume.iterDir aborts the call when the caller stops early", async () => {
+  const { client, calls } = listingClient(
+    VolumeFsVersion.VOLUME_FS_VERSION_V2,
+    [
+      [{ path: "a", type: FileEntry_FileType.FILE, mtime: 0, size: 0 }],
+      [{ path: "b", type: FileEntry_FileType.FILE, mtime: 0, size: 0 }],
+    ],
+  );
+  const volume = await client.volumes.fromName("v");
+
+  const seen: string[] = [];
+  for await (const entry of volume.iterDir("")) {
+    seen.push(entry.path);
+    break;
+  }
+
+  expect(seen).toEqual(["a"]);
+  expect(calls[0].signal?.aborted).toBe(true);
+});
+
+test("Volume.listDir errors", async () => {
+  const entry = { path: "a", type: FileEntry_FileType.FILE, mtime: 0, size: 0 };
+  const v2 = VolumeFsVersion.VOLUME_FS_VERSION_V2;
+
+  const missing = listingClient(v2, [], notFound);
+  const volume = await missing.client.volumes.fromName("v");
+  await expect(volume.listDir("nope")).rejects.toThrow(NotFoundError);
+
+  const partial = listingClient(v2, [[entry]], new Error("stream broke"));
+  await expect(
+    (await partial.client.volumes.fromName("v")).listDir("a"),
+  ).rejects.toThrow("stream broke");
+
+  await expect(volume.listDir("a/*")).rejects.toThrow(InvalidError);
+  await expect(new Volume("vo-123").listDir("a")).rejects.toThrow(InvalidError);
+  expect(missing.calls).toHaveLength(1);
 });
