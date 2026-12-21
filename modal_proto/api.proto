@@ -5708,6 +5708,14 @@ message SxSandboxResumeResponse {
   SxSandboxInfo sandbox = 2;
 }
 
+message SxSandboxSessionAccess {
+  // Session generation that is running.
+  int64 generation = 1;
+  string sb_id = 2;
+  string task_id = 3;
+  CommandRouterAccess command_router_access = 4;
+}
+
 message SxSandboxSessionStopped {
   // Session generation that finished stopping.
   int64 generation = 1;
@@ -5723,6 +5731,32 @@ message SxSandboxSessionWait {
   int64 generation = 1;
   // Suggested delay before issuing the next call (unset or 0 = call immediately).
   optional uint32 poll_after_ms = 2;
+}
+
+message SxSandboxSessionWaitStartRequest {
+  string sx_id = 1;
+  // Session generation to wait for. 0 targets the sandbox's current generation.
+  int64 generation = 2;
+  // When true, wait until the session has also passed its readiness probe
+  // (ready_at recorded) before returning access.
+  bool wait_until_ready = 3;
+}
+
+message SxSandboxSessionWaitStartResponse {
+  // The SX Sandbox as SxSandboxGet reports it when this call returns.
+  SxSandboxInfo sandbox = 1;
+  oneof outcome {
+    // Target generation is RUNNING (and ready if wait_until_ready is true).
+    SxSandboxSessionAccess access = 2;
+    // Target generation is still starting (or awaiting ready_at); poll WaitStart again.
+    SxSandboxSessionWait wait_start = 3;
+    // Target generation is still stopping (PAUSING, or TERMINATED with exit-snapshot
+    // cleanup still pending — check sandbox.terminated_at first).
+    SxSandboxSessionWait wait_stop = 4;
+    // Target generation has finished stopping (PAUSED, superseded by sandbox.generation > G,
+    // or TERMINATED with cleanup complete — check sandbox.terminated_at first).
+    SxSandboxSessionStopped stopped = 5;
+  }
 }
 
 message SxSandboxSessionWaitStopRequest {
@@ -6804,6 +6838,7 @@ service ModalClient {
   rpc SxSandboxGet(SxSandboxGetRequest) returns (SxSandboxGetResponse);
   rpc SxSandboxPause(SxSandboxPauseRequest) returns (SxSandboxPauseResponse);
   rpc SxSandboxResume(SxSandboxResumeRequest) returns (SxSandboxResumeResponse);
+  rpc SxSandboxSessionWaitStart(SxSandboxSessionWaitStartRequest) returns (SxSandboxSessionWaitStartResponse);
   rpc SxSandboxSessionWaitStop(SxSandboxSessionWaitStopRequest) returns (SxSandboxSessionWaitStopResponse);
   rpc SxSandboxTerminate(SxSandboxTerminateRequest) returns (SxSandboxTerminateResponse);
   rpc SxSandboxTunnelsList(SxSandboxTunnelsListRequest) returns (SxSandboxTunnelsListResponse);
