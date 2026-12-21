@@ -5633,10 +5633,16 @@ message SxSandboxCreateRequest {
 
 message SxSandboxCreateResponse {
   string sx_id = 1;
-  // The Sandbox running the first session.
+  // Legacy: the Sandbox running the first session (empty if not yet placed).
   string sandbox_id = 2;
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 3;
+  oneof outcome {
+    // Fast path: generation 1 is already RUNNING at return time.
+    SxSandboxSessionAccess access = 4;
+    // Generation 1 is starting; poll SxSandboxSessionWaitStart.
+    SxSandboxSessionWait wait_start = 5;
+  }
 }
 
 message SxSandboxGetRequest {
@@ -5690,22 +5696,40 @@ message SxSandboxPauseRequest {
 }
 
 message SxSandboxPauseResponse {
-  // The Sandbox of the session being paused, which is stopped unless it has already finished. Unset if the SX Sandbox
-  // was already paused.
+  // Legacy: the Sandbox of the session being paused, which is stopped unless it has
+  // already finished. Unset if the SX Sandbox was already paused.
   optional string sandbox_id = 1;
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
+  oneof outcome {
+    // Fast path: the sandbox was already PAUSED (session already stopped).
+    SxSandboxSessionStopped stopped = 3;
+    // The session is draining/pausing; poll SxSandboxSessionWaitStop.
+    SxSandboxSessionWait wait_stop = 4;
+  }
 }
 
 message SxSandboxResumeRequest {
   string sx_id = 1;
+  // If set, opt in to wait_resume/wait_start outcomes and do not return a session
+  // whose generation is <= after_generation (0 = no generation floor).
+  optional int64 after_generation = 2;
 }
 
 message SxSandboxResumeResponse {
-  // The Sandbox running the new session.
+  // Legacy: the Sandbox running/starting the session (empty when outcome is wait_resume).
   string sandbox_id = 1;
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
+  oneof outcome {
+    // Fast path: a session (> after_generation) is already RUNNING.
+    SxSandboxSessionAccess access = 3;
+    // A session (> after_generation) is starting; poll SxSandboxSessionWaitStart.
+    SxSandboxSessionWait wait_start = 4;
+    // Sandbox is PAUSING, or still on a generation <= after_generation;
+    // sleep poll_after_ms and call SxSandboxResume again.
+    SxSandboxSessionWait wait_resume = 5;
+  }
 }
 
 message SxSandboxSessionAccess {
