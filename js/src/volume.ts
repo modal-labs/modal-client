@@ -308,6 +308,38 @@ export class Volume {
     return entries;
   }
 
+  /** Remove a file or directory from the Volume. */
+  async removeFile(
+    path: string,
+    params: VolumeRemoveFileParams = {},
+  ): Promise<void> {
+    if (!this.#client) {
+      throw new InvalidError(
+        "Volume must come from client.volumes to remove its files",
+      );
+    }
+    if (this._mountOptions.readOnly) {
+      throw new InvalidError("Read-only Volume can not be written to");
+    }
+    const request = {
+      volumeId: this.volumeId,
+      path,
+      recursive: params.recursive ?? false,
+    };
+    const cpClient = this.#client.cpClient;
+    try {
+      if (this.#version === VolumeFsVersion.VOLUME_FS_VERSION_V2) {
+        await cpClient.volumeRemoveFile2(request);
+      } else {
+        await cpClient.volumeRemoveFile(request);
+      }
+    } catch (err) {
+      if (err instanceof ClientError && err.code === Status.NOT_FOUND)
+        throw new NotFoundError(err.details);
+      throw err;
+    }
+  }
+
   /** Delete the ephemeral Volume. Only usable with emphemeral Volumes. */
   closeEphemeral(): void {
     if (this.#ephemeralHbManager) {
@@ -363,6 +395,11 @@ export type VolumeIterDirParams = {
 /** Optional parameters for {@link Volume#listDir Volume.listDir()}. */
 export type VolumeListDirParams = {
   recursive?: boolean;
+};
+
+/** Optional parameters for {@link Volume#removeFile Volume.removeFile()}. */
+export type VolumeRemoveFileParams = {
+  recursive?: boolean; // required to remove a directory
 };
 
 function volumeFileType(type: FileEntry_FileType): VolumeFileType {

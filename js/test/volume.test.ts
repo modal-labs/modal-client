@@ -372,3 +372,68 @@ test("Volume.listDir errors", async () => {
   await expect(new Volume("vo-123").listDir("a")).rejects.toThrow(InvalidError);
   expect(missing.calls).toHaveLength(1);
 });
+
+function removingClient(
+  version: VolumeFsVersion,
+  error?: unknown,
+): { client: ModalClient; calls: { rpc: string; req: any }[] } {
+  const calls: { rpc: string; req: any }[] = [];
+  const remove = (rpc: string) => (req: any) => {
+    calls.push({ rpc, req });
+    return error ? Promise.reject(error) : Promise.resolve({});
+  };
+  const client = new ModalClient({
+    cpClient: {
+      volumeGetOrCreate: () =>
+        Promise.resolve({ volumeId: "vo-123", metadata: { version } }),
+      volumeRemoveFile: remove("VolumeRemoveFile"),
+      volumeRemoveFile2: remove("VolumeRemoveFile2"),
+    } as any,
+    tokenId: "test-token-id",
+    tokenSecret: "test-token-secret",
+  });
+  return { client, calls };
+}
+
+test.each([
+  [VolumeFsVersion.VOLUME_FS_VERSION_V1, "VolumeRemoveFile"],
+  [VolumeFsVersion.VOLUME_FS_VERSION_UNSPECIFIED, "VolumeRemoveFile"],
+  [VolumeFsVersion.VOLUME_FS_VERSION_V2, "VolumeRemoveFile2"],
+])("Volume.removeFile version %s calls %s", async (version, rpc) => {
+  const { client, calls } = removingClient(version);
+  const volume = await client.volumes.fromName("v");
+
+  await volume.removeFile("a/b.json");
+  await volume.withMountOptions({ subPath: "/s" }).removeFile("a", {
+    recursive: true,
+  });
+
+  expect(calls).toEqual([
+    { rpc, req: { volumeId: "vo-123", path: "a/b.json", recursive: false } },
+    { rpc, req: { volumeId: "vo-123", path: "a", recursive: true } },
+  ]);
+});
+
+test("Volume.removeFile errors", async () => {
+  const v2 = VolumeFsVersion.VOLUME_FS_VERSION_V2;
+
+  const missing = removingClient(v2, notFound);
+  await expect(
+    (await missing.client.volumes.fromName("v")).removeFile("nope"),
+  ).rejects.toThrow(NotFoundError);
+
+  const broken = removingClient(v2, new Error("rpc broke"));
+  await expect(
+    (await broken.client.volumes.fromName("v")).removeFile("a"),
+  ).rejects.toThrow("rpc broke");
+
+  const ok = removingClient(v2);
+  const volume = await ok.client.volumes.fromName("v");
+  await expect(
+    volume.withMountOptions({ readOnly: true }).removeFile("a"),
+  ).rejects.toThrow(InvalidError);
+  await expect(new Volume("vo-123").removeFile("a")).rejects.toThrow(
+    InvalidError,
+  );
+  expect(ok.calls).toHaveLength(0);
+});

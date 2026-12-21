@@ -199,6 +199,7 @@ export {
   type VolumeMountOptionsParams,
   type VolumeIterDirParams,
   type VolumeListDirParams,
+  type VolumeRemoveFileParams,
   type FileEntry,
   type VolumeFileType,
 } from "./volume";

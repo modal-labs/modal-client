@@ -13,6 +13,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 ## JS
 
 - Added `Volume.iterDir()` and `Volume.listDir()` to list the files in a Volume.
+- Added `Volume.removeFile()` to remove a file or directory from a Volume.
 
 ## Go
 
