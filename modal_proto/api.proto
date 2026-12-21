@@ -5670,14 +5670,16 @@ message SxSandboxInfo {
   ResourceInfo resource_info = 6;
   repeated string regions = 7;
   uint32 timeout_secs = 8;
-  // True once current_sandbox_id's session should not be sent new work: it has ended, or the Sandbox is pausing or
-  // terminated. False doesn't mean that it accepts work: the session itself rejects work it can't take.
+  // Legacy: true once current_sandbox_id's session should not be sent new work.
+  // Superseded by response outcomes and generation; retained for older SDKs.
   bool current_session_expired = 9;
   // The tags the SX Sandbox was created with.
   repeated SandboxTag tags = 10;
   google.protobuf.Timestamp created_at = 11;
   // Empty if the SX Sandbox has no name.
   string name = 12;
+  // Monotonically increasing session generation (1 on first create, incremented on each resume).
+  int64 generation = 13;
 }
 
 message SxSandboxPauseRequest {
@@ -5704,6 +5706,40 @@ message SxSandboxResumeResponse {
   string sandbox_id = 1;
   // The SX Sandbox as SxSandboxGet reports it once this call is done.
   SxSandboxInfo sandbox = 2;
+}
+
+message SxSandboxSessionStopped {
+  // Session generation that finished stopping.
+  int64 generation = 1;
+  // Exit snapshot image ID saved by this session, set only when the sandbox is
+  // terminated or failed and a snapshot succeeded.
+  optional string exit_snapshot_image_id = 2;
+  // Failure message if the session's exit snapshot failed or the worker was lost.
+  optional string error = 3;
+}
+
+message SxSandboxSessionWait {
+  // Session generation to pass to SxSandboxSessionWaitStart, SxSandboxSessionWaitStop, or SxSandboxResume.
+  int64 generation = 1;
+  // Suggested delay before issuing the next call (unset or 0 = call immediately).
+  optional uint32 poll_after_ms = 2;
+}
+
+message SxSandboxSessionWaitStopRequest {
+  string sx_id = 1;
+  // Session generation to wait for. Must be >= 1.
+  int64 generation = 2;
+}
+
+message SxSandboxSessionWaitStopResponse {
+  // The SX Sandbox as SxSandboxGet reports it when this call returns.
+  SxSandboxInfo sandbox = 1;
+  oneof outcome {
+    // Target generation has finished stopping and its outcome is recorded.
+    SxSandboxSessionStopped stopped = 2;
+    // Target generation is still running or draining; poll WaitStop again.
+    SxSandboxSessionWait wait_stop = 3;
+  }
 }
 
 message SxSandboxTerminateRequest {
@@ -6768,6 +6804,7 @@ service ModalClient {
   rpc SxSandboxGet(SxSandboxGetRequest) returns (SxSandboxGetResponse);
   rpc SxSandboxPause(SxSandboxPauseRequest) returns (SxSandboxPauseResponse);
   rpc SxSandboxResume(SxSandboxResumeRequest) returns (SxSandboxResumeResponse);
+  rpc SxSandboxSessionWaitStop(SxSandboxSessionWaitStopRequest) returns (SxSandboxSessionWaitStopResponse);
   rpc SxSandboxTerminate(SxSandboxTerminateRequest) returns (SxSandboxTerminateResponse);
   rpc SxSandboxTunnelsList(SxSandboxTunnelsListRequest) returns (SxSandboxTunnelsListResponse);
 
