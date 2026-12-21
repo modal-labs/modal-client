@@ -15,3 +15,4 @@ Draft releases notes should be added as part of the PR introducing the change. D
 ## Go
 
 - Added `Volume.IterDir()` and `Volume.ListDir()` to list the files in a Volume.
+- Added `Volume.RemoveFile()` to remove a file or directory from a Volume.

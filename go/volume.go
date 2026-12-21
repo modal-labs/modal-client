@@ -342,6 +342,39 @@ func (v *Volume) ListDir(ctx context.Context, path string, params *VolumeListDir
 	return entries, nil
 }
 
+// VolumeRemoveFileParams are options for Volume.RemoveFile.
+type VolumeRemoveFileParams struct {
+	Recursive bool // required to remove a directory
+}
+
+// RemoveFile removes a file or directory from the Volume.
+func (v *Volume) RemoveFile(ctx context.Context, path string, params *VolumeRemoveFileParams) error {
+	if params == nil {
+		params = &VolumeRemoveFileParams{}
+	}
+	if v.client == nil {
+		return InvalidError{Exception: "Volume must come from client.Volumes to remove its files"}
+	}
+	if v.mountOptions.readOnly {
+		return InvalidError{Exception: "Read-only Volume can not be written to"}
+	}
+
+	var err error
+	if v.version == pb.VolumeFsVersion_VOLUME_FS_VERSION_V2 {
+		_, err = v.client.cpClient.VolumeRemoveFile2(ctx, pb.VolumeRemoveFile2Request_builder{
+			VolumeId: v.VolumeID, Path: path, Recursive: params.Recursive,
+		}.Build())
+	} else {
+		_, err = v.client.cpClient.VolumeRemoveFile(ctx, pb.VolumeRemoveFileRequest_builder{
+			VolumeId: v.VolumeID, Path: path, Recursive: params.Recursive,
+		}.Build())
+	}
+	if st, ok := status.FromError(err); ok && st.Code() == codes.NotFound {
+		return NotFoundError{st.Message()}
+	}
+	return err
+}
+
 func (v *Volume) listFiles(ctx context.Context, path string, recursive bool) (func() ([]*pb.FileEntry, error), error) {
 	if v.client == nil {
 		return nil, InvalidError{Exception: "Volume must come from client.Volumes to list its files"}

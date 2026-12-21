@@ -451,3 +451,110 @@ func TestVolumeListDir(t *testing.T) {
 		g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
 	})
 }
+
+func TestVolumeRemoveFile(t *testing.T) {
+	t.Parallel()
+
+	fromName := func(mock *grpcmock.MockClient, version pb.VolumeFsVersion) *modal.Volume {
+		grpcmock.HandleUnary(mock, "/VolumeGetOrCreate",
+			func(req *pb.VolumeGetOrCreateRequest) (*pb.VolumeGetOrCreateResponse, error) {
+				return pb.VolumeGetOrCreateResponse_builder{
+					VolumeId: "vo-test",
+					Metadata: pb.VolumeMetadata_builder{Version: version}.Build(),
+				}.Build(), nil
+			},
+		)
+		volume, err := mock.Volumes.FromName(t.Context(), "test-volume", nil)
+		gomega.NewWithT(t).Expect(err).ShouldNot(gomega.HaveOccurred())
+		return volume
+	}
+
+	t.Run("v2 uses VolumeRemoveFile2", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+		mock := grpcmock.NewMockClient()
+		volume := fromName(mock, pb.VolumeFsVersion_VOLUME_FS_VERSION_V2)
+
+		grpcmock.HandleUnary(mock, "/VolumeRemoveFile2",
+			func(req *pb.VolumeRemoveFile2Request) (*emptypb.Empty, error) {
+				g.Expect(req.GetVolumeId()).To(gomega.Equal("vo-test"))
+				g.Expect(req.GetPath()).To(gomega.Equal("a/dir"))
+				g.Expect(req.GetRecursive()).To(gomega.BeTrue())
+				return &emptypb.Empty{}, nil
+			},
+		)
+
+		err := volume.RemoveFile(t.Context(), "a/dir", &modal.VolumeRemoveFileParams{Recursive: true})
+		g.Expect(err).ShouldNot(gomega.HaveOccurred())
+		g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+	})
+
+	t.Run("v1 uses VolumeRemoveFile and is not recursive by default", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+		mock := grpcmock.NewMockClient()
+		volume := fromName(mock, pb.VolumeFsVersion_VOLUME_FS_VERSION_V1)
+
+		grpcmock.HandleUnary(mock, "/VolumeRemoveFile",
+			func(req *pb.VolumeRemoveFileRequest) (*emptypb.Empty, error) {
+				g.Expect(req.GetVolumeId()).To(gomega.Equal("vo-test"))
+				g.Expect(req.GetPath()).To(gomega.Equal("a/file"))
+				g.Expect(req.GetRecursive()).To(gomega.BeFalse())
+				return &emptypb.Empty{}, nil
+			},
+		)
+
+		g.Expect(volume.RemoveFile(t.Context(), "a/file", nil)).To(gomega.Succeed())
+		g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+	})
+
+	t.Run("missing path is NotFoundError", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+		mock := grpcmock.NewMockClient()
+		volume := fromName(mock, pb.VolumeFsVersion_VOLUME_FS_VERSION_V2)
+
+		grpcmock.HandleUnary(mock, "/VolumeRemoveFile2",
+			func(req *pb.VolumeRemoveFile2Request) (*emptypb.Empty, error) {
+				return nil, status.Error(codes.NotFound, "path /missing does not exist")
+			},
+		)
+
+		err := volume.RemoveFile(t.Context(), "missing", nil)
+		g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.NotFoundError{}))
+		g.Expect(err).Should(gomega.MatchError(gomega.ContainSubstring("path /missing does not exist")))
+	})
+
+	t.Run("other errors are returned", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+		mock := grpcmock.NewMockClient()
+		volume := fromName(mock, pb.VolumeFsVersion_VOLUME_FS_VERSION_V2)
+
+		grpcmock.HandleUnary(mock, "/VolumeRemoveFile2",
+			func(req *pb.VolumeRemoveFile2Request) (*emptypb.Empty, error) {
+				return nil, status.Error(codes.InvalidArgument, "is a directory")
+			},
+		)
+
+		err := volume.RemoveFile(t.Context(), "a/dir", nil)
+		g.Expect(err).Should(gomega.MatchError(gomega.ContainSubstring("is a directory")))
+		g.Expect(err).ShouldNot(gomega.BeAssignableToTypeOf(modal.NotFoundError{}))
+	})
+
+	t.Run("makes no call for a read-only Volume or one not from the client", func(t *testing.T) {
+		t.Parallel()
+		g := gomega.NewWithT(t)
+		mock := grpcmock.NewMockClient()
+		readOnly := true
+		volume := fromName(mock, pb.VolumeFsVersion_VOLUME_FS_VERSION_V2).
+			WithMountOptions(&modal.VolumeMountOptionsParams{ReadOnly: &readOnly})
+
+		err := volume.RemoveFile(t.Context(), "a", nil)
+		g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
+
+		err = (&modal.Volume{VolumeID: "vo-test"}).RemoveFile(t.Context(), "a", nil)
+		g.Expect(err).Should(gomega.BeAssignableToTypeOf(modal.InvalidError{}))
+		g.Expect(mock.AssertExhausted()).ShouldNot(gomega.HaveOccurred())
+	})
+}
