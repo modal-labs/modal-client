@@ -101,6 +101,8 @@ type sandboxImplParams struct {
 	tunnels map[int]*Tunnel
 	// Only good for the first command router connection; later ones fetch fresh access.
 	initCommandRouterAccess *commandRouterAccess
+	// Optional custom command router access fetcher (for persistent sandboxes).
+	fetchAccess func(ctx context.Context) (*commandRouterAccess, error)
 }
 
 // taskState is the state a backend keeps about the task running its Sandbox.
@@ -110,6 +112,7 @@ type taskState struct {
 	tunnels  map[int]*Tunnel
 	// Access returned at create or restore is only good for the first connection.
 	initCommandRouterAccess *commandRouterAccess
+	fetchAccess             func(ctx context.Context) (*commandRouterAccess, error)
 	commandRouter           *lazyCommandRouterClient
 	// terminatedStatus is the Sandbox's status once it has terminated, which never changes.
 	terminatedStatus atomic.Pointer[SandboxStatus]
@@ -286,7 +289,7 @@ func (l *lazyCommandRouterClient) close() {
 
 // connectCommandRouter opens a command router connection to task taskID of
 // Sandbox sandboxID, using access if given and fetching access otherwise.
-func connectCommandRouter(ctx context.Context, client *Client, taskID, sandboxID string, isV2 bool, access *commandRouterAccess) (*taskCommandRouterClient, error) {
+func connectCommandRouter(ctx context.Context, client *Client, taskID, sandboxID string, isV2 bool, access *commandRouterAccess, fetchAccess func(ctx context.Context) (*commandRouterAccess, error)) (*taskCommandRouterClient, error) {
 	return initTaskCommandRouterClient(
 		ctx,
 		client.cpClient,
@@ -294,6 +297,7 @@ func connectCommandRouter(ctx context.Context, client *Client, taskID, sandboxID
 		sandboxID,
 		isV2,
 		access,
+		fetchAccess,
 		client.logger,
 		client.serverWarningLogger,
 		client.profile,

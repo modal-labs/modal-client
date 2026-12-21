@@ -3,23 +3,23 @@ import {
   AlreadyExistsError,
   App,
   ClientClosedError,
+  ConflictError,
+  ExecutionError,
   ExperimentalOutboundPolicy,
   Image,
   InvalidError,
   OutboundPolicy,
   OutboundRoute,
+  RemoteError,
   Sandbox,
   SandboxPaused,
   SandboxTerminatedError,
+  SnapshotCreationError,
   type SandboxCreateParams,
   TimeoutError,
 } from "modal";
 import { ClientError, Status } from "nice-grpc";
-import {
-  GenericResult_GenericStatus,
-  OidcSubjectVersion,
-  SxSandboxInfo,
-} from "../proto/modal_proto/api";
+import { OidcSubjectVersion, SxSandboxInfo } from "../proto/modal_proto/api";
 import {
   TaskErrorDetail,
   TaskErrorDetail_RequestProgress,
@@ -37,16 +37,9 @@ const SESSION_1 = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const SESSION_2 = "sb-01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const PERSISTENT_ID = "sx-z1arz3ndektsv4rrffq69g5fa";
 
-const TERMINATED = {
-  status: GenericResult_GenericStatus.GENERIC_STATUS_TERMINATED,
-  exitcode: 0,
-  exception: "",
-};
-
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
 function setup() {
   const { mockClient: mc, mockCpClient: mock } = createMockModalClients();
   return {
@@ -68,16 +61,47 @@ function handleSx(
   handler: (req: any) => any,
 ): void {
   mock.handleUnary(rpc, async (req: any) => {
-    const { appId, currentSandboxId, terminatedAt, ...resp } =
+    const { appId, currentSandboxId, terminatedAt, generation, ...resp } =
       await handler(req);
+    const sbId =
+      currentSandboxId ?? resp.sandboxId ?? resp.lastSessionSandboxId;
+    const gen =
+      generation ??
+      (sbId === SESSION_2 ? 2 : sbId === SESSION_1 ? 1 : sbId ? 1 : 0);
+    const extra: Record<string, any> = {};
+    if (
+      (rpc === "/SxSandboxCreate" || rpc === "/SxSandboxResume") &&
+      !resp.access &&
+      !resp.waitStart &&
+      !resp.waitResume &&
+      sbId
+    ) {
+      extra.access = {
+        generation: gen,
+        sbId,
+        taskId: `ta-${sbId}`,
+        commandRouterAccess: {
+          url: "https://router.modal.host",
+          jwt: `jwt-${gen}`,
+        },
+      };
+    }
+    if (rpc === "/SxSandboxPause" && !resp.stopped && !resp.waitStop) {
+      if (sbId) {
+        extra.waitStop = { generation: gen };
+      } else {
+        extra.stopped = { generation: gen };
+      }
+    }
     return {
+      ...extra,
       ...resp,
       sandbox: SxSandboxInfo.create({
         currentSessionExpired:
           rpc === "/SxSandboxPause" || resp.currentSessionExpired,
         appId: appId ?? (rpc === "/SxSandboxCreate" ? req.appId : ""),
-        currentSandboxId:
-          currentSandboxId ?? resp.sandboxId ?? resp.lastSessionSandboxId,
+        currentSandboxId: sbId,
+        generation: gen,
         terminatedAt:
           terminatedAt ??
           (rpc === "/SxSandboxTerminate" ? new Date() : undefined),
@@ -170,8 +194,40 @@ test.each(["running", "paused", "terminated", "missing", "stale"])(
           handleSx(mock, "/SxSandboxPause", () => ({}));
           await sb.experimentalPause();
         }
+        if (state === "running") {
+          handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+            expect(req.sxId).toBe(PERSISTENT_ID);
+            expect(req.generation).toBe(1);
+            return {
+              currentSandboxId: SESSION_1,
+              generation: 1,
+              access: {
+                generation: 1,
+                sbId: SESSION_1,
+                taskId: `ta-${SESSION_1}`,
+                commandRouterAccess: {
+                  url: "https://router.modal.host",
+                  jwt: "jwt-1",
+                },
+              },
+            };
+          });
+        }
         if (state !== "running") {
-          if (state === "stale")
+          if (state === "stale") {
+            handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+              currentSandboxId: SESSION_1,
+              generation: 1,
+              access: {
+                generation: 1,
+                sbId: SESSION_1,
+                taskId: `ta-${SESSION_1}`,
+                commandRouterAccess: {
+                  url: "https://router.modal.host",
+                  jwt: "jwt-1",
+                },
+              },
+            }));
             expectSidecarCreate(
               mock,
               SESSION_1,
@@ -181,10 +237,11 @@ test.each(["running", "paused", "terminated", "missing", "stale"])(
                 "task gone",
               ),
             );
-          if (state === "stale")
-            handleSx(mock, "/SxSandboxGet", () => ({
-              currentSandboxId: undefined,
+            handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+              generation: 1,
+              stopped: { generation: 1 },
             }));
+          }
           await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
           mock.assertExhausted();
           handleSx(mock, "/SxSandboxResume", () => ({
@@ -412,19 +469,22 @@ test("pause stops the session and resume starts a new one", async () => {
     expect(req.sxId).toBe(PERSISTENT_ID);
     return { sandboxId: SESSION_1 };
   });
-  mock.handleUnary("/SandboxWaitV2", (req: any) => {
-    expect(req.sandboxId).toBe(SESSION_1);
-    return { result: TERMINATED };
+  handleSx(mock, "/SxSandboxSessionWaitStop", (req: any) => {
+    expect(req.sxId).toBe(PERSISTENT_ID);
+    expect(req.generation).toBe(1);
+    return { generation: 1, stopped: { generation: 1 } };
   });
   await sb.experimentalPause({ wait: true });
   // Pausing ends a session, not the persistent Sandbox.
   handleSx(mock, "/SxSandboxGet", () => ({
     currentSandboxId: undefined,
+    generation: 1,
   }));
   expect(await sb.poll()).toBeNull();
 
   handleSx(mock, "/SxSandboxResume", (req: any) => {
     expect(req.sxId).toBe(PERSISTENT_ID);
+    expect(req.afterGeneration).toBe(1);
     return { sandboxId: SESSION_2 };
   });
   await sb.experimentalResume();
@@ -434,9 +494,10 @@ test("pause stops the session and resume starts a new one", async () => {
   expect(await createSidecar(sb)).toBe(SIDECAR_ID);
 
   // Resuming a running persistent Sandbox keeps its session.
-  handleSx(mock, "/SxSandboxResume", () => ({
-    sandboxId: SESSION_2,
-  }));
+  handleSx(mock, "/SxSandboxResume", (req: any) => {
+    expect(req.afterGeneration).toBe(0);
+    return { sandboxId: SESSION_2 };
+  });
   await sb.experimentalResume();
   expectSidecarCreate(mock, SESSION_2);
   expect(await createSidecar(sb)).toBe(SIDECAR_ID);
@@ -449,9 +510,10 @@ test("pause waits for a session that was started through another handle", async 
 
   // Another handle paused and resumed the Sandbox, so a different session is running.
   handleSx(mock, "/SxSandboxPause", () => ({ sandboxId: SESSION_2 }));
-  mock.handleUnary("/SandboxWaitV2", (req: any) => {
-    expect(req.sandboxId).toBe(SESSION_2);
-    return { result: TERMINATED };
+  handleSx(mock, "/SxSandboxSessionWaitStop", (req: any) => {
+    expect(req.sxId).toBe(PERSISTENT_ID);
+    expect(req.generation).toBe(2);
+    return { generation: 2, stopped: { generation: 2 } };
   });
   await sb.experimentalPause({ wait: true });
   mock.assertExhausted();
@@ -473,7 +535,10 @@ test("pause retries while a session is starting", async () => {
     throw new ClientError("/SxSandboxPause", Status.UNAVAILABLE, "starting");
   });
   handleSx(mock, "/SxSandboxPause", () => ({ sandboxId: SESSION_1 }));
-  mock.handleUnary("/SandboxWaitV2", () => ({ result: TERMINATED }));
+  handleSx(mock, "/SxSandboxSessionWaitStop", () => ({
+    generation: 1,
+    stopped: { generation: 1 },
+  }));
   await sb.experimentalPause({ wait: true });
   mock.assertExhausted();
 });
@@ -525,9 +590,18 @@ test.each(["this handle", "another handle", "resume", "concurrent resume"])(
         terminatedAt: new Date(0),
       }));
     }
-    mock.handleUnary("/SandboxGetExitSnapshotV2", (req: any) => {
-      expect(req.sandboxId).toBe(SESSION_2);
-      return { success: { imageId: "im-exit-snapshot-123" } };
+    handleSx(mock, "/SxSandboxSessionWaitStop", (req: any) => {
+      expect(req.sxId).toBe(PERSISTENT_ID);
+      expect(req.generation).toBe(2);
+      return {
+        currentSandboxId: SESSION_2,
+        generation: 2,
+        terminatedAt: new Date(0),
+        stopped: {
+          generation: 2,
+          exitSnapshotImageId: "im-exit-snapshot-123",
+        },
+      };
     });
     const image = await sb.experimentalGetExitSnapshot({ timeoutMs: 0 });
     expect(image.imageId).toBe("im-exit-snapshot-123");
@@ -574,21 +648,23 @@ test("a failed operation on a stopped session requires explicit resume", async (
     SESSION_1,
     new ClientError("/SandboxContainerCreateV2", Status.NOT_FOUND, "stopped"),
   );
-  handleSx(mock, "/SxSandboxGet", (req: any) => {
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
     expect(req.sxId).toBe(PERSISTENT_ID);
+    expect(req.generation).toBe(1);
     return {
-      sxId: PERSISTENT_ID,
       currentSandboxId: SESSION_1,
-      currentSessionExpired: true,
+      generation: 1,
+      stopped: { generation: 1 },
     };
   });
 
   await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
   mock.assertExhausted();
 
-  handleSx(mock, "/SxSandboxResume", () => ({
-    sandboxId: SESSION_2,
-  }));
+  handleSx(mock, "/SxSandboxResume", (req: any) => {
+    expect(req.afterGeneration).toBe(1);
+    return { sandboxId: SESSION_2 };
+  });
   expectSidecarCreate(mock, SESSION_2);
 
   await sb.experimentalResume();
@@ -605,9 +681,10 @@ test("a stale handle requires explicit resume even if another session is running
     SESSION_1,
     new ClientError("/SandboxContainerCreateV2", Status.NOT_FOUND, "stopped"),
   );
-  handleSx(mock, "/SxSandboxGet", () => ({
-    sxId: PERSISTENT_ID,
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
     currentSandboxId: SESSION_2,
+    generation: 2,
+    stopped: { generation: 1 },
   }));
   await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
   mock.assertExhausted();
@@ -631,15 +708,28 @@ test.each([false, true])(
         `sandbox ${SESSION_1} has already finished`,
       ),
     );
-    handleSx(mock, "/SxSandboxGet", () => ({
+    handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
       currentSandboxId: SESSION_1,
-      currentSessionExpired: true,
+      generation: 1,
+      stopped: { generation: 1 },
     }));
     handleSx(mock, "/SxSandboxResume", (req: any) => {
       expect(req.sxId).toBe(PERSISTENT_ID);
-      return { sandboxId: SESSION_2 };
+      expect(req.afterGeneration).toBe(1);
+      return {
+        sandboxId: SESSION_2,
+        generation: 2,
+        access: { generation: 2, sbId: SESSION_2, taskId: `ta-${SESSION_2}` },
+      };
     });
     expectSidecarCreate(mock, SESSION_2, retryFails ? stopped : undefined);
+    if (retryFails) {
+      handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+        currentSandboxId: SESSION_2,
+        generation: 2,
+        access: { generation: 2, sbId: SESSION_2, taskId: `ta-${SESSION_2}` },
+      }));
+    }
 
     if (retryFails) {
       await expect(createSidecar(sb)).rejects.toBe(stopped);
@@ -654,6 +744,7 @@ test("implicitly resumes again when another caller pauses the resumed session", 
   const { sb, mock } = await createPersistent();
   const sessions = [SESSION_1, SESSION_2, "sb-v2-third"];
   for (const [i, session] of sessions.slice(0, 2).entries()) {
+    const gen = i + 1;
     expectSidecarCreate(
       mock,
       session,
@@ -663,11 +754,24 @@ test("implicitly resumes again when another caller pauses the resumed session", 
         `sandbox ${session} has already finished`,
       ),
     );
-    handleSx(mock, "/SxSandboxGet", () => ({
+    handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
       currentSandboxId: session,
-      currentSessionExpired: true,
+      generation: gen,
+      stopped: { generation: gen },
     }));
-    handleSx(mock, "/SxSandboxResume", () => ({ sandboxId: sessions[i + 1] }));
+    const nextSession = sessions[i + 1];
+    handleSx(mock, "/SxSandboxResume", (req: any) => {
+      expect(req.afterGeneration).toBe(gen);
+      return {
+        sandboxId: nextSession,
+        generation: gen + 1,
+        access: {
+          generation: gen + 1,
+          sbId: nextSession,
+          taskId: `ta-${nextSession}`,
+        },
+      };
+    });
   }
   expectSidecarCreate(mock, sessions[2]);
 
@@ -678,9 +782,20 @@ test("implicitly resumes again when another caller pauses the resumed session", 
 test("concurrent operations on a sessionless handle share one implicit resume", async () => {
   const { mc, mock } = setup();
   const sb = await mc.sandboxes.fromId(PERSISTENT_ID);
-  handleSx(mock, "/SxSandboxGet", () => ({}));
+  handleSx(mock, "/SxSandboxGet", () => ({ generation: 1 }));
   await sb.poll();
-  handleSx(mock, "/SxSandboxResume", () => ({ sandboxId: SESSION_2 }));
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+    generation: 1,
+    stopped: { generation: 1 },
+  }));
+  handleSx(mock, "/SxSandboxResume", (req: any) => {
+    expect(req.afterGeneration).toBe(1);
+    return {
+      sandboxId: SESSION_2,
+      generation: 2,
+      access: { generation: 2, sbId: SESSION_2, taskId: `ta-${SESSION_2}` },
+    };
+  });
   expectSidecarCreate(mock, SESSION_2);
   expectSidecarCreate(mock, SESSION_2);
 
@@ -709,9 +824,10 @@ test("a session the server says is stopping is paused without polling it", async
       }),
     ),
   );
-  mock.handleUnary("/SxSandboxGet", () => ({
-    sxId: PERSISTENT_ID,
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
     currentSandboxId: SESSION_1,
+    generation: 1,
+    waitStop: { generation: 1 },
   }));
 
   await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
@@ -727,9 +843,18 @@ test("a failed operation is not retried while its session is still running", asy
     "no tunnels",
   );
   expectSidecarCreate(mock, SESSION_1, err);
-  handleSx(mock, "/SxSandboxGet", () => ({
-    sxId: PERSISTENT_ID,
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
     currentSandboxId: SESSION_1,
+    generation: 1,
+    access: {
+      generation: 1,
+      sbId: SESSION_1,
+      taskId: `ta-${SESSION_1}`,
+      commandRouterAccess: {
+        url: "https://router.modal.host",
+        jwt: "jwt-1",
+      },
+    },
   }));
 
   await expect(createSidecar(sb)).rejects.toBe(err);
@@ -1037,30 +1162,13 @@ test.each([
 
 test("an exec reports a stopped session whose command router it cannot reach", async () => {
   vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
-  const { sb, mock } = await createPersistent();
+  const { mc, mock } = setup();
+  const sb = await mc.sandboxes.fromId(PERSISTENT_ID);
 
-  const refuseRouterAccess = (sandboxId: string, err: ClientError) => {
-    mock.handleUnary("/SandboxGetTaskIdV2", (req: any) => {
-      expect(req.sandboxId).toBe(sandboxId);
-      return { taskId: `ta-${sandboxId}` };
-    });
-    mock.handleUnary("/SandboxGetCommandRouterAccess", (req: any) => {
-      expect(req.sandboxId).toBe(sandboxId);
-      throw err;
-    });
-  };
-  refuseRouterAccess(
-    SESSION_1,
-    new ClientError(
-      "/SandboxGetCommandRouterAccess",
-      Status.FAILED_PRECONDITION,
-      "Sandbox has finished",
-    ),
-  );
-  handleSx(mock, "/SxSandboxGet", () => ({
-    sxId: PERSISTENT_ID,
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
     currentSandboxId: SESSION_1,
-    currentSessionExpired: true,
+    generation: 1,
+    stopped: { generation: 1 },
   }));
 
   await expect(sb.exec(["echo", "hello"])).rejects.toThrow(SandboxPaused);
@@ -1071,7 +1179,7 @@ test("a poll that finishes after resume cannot expire the new assignment", async
   const { sb, mock } = await createPersistent();
   handleSx(mock, "/SxSandboxGet", async () => {
     await sb.experimentalResume();
-    return { currentSandboxId: SESSION_1, currentSessionExpired: true };
+    return { currentSandboxId: SESSION_1, generation: 1 };
   });
   handleSx(mock, "/SxSandboxResume", () => ({ sandboxId: SESSION_2 }));
   expect(await sb.poll()).toBeNull();
@@ -1082,10 +1190,309 @@ test("a poll that finishes after resume cannot expire the new assignment", async
 
 test("termination without a final session clears the session used for exit reads", async () => {
   const { sb, mock } = await createPersistent();
-  handleSx(mock, "/SxSandboxTerminate", () => ({}));
+  handleSx(mock, "/SxSandboxTerminate", () => ({ generation: 0 }));
   await sb.terminate();
   await expect(
     sb.experimentalGetExitSnapshot({ timeoutMs: 0 }),
   ).rejects.toThrow("terminated without a session");
+  mock.assertExhausted();
+});
+
+test("create polls SxSandboxSessionWaitStart until access is returned", async () => {
+  const { mc, mock, app, image } = setup();
+  handleSx(mock, "/SxSandboxCreate", () => ({
+    sxId: PERSISTENT_ID,
+    generation: 1,
+    waitStart: { generation: 1, pollAfterMs: 1 },
+  }));
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+    expect(req.generation).toBe(1);
+    expect(req.waitUntilReady).toBe(false);
+    return {
+      generation: 1,
+      waitStart: { generation: 1, pollAfterMs: 1 },
+    };
+  });
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+    expect(req.generation).toBe(1);
+    return {
+      currentSandboxId: SESSION_1,
+      generation: 1,
+      access: {
+        generation: 1,
+        sbId: SESSION_1,
+        taskId: `ta-${SESSION_1}`,
+        commandRouterAccess: {
+          url: "https://router.modal.host",
+          jwt: "jwt-1",
+        },
+      },
+    };
+  });
+  const sb = await mc.sandboxes.create(app, image, {
+    experimentalPersistent: true,
+  });
+  expectSidecarCreate(mock, SESSION_1);
+  expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+  mock.assertExhausted();
+});
+
+test("resume loops through waitResume and waitStart with afterGeneration", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxPause", () => ({
+    sandboxId: SESSION_1,
+    stopped: { generation: 1 },
+  }));
+  await sb.experimentalPause({ wait: true });
+
+  handleSx(mock, "/SxSandboxResume", (req: any) => {
+    expect(req.afterGeneration).toBe(1);
+    return { generation: 1, waitResume: { generation: 1, pollAfterMs: 1 } };
+  });
+  handleSx(mock, "/SxSandboxResume", (req: any) => {
+    expect(req.afterGeneration).toBe(1);
+    return { generation: 2, waitStart: { generation: 2, pollAfterMs: 1 } };
+  });
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+    expect(req.generation).toBe(2);
+    expect(req.waitUntilReady).toBe(false);
+    return {
+      currentSandboxId: SESSION_2,
+      generation: 2,
+      access: {
+        generation: 2,
+        sbId: SESSION_2,
+        taskId: `ta-${SESSION_2}`,
+        commandRouterAccess: {
+          url: "https://router.modal.host",
+          jwt: "jwt-2",
+        },
+      },
+    };
+  });
+  await sb.experimentalResume();
+  expectSidecarCreate(mock, SESSION_2);
+  expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+  mock.assertExhausted();
+});
+
+test("waitUntilReady uses SxSandboxSessionWaitStart with waitUntilReady=true", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+    expect(req.generation).toBe(1);
+    expect(req.waitUntilReady).toBe(true);
+    return { generation: 1, waitStart: { generation: 1, pollAfterMs: 1 } };
+  });
+  handleSx(mock, "/SxSandboxSessionWaitStart", (req: any) => {
+    expect(req.generation).toBe(1);
+    expect(req.waitUntilReady).toBe(true);
+    return {
+      currentSandboxId: SESSION_1,
+      generation: 1,
+      access: {
+        generation: 1,
+        sbId: SESSION_1,
+        taskId: `ta-${SESSION_1}`,
+        commandRouterAccess: {
+          url: "https://router.modal.host",
+          jwt: "jwt-1",
+        },
+      },
+    };
+  });
+  await sb.waitUntilReady(10_000);
+  mock.assertExhausted();
+});
+
+test("exit snapshot failure surfaces SnapshotCreationError from WaitStop", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxTerminate", () => ({
+    lastSessionSandboxId: SESSION_1,
+  }));
+  await sb.terminate();
+  handleSx(mock, "/SxSandboxSessionWaitStop", () => ({
+    generation: 1,
+    terminatedAt: new Date(0),
+    stopped: { generation: 1, error: "snapshot failed on worker" },
+  }));
+  await expect(
+    sb.experimentalGetExitSnapshot({ timeoutMs: 5_000 }),
+  ).rejects.toThrow(SnapshotCreationError);
+  mock.assertExhausted();
+});
+
+test("create keeps handle when gen 1 stopped during WaitStart", async () => {
+  vi.stubEnv("MODAL_SANDBOX_EXPLICIT_RESUME", "1");
+  const { mc, mock, app, image } = setup();
+  handleSx(mock, "/SxSandboxCreate", () => ({
+    sxId: PERSISTENT_ID,
+    generation: 1,
+    waitStart: { generation: 1, pollAfterMs: 1 },
+  }));
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+    generation: 1,
+    stopped: { generation: 1 },
+  }));
+  const sb = await mc.sandboxes.create(app, image, {
+    experimentalPersistent: true,
+  });
+  expect(sb.sandboxId).toBe(PERSISTENT_ID);
+  await expect(createSidecar(sb)).rejects.toThrow(SandboxPaused);
+  mock.assertExhausted();
+});
+
+test("pause(wait=true) surfaces stopped.error as RemoteError", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxPause", () => ({
+    generation: 1,
+    waitStop: { generation: 1 },
+  }));
+  handleSx(mock, "/SxSandboxSessionWaitStop", () => ({
+    generation: 1,
+    stopped: { generation: 1, error: "pause snapshot failed" },
+  }));
+  await expect(sb.experimentalPause({ wait: true })).rejects.toThrow(
+    RemoteError,
+  );
+  mock.assertExhausted();
+});
+
+test("waitStart surfaces stopped.error on paused sandbox without implicit resume", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxPause", () => ({
+    generation: 1,
+    stopped: { generation: 1 },
+  }));
+  await sb.experimentalPause();
+  handleSx(mock, "/SxSandboxResume", () => ({
+    generation: 2,
+    waitStart: { generation: 2 },
+  }));
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+    generation: 2,
+    stopped: { generation: 2, error: "quota exceeded" },
+  }));
+  await expect(createSidecar(sb)).rejects.toThrow(RemoteError);
+  mock.assertExhausted();
+});
+
+test("checkSessionAfterError surfaces FAILED_PRECONDITION instead of swallowing it", async () => {
+  const { sb, mock } = await createPersistent();
+  expectSidecarCreate(
+    mock,
+    SESSION_1,
+    new ClientError("/SandboxContainerCreateV2", Status.UNAVAILABLE, "gone"),
+  );
+  mock.handleUnary(
+    "/modal.client.ModalClient/SxSandboxSessionWaitStart",
+    () => {
+      throw new ClientError(
+        "/SxSandboxSessionWaitStart",
+        Status.FAILED_PRECONDITION,
+        "session failed unexpectedly",
+      );
+    },
+  );
+  await expect(createSidecar(sb)).rejects.toThrow(ConflictError);
+  mock.assertExhausted();
+});
+
+test("waitUntilReady retries transient UNAVAILABLE and times out at caller deadline", async () => {
+  const { sb, mock } = await createPersistent();
+  mock.handleUnary(
+    "/modal.client.ModalClient/SxSandboxSessionWaitStart",
+    () => {
+      throw new ClientError(
+        "/SxSandboxSessionWaitStart",
+        Status.UNAVAILABLE,
+        "transient spanner hiccup",
+      );
+    },
+  );
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+    generation: 1,
+    access: {
+      generation: 1,
+      sbId: SESSION_1,
+      taskId: `ta-${SESSION_1}`,
+      commandRouterAccess: { url: "https://router.modal.host", jwt: "jwt-1" },
+    },
+  }));
+  await sb.waitUntilReady(5_000);
+
+  mock.handleUnary(
+    "/modal.client.ModalClient/SxSandboxSessionWaitStart",
+    async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return {
+        sandbox: SxSandboxInfo.create({ generation: 1 }),
+        waitStart: { generation: 1, pollAfterMs: 500 },
+      };
+    },
+  );
+  await expect(sb.waitUntilReady(50)).rejects.toThrow(TimeoutError);
+  mock.assertExhausted();
+});
+
+test("cold attach treats stopped.error on paused sandbox as paused and resumes implicitly", async () => {
+  const { mc, mock } = setup();
+  const sb = await mc.sandboxes.fromId(PERSISTENT_ID);
+
+  handleSx(mock, "/SxSandboxSessionWaitStart", () => ({
+    generation: 2,
+    stopped: { generation: 2, error: "earlier spend limit exceeded" },
+  }));
+  handleSx(mock, "/SxSandboxResume", (req) => {
+    expect(req.afterGeneration).toBe(2);
+    return {
+      generation: 3,
+      access: {
+        generation: 3,
+        sbId: SESSION_2,
+        taskId: `ta-${SESSION_2}`,
+        commandRouterAccess: { url: "https://router.modal.host", jwt: "jwt-3" },
+      },
+    };
+  });
+  expectSidecarCreate(mock, SESSION_2);
+  await createSidecar(sb);
+  mock.assertExhausted();
+});
+
+test("rejects unset outcomes in create and pause(wait=true)", async () => {
+  const { mc, mock, app, image } = setup();
+  mock.handleUnary("/modal.client.ModalClient/SxSandboxCreate", () => ({
+    sxId: PERSISTENT_ID,
+    sandbox: SxSandboxInfo.create({ generation: 1 }),
+  }));
+  await expect(
+    mc.sandboxes.create(app, image, { experimentalPersistent: true }),
+  ).rejects.toThrow(ExecutionError);
+
+  const created = await createPersistent();
+  created.mock.handleUnary("/modal.client.ModalClient/SxSandboxPause", () => ({
+    sandbox: SxSandboxInfo.create({ generation: 1 }),
+  }));
+  await expect(created.sb.experimentalPause({ wait: true })).rejects.toThrow(
+    ExecutionError,
+  );
+  mock.assertExhausted();
+  created.mock.assertExhausted();
+});
+
+test("pause(wait=true) applies sandbox metadata from WaitStop", async () => {
+  const { sb, mock } = await createPersistent();
+  handleSx(mock, "/SxSandboxPause", () => ({
+    generation: 1,
+    waitStop: { generation: 1 },
+  }));
+  handleSx(mock, "/SxSandboxSessionWaitStop", () => ({
+    generation: 1,
+    terminatedAt: new Date(0),
+    stopped: { generation: 1 },
+  }));
+  await sb.experimentalPause({ wait: true });
+  // poll() sees the terminated metadata applied from WaitStop without issuing SxSandboxGet.
+  expect(await sb.poll()).not.toBeNull();
   mock.assertExhausted();
 });

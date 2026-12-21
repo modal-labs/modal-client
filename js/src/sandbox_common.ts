@@ -444,6 +444,8 @@ export type SandboxImplParams = {
   tunnels?: Record<number, Tunnel>;
   /** Only good for the first command router connection; later ones fetch fresh access. */
   initCommandRouterAccess?: CommandRouterAccess;
+  /** Optional custom command router access fetcher (for persistent sandboxes). */
+  fetchAccess?: () => Promise<CommandRouterAccess>;
 };
 
 /**
@@ -531,6 +533,7 @@ export async function connectCommandRouter(
   sandboxId: string,
   isV2: boolean,
   access: CommandRouterAccess | undefined,
+  fetchAccess?: () => Promise<CommandRouterAccess>,
 ): Promise<TaskCommandRouterClientImpl> {
   return TaskCommandRouterClientImpl.connect(
     client.cpClient,
@@ -540,6 +543,7 @@ export async function connectCommandRouter(
     access,
     client.logger,
     client.profile,
+    fetchAccess,
   );
 }
 

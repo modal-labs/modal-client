@@ -120,6 +120,12 @@ async def list_page(client: _Client, req: api_pb2.SandboxListRequest) -> api_pb2
 class SandboxImplV2:
     _sandbox_token: str | None
     _init_command_router_access: api_pb2.CommandRouterAccess | None
+    # Optional override for fetching and refreshing command router JWT access (for example,
+    # persistent sandboxes fetch via `SxSandboxSessionWaitStart`). When `None`,
+    # `_open_command_router_client` builds the default `SandboxGetCommandRouterAccess` fetcher
+    # lazily once `client` is hydrated, avoiding a missing/snapshotted client or a `self`
+    # reference cycle with `TaskCommandRouterClient`.
+    _fetch_access: CommandRouterAccessFetcher | None
     _tunnels: dict[int, Tunnel] | None
     _task_id: str | None
     _terminated_status: SandboxStatus | None
@@ -135,9 +141,14 @@ class SandboxImplV2:
         task_id: str | None = None,
         sandbox_token: str | None = None,
         command_router_access: api_pb2.CommandRouterAccess | None = None,
+        fetch_access: CommandRouterAccessFetcher | None = None,
         tunnels: dict[int, Tunnel] | None = None,
     ) -> None:
-        """`command_router_access` is only good for the first router connection; later ones fetch fresh access."""
+        """Initialize a V2 Sandbox backend.
+
+        `command_router_access` is only good for the first router connection; later ones fetch fresh access.
+        `fetch_access` overrides the default `SandboxGetCommandRouterAccess` fetcher when provided.
+        """
         self.client = client
         self.sandbox_id = sandbox_id
         self.result = result
@@ -146,6 +157,7 @@ class SandboxImplV2:
         self._command_router = LazyCommandRouterClient(self._open_command_router_client)
         self._sandbox_token = sandbox_token
         self._init_command_router_access = command_router_access
+        self._fetch_access = fetch_access
         self._tunnels = tunnels
         self._terminated_status = None
 
@@ -542,7 +554,7 @@ class SandboxImplV2:
         client = await self._get_client()
         # Access returned at create or restore is only good for the first connection.
         access, self._init_command_router_access = self._init_command_router_access, None
-        fetch_access = command_router_access_fetcher(
+        fetch_access = self._fetch_access or command_router_access_fetcher(
             client, sandbox_id=self.sandbox_id, sandbox_token=self._sandbox_token
         )
         try:

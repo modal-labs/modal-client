@@ -190,14 +190,14 @@ def test_shell_into_persistent_sandbox(servicer, set_env_client, mock_shell_pty,
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
         run_cli_command(args)
 
-    assert len(ctx.get_requests("SxSandboxGet")) == 1
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+    assert not ctx.get_requests("SxSandboxGet")
     assert not ctx.get_requests("SxSandboxResume")
     assert not ctx.get_requests("TaskGetCommandRouterAccess")
+    assert not ctx.get_requests("SandboxGetCommandRouterAccess")
     assert not ctx.get_requests("SandboxWait")
-    (access,) = ctx.get_requests("SandboxGetCommandRouterAccess")
-    assert access.sandbox_id.startswith("sb-")
     (request,) = tcr_ctx.get_requests("TaskExecStart")
-    assert request.task_id == servicer.sandbox_task_ids[access.sandbox_id]
+    assert request.task_id == servicer.sandbox_task_ids[servicer.persistent_sandbox_session_id]
     assert list(request.command_args) == (["/bin/bash"] if pty else ["echo", "hi"])
     assert bool(request.container_id) == (container_name == "sidecar")
     if pty:

@@ -264,6 +264,7 @@ type taskCommandRouterClient struct {
 	taskID          string
 	sandboxID       string
 	isV2            bool
+	fetchAccess     func(ctx context.Context) (*commandRouterAccess, error)
 	serverURL       string
 	jwt             atomic.Pointer[string]
 	jwtExp          atomic.Pointer[int64]
@@ -282,13 +283,18 @@ func initTaskCommandRouterClient(
 	sandboxID string,
 	isV2 bool,
 	access *commandRouterAccess,
+	fetchAccess func(ctx context.Context) (*commandRouterAccess, error),
 	logger *slog.Logger,
 	warnings *serverWarningLogger,
 	profile Profile,
 ) (*taskCommandRouterClient, error) {
 	if access == nil {
 		var err error
-		access, err = getCommandRouterAccess(ctx, serverClient, taskID, sandboxID, isV2)
+		if fetchAccess != nil {
+			access, err = fetchAccess(ctx)
+		} else {
+			access, err = getCommandRouterAccess(ctx, serverClient, taskID, sandboxID, isV2)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -331,6 +337,7 @@ func initTaskCommandRouterClient(
 		taskID:          taskID,
 		sandboxID:       sandboxID,
 		isV2:            isV2,
+		fetchAccess:     fetchAccess,
 		serverURL:       access.url,
 		jwt:             jwt,
 		jwtExp:          jwtExp,
@@ -356,6 +363,7 @@ type commandRouterParams struct {
 	taskID       string
 	sandboxID    string
 	isV2         bool
+	fetchAccess  func(ctx context.Context) (*commandRouterAccess, error)
 	serverURL    string
 	jwt          string
 	jwtExp       *int64
@@ -395,6 +403,7 @@ func newTaskCommandRouterClient(p commandRouterParams) (*taskCommandRouterClient
 		taskID:          p.taskID,
 		sandboxID:       p.sandboxID,
 		isV2:            p.isV2,
+		fetchAccess:     p.fetchAccess,
 		serverURL:       p.serverURL,
 		logger:          p.logger,
 		warnings:        p.warnings,
@@ -608,7 +617,13 @@ func (c *taskCommandRouterClient) refreshJwt(ctx context.Context) error {
 			return nil, nil
 		}
 
-		resp, err := getCommandRouterAccess(ctx, c.serverClient, c.taskID, c.sandboxID, c.isV2)
+		var resp *commandRouterAccess
+		var err error
+		if c.fetchAccess != nil {
+			resp, err = c.fetchAccess(ctx)
+		} else {
+			resp, err = getCommandRouterAccess(ctx, c.serverClient, c.taskID, c.sandboxID, c.isV2)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to refresh JWT: %w", err)
 		}

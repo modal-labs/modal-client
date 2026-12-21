@@ -2200,6 +2200,7 @@ test("V2 Create uses command router access from the create response", async () =
     { url: "https://task-abc123.modal.test", jwt: "seeded-jwt" },
     expect.anything(),
     expect.anything(),
+    undefined,
   );
 
   mock.assertExhausted();
@@ -2248,6 +2249,7 @@ test("experimentalFromSnapshot uses command router access from the restore respo
     { url: "https://task-abc123.modal.test", jwt: "seeded-jwt" },
     expect.anything(),
     expect.anything(),
+    undefined,
   );
 
   mock.assertExhausted();

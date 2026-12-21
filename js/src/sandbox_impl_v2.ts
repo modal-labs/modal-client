@@ -155,6 +155,7 @@ export class SandboxImplV2 implements SandboxImpl {
   #terminatedStatus: SandboxStatus | undefined;
   // Access returned at create or restore is only good for the first connection.
   #initCommandRouterAccess: CommandRouterAccess | undefined;
+  readonly #fetchAccess: (() => Promise<CommandRouterAccess>) | undefined;
   readonly #commandRouter: LazyCommandRouterClient;
 
   constructor(
@@ -169,6 +170,7 @@ export class SandboxImplV2 implements SandboxImpl {
     this.#taskId = params.taskId || undefined;
     this.#tunnels = params.tunnels;
     this.#initCommandRouterAccess = params.initCommandRouterAccess;
+    this.#fetchAccess = params.fetchAccess;
     this.#commandRouter = new LazyCommandRouterClient((taskId) =>
       this.#openCommandRouterClient(taskId),
     );
@@ -413,6 +415,11 @@ export class SandboxImplV2 implements SandboxImpl {
     );
   }
 
+  refreshSessionAccess(taskId?: string, access?: CommandRouterAccess): void {
+    if (access) this.#initCommandRouterAccess = access;
+    if (taskId) this.#taskId = taskId;
+  }
+
   async getCommandRouter(
     signal?: AbortSignal,
   ): Promise<[string, TaskCommandRouterClientImpl]> {
@@ -461,6 +468,7 @@ export class SandboxImplV2 implements SandboxImpl {
       this.sandboxId,
       true,
       access,
+      this.#fetchAccess,
     );
   }
 

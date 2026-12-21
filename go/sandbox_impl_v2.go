@@ -43,6 +43,7 @@ func newSandboxImplV2(client *Client, sandboxID string, params sandboxImplParams
 			taskID:                  params.taskID,
 			tunnels:                 params.tunnels,
 			initCommandRouterAccess: params.initCommandRouterAccess,
+			fetchAccess:             params.fetchAccess,
 		},
 	}
 	s.commandRouter = newLazyCommandRouterClient(s.connectCommandRouter)
@@ -354,6 +355,19 @@ func (s *sandboxImplV2) getExitSnapshot(ctx context.Context, params *SandboxExpe
 	})
 }
 
+func (s *sandboxImplV2) refreshSessionAccess(taskID string, access *commandRouterAccess) {
+	if taskID != "" {
+		s.taskIDMu.Lock()
+		s.taskID = taskID
+		s.taskIDMu.Unlock()
+	}
+	if access != nil {
+		s.commandRouter.mu.Lock()
+		s.initCommandRouterAccess = access
+		s.commandRouter.mu.Unlock()
+	}
+}
+
 func (s *sandboxImplV2) getCommandRouter(ctx context.Context) (string, *taskCommandRouterClient, error) {
 	if err := s.commandRouter.ensureOpen(); err != nil {
 		return "", nil, err
@@ -375,7 +389,7 @@ func (s *sandboxImplV2) connectCommandRouter(ctx context.Context, taskID string)
 	// credentials forever. Safe under the lazy client's lock, held by get.
 	access := s.initCommandRouterAccess
 	s.initCommandRouterAccess = nil
-	return connectCommandRouter(ctx, s.client, taskID, s.id, true, access)
+	return connectCommandRouter(ctx, s.client, taskID, s.id, true, access, s.fetchAccess)
 }
 
 func (s *sandboxImplV2) waitUntilReady(ctx context.Context, timeout time.Duration) error {

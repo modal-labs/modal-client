@@ -372,7 +372,7 @@ func (s *sandboxImplV1) connectCommandRouter(ctx context.Context, taskID string)
 	// credentials forever. Safe under the lazy client's lock, held by get.
 	access := s.initCommandRouterAccess
 	s.initCommandRouterAccess = nil
-	return connectCommandRouter(ctx, s.client, taskID, s.id, false, access)
+	return connectCommandRouter(ctx, s.client, taskID, s.id, false, access, nil)
 }
 
 func (s *sandboxImplV1) waitUntilReady(ctx context.Context, timeout time.Duration) error {

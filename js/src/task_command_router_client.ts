@@ -491,6 +491,9 @@ export class TaskCommandRouterClientImpl {
   private logger: Logger;
   private closed: boolean = false;
   private draining = false;
+  private readonly fetchAccess:
+    | (() => Promise<CommandRouterAccess>)
+    | undefined;
 
   /**
    * `access` is the router access returned by SandboxCreateV2, which lets a
@@ -505,10 +508,13 @@ export class TaskCommandRouterClientImpl {
     access: CommandRouterAccess | undefined,
     logger: Logger,
     profile: Profile,
+    fetchAccess?: () => Promise<CommandRouterAccess>,
   ): Promise<TaskCommandRouterClientImpl> {
     const resp =
       access ??
-      (await getCommandRouterAccess(serverClient, taskId, sandboxId, isV2));
+      (fetchAccess
+        ? await fetchAccess()
+        : await getCommandRouterAccess(serverClient, taskId, sandboxId, isV2));
 
     logger.debug(
       "Using command router access for task",
@@ -561,6 +567,7 @@ export class TaskCommandRouterClientImpl {
       logger,
       profile.sandboxChannelIdleTimeoutMs,
       profile.maxThrottleWaitSecs,
+      fetchAccess,
     );
 
     logger.debug(
@@ -588,10 +595,12 @@ export class TaskCommandRouterClientImpl {
     logger: Logger,
     idleTimeoutMs: number,
     maxThrottleWaitSecs?: number,
+    fetchAccess?: () => Promise<CommandRouterAccess>,
   ) {
     this.dial = dial;
     this.idleTimeoutMs = idleTimeoutMs;
     this.maxThrottleWaitSecs = maxThrottleWaitSecs ?? null;
+    this.fetchAccess = fetchAccess;
     this.serverClient = serverClient;
     this.taskId = taskId;
     this.sandboxId = sandboxId;
@@ -1385,12 +1394,14 @@ export class TaskCommandRouterClientImpl {
       }
 
       try {
-        const resp = await getCommandRouterAccess(
-          this.serverClient,
-          this.taskId,
-          this.sandboxId,
-          this.isV2,
-        );
+        const resp = this.fetchAccess
+          ? await this.fetchAccess()
+          : await getCommandRouterAccess(
+              this.serverClient,
+              this.taskId,
+              this.sandboxId,
+              this.isV2,
+            );
 
         if (resp.url !== this.serverUrl) {
           this.logger.warn("Task router URL changed during session");

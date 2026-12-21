@@ -1945,6 +1945,7 @@ func TestInitTaskCommandRouterClientUsesSeededAccess(t *testing.T) {
 		testV2SandboxID,
 		true,
 		&commandRouterAccess{jwt: mockJWT, url: "https://task-abc123.modal.test"},
+		nil,
 		slog.New(slog.DiscardHandler),
 		nil,
 		Profile{},
@@ -3471,7 +3472,15 @@ func (s *busyResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResumeReq
 	if time.Since(s.start) < s.busyFor {
 		return nil, status.Error(codes.Unavailable, "busy")
 	}
-	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed", Sandbox: sxMetadata("sb-resumed")}.Build(), nil
+	return pb.SxSandboxResumeResponse_builder{
+		SandboxId: "sb-resumed",
+		Sandbox:   sxMetadata("sb-resumed"),
+		Access: pb.SxSandboxSessionAccess_builder{
+			Generation: 2,
+			SbId:       "sb-resumed",
+			TaskId:     "ta-resumed",
+		}.Build(),
+	}.Build(), nil
 }
 
 func newBusyResumeSandbox(busyFor time.Duration) (*sandboxImplPersistent, *busyResumeStub) {
@@ -3506,7 +3515,15 @@ func (s *scriptedResumeStub) SxSandboxResume(context.Context, *pb.SxSandboxResum
 		s.errs = s.errs[1:]
 		return nil, err
 	}
-	return pb.SxSandboxResumeResponse_builder{SandboxId: "sb-resumed", Sandbox: sxMetadata("sb-resumed")}.Build(), nil
+	return pb.SxSandboxResumeResponse_builder{
+		SandboxId: "sb-resumed",
+		Sandbox:   sxMetadata("sb-resumed"),
+		Access: pb.SxSandboxSessionAccess_builder{
+			Generation: 2,
+			SbId:       "sb-resumed",
+			TaskId:     "ta-resumed",
+		}.Build(),
+	}.Build(), nil
 }
 
 func (s *scriptedResumeStub) SxSandboxGet(context.Context, *pb.SxSandboxGetRequest, ...grpc.CallOption) (*pb.SxSandboxGetResponse, error) {
@@ -3567,7 +3584,11 @@ type pauseStub struct {
 func (s *pauseStub) SxSandboxPause(_ context.Context, _ *pb.SxSandboxPauseRequest, _ ...grpc.CallOption) (*pb.SxSandboxPauseResponse, error) {
 	s.pauseCalls++
 	sessionID := testV2SandboxID
-	return pb.SxSandboxPauseResponse_builder{SandboxId: &sessionID, Sandbox: sxMetadata(sessionID)}.Build(), nil
+	return pb.SxSandboxPauseResponse_builder{
+		SandboxId: &sessionID,
+		Sandbox:   sxMetadata(sessionID),
+		Stopped:   pb.SxSandboxSessionStopped_builder{Generation: 1}.Build(),
+	}.Build(), nil
 }
 
 func (s *pauseStub) SandboxWaitV2(context.Context, *pb.SandboxWaitRequest, ...grpc.CallOption) (*pb.SandboxWaitResponse, error) {

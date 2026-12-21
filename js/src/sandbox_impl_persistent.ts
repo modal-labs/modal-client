@@ -11,6 +11,11 @@ import {
   type SxSandboxInfo,
   SxSandboxPauseRequest,
   SxSandboxResumeRequest,
+  type SxSandboxSessionAccess,
+  type SxSandboxSessionStopped,
+  type SxSandboxSessionWait,
+  SxSandboxSessionWaitStartRequest,
+  SxSandboxSessionWaitStopRequest,
   SxSandboxTerminateRequest,
   SxSandboxTunnelsListRequest,
 } from "../proto/modal_proto/api";
@@ -20,12 +25,16 @@ import type { ModalClient } from "./client";
 import {
   AlreadyExistsError,
   ClientClosedError,
+  ConflictError,
+  ExecutionError,
   InvalidError,
+  RemoteError,
   SandboxPaused,
   SandboxTerminatedError,
+  SnapshotCreationError,
   TimeoutError,
 } from "./errors";
-import type { Image } from "./image";
+import { Image } from "./image";
 import type { ExperimentalOutboundPolicy } from "./experimental_outbound_policy";
 import {
   type SandboxCreateConnectCredentials,
@@ -68,6 +77,7 @@ import {
   toModalWriteStream,
 } from "./streams";
 import {
+  type CommandRouterAccess,
   requestNotStarted,
   TaskCommandError,
   TaskShuttingDownError,
@@ -164,6 +174,57 @@ async function retryWhileBusy<T>(
   }
 }
 
+// Maximum delay honored from a server `pollAfterMs` hint.
+const MAX_POLL_AFTER_MS = 30_000;
+// Client timeout for ~50s server-side long-poll RPCs (`WaitStart` / `WaitStop`).
+const LONG_POLL_TIMEOUT_MS = 65_000;
+// Default delay between `SxSandboxResume` retries on `waitResume` when the server omits `pollAfterMs`.
+const DEFAULT_WAIT_RESUME_DELAY_MS = 1_000;
+
+function pollSleepMs(
+  wait: SxSandboxSessionWait,
+  deadlineMs: number | undefined,
+  defaultMs = 0,
+): number {
+  let delayMs = wait.pollAfterMs ?? defaultMs;
+  delayMs = Math.min(Math.max(delayMs, 0), MAX_POLL_AFTER_MS);
+  if (deadlineMs !== undefined) {
+    delayMs = Math.min(delayMs, Math.max(0, deadlineMs - Date.now()));
+  }
+  return delayMs;
+}
+
+function waitCallOptions(
+  deadlineMs: number | undefined,
+  firstAttempt: boolean,
+): { options: { timeoutMs: number; retries?: number }; remainingMs?: number } {
+  if (deadlineMs === undefined) {
+    return { options: { timeoutMs: LONG_POLL_TIMEOUT_MS } };
+  }
+  const remaining = deadlineMs - Date.now();
+  if (remaining <= 0 && firstAttempt) {
+    return {
+      options: { timeoutMs: 5_000, retries: 0 },
+      remainingMs: 0,
+    };
+  }
+  const clamped = Math.max(1, remaining);
+  return {
+    options: {
+      timeoutMs: Math.min(LONG_POLL_TIMEOUT_MS, clamped),
+      retries: 0,
+    },
+    remainingMs: clamped,
+  };
+}
+
+function isDeadlineExceeded(err: unknown): boolean {
+  return (
+    err instanceof TimeoutError ||
+    (err instanceof ClientError && err.code === Status.DEADLINE_EXCEEDED)
+  );
+}
+
 // How often wait() checks whether the persistent Sandbox has been terminated.
 const WAIT_POLL_INTERVAL_MS = 1000;
 
@@ -226,14 +287,18 @@ export class SandboxImplPersistent implements SandboxImpl {
   #lookup: Promise<void> | undefined;
 
   /**
-   * The current session, which this handle sends work to. It may reject work
-   * at any time, since it can expire without this handle knowing. After
-   * termination, it is the last session.
+   * The current session, which this handle sends work to, keyed by
+   * `#sessionGeneration`. It may reject work at any time, since it can expire
+   * without this handle knowing.
    */
   #session: SandboxImplV2 | undefined;
+  #sessionGeneration = 0;
+  /** First generation discovered via `SxSandboxGet` before any access is adopted. */
+  #discoveredGeneration = 0;
+  #firstLookup: Promise<void> | undefined;
   /**
-   * Set once this handle knows that the current session has expired. Only a
-   * new current session clears it.
+   * Set once this handle knows that the current session has expired. Only
+   * adopting live access clears it.
    */
   #expired = false;
   #closed = false;
@@ -363,7 +428,35 @@ export class SandboxImplPersistent implements SandboxImpl {
       "sandbox_id",
       resp.sandboxId,
     );
-    return new SandboxImplPersistent(client, resp.sxId, resp.sandbox);
+    const impl = new SandboxImplPersistent(client, resp.sxId, resp.sandbox);
+    if (resp.access) {
+      impl.#adoptAccess(resp.access);
+    } else if (resp.waitStart) {
+      try {
+        const access = await impl.#waitStart(resp.waitStart.generation, {
+          raiseOnStoppedError: true,
+        });
+        impl.#adoptAccess(access);
+      } catch (err) {
+        if (err instanceof SandboxPaused) {
+          // Session 1 stopped before the wait resolved (e.g. fast entrypoint or
+          // concurrent pause); return the handle so callers retain the Sandbox ID.
+          impl.#sessionGeneration = resp.waitStart.generation;
+          impl.#expired = true;
+        } else if (err instanceof ConflictError) {
+          throw new ConflictError(
+            `Persistent Sandbox ${resp.sxId} failed to start: ${err.message}`,
+          );
+        } else {
+          throw err;
+        }
+      }
+    } else {
+      throw new ExecutionError(
+        "SxSandboxCreate returned unexpected empty outcome",
+      );
+    }
+    return impl;
   }
 
   /** The session operations are currently forwarded to. */
@@ -372,6 +465,228 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   // Session lookup and resume
+
+  #makeFetchAccess(generation: number): () => Promise<CommandRouterAccess> {
+    return async () => {
+      const access = await this.#waitStart(generation);
+      if (!access.commandRouterAccess) {
+        throw new ExecutionError(
+          "SxSandboxSessionWaitStart returned access without commandRouterAccess",
+        );
+      }
+      return {
+        url: access.commandRouterAccess.url,
+        jwt: access.commandRouterAccess.jwt,
+      };
+    };
+  }
+
+  #adoptAccess(access: SxSandboxSessionAccess): boolean {
+    const previous = this.#session;
+    const prevGen = this.#sessionGeneration;
+    if (prevGen > 0 && access.generation < prevGen) {
+      // Never let a delayed response from an older generation replace a newer session.
+      return false;
+    }
+    this.#sessionGeneration = access.generation;
+    this.#discoveredGeneration = Math.max(
+      this.#discoveredGeneration,
+      access.generation,
+    );
+    this.#expired = false;
+    const initCommandRouterAccess = access.commandRouterAccess
+      ? {
+          url: access.commandRouterAccess.url,
+          jwt: access.commandRouterAccess.jwt,
+        }
+      : undefined;
+    if (
+      previous &&
+      prevGen === access.generation &&
+      previous.sandboxId === access.sbId
+    ) {
+      previous.refreshSessionAccess(
+        access.taskId || undefined,
+        initCommandRouterAccess,
+      );
+      return true;
+    }
+    const session = new SandboxImplV2(this.client, access.sbId, {
+      taskId: access.taskId || undefined,
+      initCommandRouterAccess,
+      fetchAccess: this.#makeFetchAccess(access.generation),
+    });
+    this.#session = session;
+    previous?.close();
+    if (this.#closed) session.close();
+    return true;
+  }
+
+  async #longPoll<T>(
+    deadlineMs: number | undefined,
+    timeoutMessage: string,
+    call: (options: {
+      timeoutMs: number;
+      retries?: number;
+    }) => Promise<
+      { done: true; value: T } | { done: false; wait: SxSandboxSessionWait }
+    >,
+  ): Promise<T> {
+    let attempts = 0;
+    let transientDelayMs = 100;
+    while (true) {
+      if (
+        attempts > 0 &&
+        deadlineMs !== undefined &&
+        Date.now() >= deadlineMs
+      ) {
+        throw new TimeoutError(timeoutMessage);
+      }
+      const { options, remainingMs } = waitCallOptions(
+        deadlineMs,
+        attempts === 0,
+      );
+      attempts++;
+      let step;
+      try {
+        step = await call(options);
+      } catch (err) {
+        if (deadlineMs !== undefined) {
+          if (isDeadlineExceeded(err)) {
+            if (Date.now() >= deadlineMs) {
+              throw new TimeoutError(timeoutMessage);
+            }
+            if (
+              remainingMs !== undefined &&
+              remainingMs > LONG_POLL_TIMEOUT_MS
+            ) {
+              continue;
+            }
+          }
+          if (isRetryableGrpc(err) && Date.now() < deadlineMs) {
+            const sleepMs = Math.min(transientDelayMs, deadlineMs - Date.now());
+            if (sleepMs > 0) await setTimeout(sleepMs);
+            transientDelayMs = Math.min(transientDelayMs * 2, 3_000);
+            continue;
+          }
+        }
+        throw err;
+      }
+      transientDelayMs = 100;
+      if (step.done) return step.value;
+      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        throw new TimeoutError(timeoutMessage);
+      }
+      const delayMs = pollSleepMs(step.wait, deadlineMs);
+      if (delayMs > 0) await setTimeout(delayMs);
+    }
+  }
+
+  async #waitStart(
+    generation: number,
+    opts?: {
+      waitUntilReady?: boolean;
+      timeoutMs?: number;
+      raiseOnStoppedError?: boolean;
+    },
+  ): Promise<SxSandboxSessionAccess> {
+    const waitUntilReady = opts?.waitUntilReady ?? false;
+    const raiseOnStoppedError = opts?.raiseOnStoppedError ?? false;
+    const deadlineMs =
+      opts?.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs;
+    const timeoutMessage = `Timed out waiting for persistent Sandbox ${this.sandboxId} to start.`;
+    let targetGen = generation;
+    return this.#longPoll(deadlineMs, timeoutMessage, async (options) => {
+      let resp;
+      try {
+        resp = await this.client.cpClient.sxSandboxSessionWaitStart(
+          SxSandboxSessionWaitStartRequest.create({
+            sxId: this.sandboxId,
+            generation: targetGen,
+            waitUntilReady,
+          }),
+          options,
+        );
+      } catch (err) {
+        if (
+          err instanceof ClientError &&
+          (err.code === Status.FAILED_PRECONDITION ||
+            err.code === Status.ABORTED)
+        ) {
+          await this.#refreshMetadata().catch(() => {});
+          this.#checkNotTerminated();
+          throw new ConflictError(err.details || err.message);
+        }
+        throw err;
+      }
+      if (resp.sandbox) this.#applyMetadata(resp.sandbox);
+      if (resp.access) {
+        return { done: true, value: resp.access };
+      }
+      if (resp.waitStart) {
+        targetGen = resp.waitStart.generation || targetGen;
+        return { done: false, wait: resp.waitStart };
+      }
+      if (resp.waitStop || resp.stopped) {
+        const stoppedGen =
+          resp.waitStop?.generation || resp.stopped?.generation || targetGen;
+        if (stoppedGen > 0 && this.#sessionGeneration === 0) {
+          this.#discoveredGeneration = Math.max(
+            this.#discoveredGeneration,
+            stoppedGen,
+          );
+        }
+        if (
+          this.#sessionGeneration === 0 ||
+          this.#sessionGeneration === stoppedGen
+        ) {
+          this.#expired = true;
+        }
+        const stoppedErr = resp.stopped?.error || "";
+        if (this.#terminated) {
+          throw new SandboxTerminatedError(
+            stoppedErr ||
+              `Persistent Sandbox ${this.sandboxId} has been terminated.`,
+          );
+        }
+        if (raiseOnStoppedError && stoppedErr) {
+          throw new RemoteError(stoppedErr);
+        }
+        throw new SandboxPaused(PAUSED_MESSAGE);
+      }
+      throw new ExecutionError(
+        "SxSandboxSessionWaitStart returned unexpected empty outcome",
+      );
+    });
+  }
+
+  async #waitStop(
+    generation: number,
+    opts?: { deadlineMs?: number; timeoutMessage?: string },
+  ): Promise<SxSandboxSessionStopped> {
+    const timeoutMessage =
+      opts?.timeoutMessage ??
+      `Timed out waiting for persistent Sandbox ${this.sandboxId} to stop.`;
+    return this.#longPoll(opts?.deadlineMs, timeoutMessage, async (options) => {
+      const resp = await this.client.cpClient.sxSandboxSessionWaitStop(
+        SxSandboxSessionWaitStopRequest.create({
+          sxId: this.sandboxId,
+          generation,
+        }),
+        options,
+      );
+      if (resp.sandbox) this.#applyMetadata(resp.sandbox);
+      if (resp.stopped) {
+        return { done: true, value: resp.stopped };
+      }
+      if (resp.waitStop) {
+        return { done: false, wait: resp.waitStop };
+      }
+      throw new ExecutionError(
+        "SxSandboxSessionWaitStop returned unexpected empty outcome",
+      );
+    });
+  }
 
   /**
    * Return the Sandbox's metadata, looking it up unless this handle already
@@ -385,33 +700,63 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   /**
-   * Return the session to send work to, going by metadata that may be out of
-   * date. The returned session may still reject the work. Session-bound work
-   * addresses a task, process or sidecar container of the current session, so
-   * it never resumes.
+   * Return the current live session, discovering live access on cold attach.
+   * Throws `SandboxPaused` when the session is stopped or expired.
    */
-  async #sessionForWork(sessionBound = false): Promise<SandboxImplV2> {
+  async #acquireLiveSession(deadlineMs?: number): Promise<SandboxImplV2> {
     this.#checkOpen();
-    await this.#ensureMetadata();
-    const session = this.#session;
     this.#checkNotTerminated();
-    if (!session || this.#expired) {
-      if (sessionBound || this.#disableImplicitResume)
-        throw new SandboxPaused(PAUSED_MESSAGE);
-      return await this.#resumeImplicitly(session);
+    if (this.#expired) throw new SandboxPaused(PAUSED_MESSAGE);
+    if (!this.#session) {
+      if (deadlineMs !== undefined) {
+        const access = await this.#waitStart(this.#discoveredGeneration, {
+          timeoutMs: Math.max(0, deadlineMs - Date.now()),
+        });
+        this.#adoptAccess(access);
+      } else {
+        this.#firstLookup ??= (async () => {
+          this.#checkOpen();
+          this.#checkNotTerminated();
+          if (this.#expired) throw new SandboxPaused(PAUSED_MESSAGE);
+          if (!this.#session) {
+            const access = await this.#waitStart(this.#discoveredGeneration);
+            this.#adoptAccess(access);
+          }
+        })().finally(() => {
+          this.#firstLookup = undefined;
+        });
+        await this.#firstLookup;
+      }
     }
-    return session;
+    this.#checkNotTerminated();
+    if (!this.#session || this.#expired)
+      throw new SandboxPaused(PAUSED_MESSAGE);
+    return this.#session;
   }
 
   /** Return a session that replaces `stopped`, resuming unless a concurrent operation already has. */
   async #resumeImplicitly(
     stopped: SandboxImplV2 | undefined,
+    deadlineMs?: number,
   ): Promise<SandboxImplV2> {
-    if (this.#implicitResume) await this.#implicitResume;
+    if (this.#implicitResume) {
+      try {
+        await this.#implicitResume;
+      } catch {
+        // Re-check state below so each waiter decides whether to retry or fail.
+      }
+    }
     this.#checkOpen();
     this.#checkNotTerminated();
     if (!this.#session || this.#session === stopped || this.#expired) {
-      this.#implicitResume ??= this.resume().finally(() => {
+      const afterGeneration =
+        this.#sessionGeneration > 0
+          ? this.#sessionGeneration
+          : this.#discoveredGeneration;
+      this.#implicitResume ??= this.#resumeWithAfterGen(
+        afterGeneration,
+        deadlineMs,
+      ).finally(() => {
         this.#implicitResume = undefined;
       });
       await this.#implicitResume;
@@ -430,36 +775,59 @@ export class SandboxImplPersistent implements SandboxImpl {
   async #run<T>(
     op: (session: SandboxImplV2) => Promise<T>,
     sessionBound = false,
+    canRetry: (err: unknown) => boolean = canReportPaused,
+    deadlineMs?: number,
   ): Promise<T> {
-    let session = await this.#sessionForWork(sessionBound);
-    for (let resumesLeft = MAX_RESUMES_PER_OPERATION; ; resumesLeft--) {
+    let resumesLeft = MAX_RESUMES_PER_OPERATION;
+    const tryResume = async (
+      stopped: SandboxImplV2 | undefined,
+    ): Promise<void> => {
+      resumesLeft--;
+      try {
+        await this.#resumeImplicitly(stopped, deadlineMs);
+      } catch (resumeErr) {
+        if (resumeErr instanceof SandboxPaused && resumesLeft > 0) {
+          return;
+        }
+        throw resumeErr;
+      }
+    };
+    while (true) {
+      let session: SandboxImplV2;
+      try {
+        session = await this.#acquireLiveSession(deadlineMs);
+      } catch (err) {
+        if (
+          !(err instanceof SandboxPaused) ||
+          resumesLeft <= 0 ||
+          sessionBound ||
+          this.#disableImplicitResume
+        ) {
+          throw err;
+        }
+        await tryResume(this.#session);
+        continue;
+      }
       try {
         return await op(session);
       } catch (err) {
-        if (!resumesLeft || !canReportPaused(err)) throw err;
-        session = await this.#sessionAfterError(session, err, sessionBound);
+        if (resumesLeft <= 0 || !canRetry(err)) throw err;
+        try {
+          await this.#checkSessionAfterError(session, err);
+        } catch (paused) {
+          if (
+            !(paused instanceof SandboxPaused) ||
+            sessionBound ||
+            this.#disableImplicitResume
+          ) {
+            throw paused;
+          }
+          await tryResume(session);
+          continue;
+        }
+        throw err;
       }
     }
-  }
-
-  /** Return a resumed session to retry on if `session` has stopped. Otherwise throw `err`. */
-  async #sessionAfterError(
-    session: SandboxImplV2,
-    err: unknown,
-    sessionBound: boolean,
-  ): Promise<SandboxImplV2> {
-    try {
-      await this.#checkSessionAfterError(session, err);
-    } catch (paused) {
-      if (
-        !(paused instanceof SandboxPaused) ||
-        sessionBound ||
-        this.#disableImplicitResume
-      )
-        throw paused;
-      return await this.#resumeImplicitly(session);
-    }
-    throw err;
   }
 
   async #checkSessionAfterError(
@@ -469,9 +837,29 @@ export class SandboxImplPersistent implements SandboxImpl {
     if (this.#session === session && !this.#terminated) {
       if (sessionStopping(err)) this.#expired = true;
       try {
-        await this.#refreshMetadata();
-      } catch {
-        // Preserve the operation error when the status lookup fails.
+        const resp = await this.client.cpClient.sxSandboxSessionWaitStart(
+          SxSandboxSessionWaitStartRequest.create({
+            sxId: this.sandboxId,
+            generation: this.#sessionGeneration,
+            waitUntilReady: false,
+          }),
+          { timeoutMs: LONG_POLL_TIMEOUT_MS },
+        );
+        if (resp.sandbox?.terminatedAt || this.#session === session) {
+          if (resp.sandbox) this.#applyMetadata(resp.sandbox);
+          if ((resp.waitStop || resp.stopped) && this.#session === session) {
+            this.#expired = true;
+          }
+        }
+      } catch (waitErr) {
+        if (
+          waitErr instanceof ClientError &&
+          waitErr.code === Status.FAILED_PRECONDITION
+        ) {
+          if (this.#session === session) this.#expired = true;
+          throw new ConflictError(waitErr.details || waitErr.message);
+        }
+        // Preserve the operation error when the status check fails transiently.
       }
     }
     this.#checkNotTerminated();
@@ -481,8 +869,7 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   /**
    * Look up the persistent Sandbox and replace what this handle knows about
-   * it. A live status update can expire the current session. A terminal
-   * response identifies the session for exit reads.
+   * it. A live status update can expire the current session.
    */
   async #refreshMetadata(): Promise<void> {
     // Concurrent callers share one lookup.
@@ -503,32 +890,38 @@ export class SandboxImplPersistent implements SandboxImpl {
       this.#applyMetadata(resp.sandbox);
   }
 
-  /** Discovery and explicit resume assign a live session. Termination identifies the session for exit reads. */
+  /** Apply monotonic Sandbox metadata. Termination is terminal; newer generations expire an unresumed handle. */
   #applyMetadata(info: SxSandboxInfo | undefined, resume = false): void {
     if (!info)
       throw new Error(
         `Persistent Sandbox ${this.sandboxId} response has no metadata.`,
       );
-    if (this.#terminated) return;
-    const previous = this.#session;
     const terminal = info.terminatedAt !== undefined;
-    const assign = !this.#metadata || resume || terminal;
-    this.#metadata = info;
+    if (this.#terminated && !terminal) return;
     if (
-      previous &&
-      (previous.sandboxId !== info.currentSandboxId ||
-        info.currentSessionExpired ||
-        terminal)
+      this.#sessionGeneration > 0 &&
+      info.generation > 0 &&
+      info.generation < this.#sessionGeneration &&
+      !terminal
     ) {
-      this.#expired = true;
+      return;
     }
-    if (!assign || previous?.sandboxId === info.currentSandboxId) return;
-    this.#session = info.currentSandboxId
-      ? new SandboxImplV2(this.client, info.currentSandboxId)
-      : undefined;
-    this.#expired = info.currentSessionExpired || terminal;
-    previous?.close();
-    if (this.#closed) this.#session?.close();
+    this.#metadata = info;
+    if (terminal) {
+      this.#expired = true;
+      return;
+    }
+    if (this.#sessionGeneration > 0) {
+      if (!resume && info.generation > this.#sessionGeneration) {
+        this.#expired = true;
+      }
+    } else if (info.generation > 0) {
+      if (this.#discoveredGeneration === 0) {
+        this.#discoveredGeneration = info.generation;
+      } else if (!resume && info.generation > this.#discoveredGeneration) {
+        this.#expired = true;
+      }
+    }
   }
 
   #checkOpen(): void {
@@ -652,23 +1045,54 @@ export class SandboxImplPersistent implements SandboxImpl {
     const resp = await retryWhileBusy(Date.now() + PAUSE_RETRY_TIMEOUT_MS, () =>
       this.client.cpClient.sxSandboxPause(req, { retries: 0 }),
     );
-    if (observed === this.#session || resp.sandbox?.terminatedAt)
+    if (observed === this.#session || resp.sandbox?.terminatedAt) {
       this.#applyMetadata(resp.sandbox);
-    if (!wait || !resp.sandboxId) return;
-    // Wait on the session the pause stops, even if another handle has resumed
-    // the Sandbox since.
-    await new SandboxImplV2(this.client, resp.sandboxId).wait();
+      if (observed === this.#session) this.#expired = true;
+    }
+    if (!wait) return;
+    if (resp.stopped) {
+      if (resp.stopped.error) {
+        throw new RemoteError(resp.stopped.error);
+      }
+      return;
+    }
+    if (resp.waitStop) {
+      const stopped = await this.#waitStop(resp.waitStop.generation);
+      if (stopped.error) {
+        throw new RemoteError(stopped.error);
+      }
+      return;
+    }
+    throw new ExecutionError(
+      "SxSandboxPause returned unexpected empty outcome",
+    );
   }
 
   /** Start a session from the latest saved state, unless one is already running. */
   async resume(): Promise<void> {
+    const afterGeneration =
+      this.#expired && this.#sessionGeneration > 0
+        ? this.#sessionGeneration
+        : 0;
+    await this.#resumeWithAfterGen(afterGeneration);
+  }
+
+  async #resumeWithAfterGen(
+    afterGeneration: number,
+    callerDeadlineMs?: number,
+  ): Promise<void> {
     this.#checkNotTerminated();
+    const defaultDeadlineMs = Date.now() + RESUME_RETRY_TIMEOUT_MS;
+    const deadlineMs =
+      callerDeadlineMs === undefined
+        ? defaultDeadlineMs
+        : Math.min(defaultDeadlineMs, callerDeadlineMs);
     const req = SxSandboxResumeRequest.create({
       sxId: this.sandboxId,
+      afterGeneration,
     });
-    const resp = await retryWhileBusy(
-      Date.now() + RESUME_RETRY_TIMEOUT_MS,
-      async () => {
+    while (true) {
+      const resp = await retryWhileBusy(deadlineMs, async () => {
         try {
           return await this.client.cpClient.sxSandboxResume(req, {
             retries: 0,
@@ -686,12 +1110,40 @@ export class SandboxImplPersistent implements SandboxImpl {
           }
           throw err;
         }
-      },
-    );
-    this.#applyMetadata(resp.sandbox, true);
-    this.#checkNotTerminated();
-    if (this.#expired || !this.#session)
-      throw new SandboxPaused(PAUSED_MESSAGE);
+      });
+      this.#applyMetadata(resp.sandbox, true);
+      this.#checkNotTerminated();
+      if (resp.access) {
+        this.#adoptAccess(resp.access);
+        return;
+      }
+      if (resp.waitStart) {
+        const remainingMs = Math.max(0, deadlineMs - Date.now());
+        const access = await this.#waitStart(resp.waitStart.generation, {
+          timeoutMs: remainingMs,
+          raiseOnStoppedError: true,
+        });
+        this.#adoptAccess(access);
+        return;
+      }
+      if (resp.waitResume) {
+        if (Date.now() >= deadlineMs) {
+          throw new TimeoutError(
+            `Timed out waiting to resume persistent Sandbox ${this.sandboxId}.`,
+          );
+        }
+        const delayMs = pollSleepMs(
+          resp.waitResume,
+          deadlineMs,
+          DEFAULT_WAIT_RESUME_DELAY_MS,
+        );
+        if (delayMs > 0) await setTimeout(delayMs);
+        continue;
+      }
+      throw new ExecutionError(
+        "SxSandboxResume returned unexpected empty outcome",
+      );
+    }
   }
 
   close(): void {
@@ -718,7 +1170,7 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   async waitForScheduling(timeoutMs: number): Promise<void> {
-    await (await this.#sessionForWork()).waitForScheduling(timeoutMs);
+    await this.#run((s) => s.waitForScheduling(timeoutMs));
   }
 
   async tunnels(_timeoutMs: number): Promise<Record<number, Tunnel>> {
@@ -748,26 +1200,34 @@ export class SandboxImplPersistent implements SandboxImpl {
     const timeoutMs = params?.timeoutMs;
     const deadline =
       timeoutMs === undefined ? undefined : Date.now() + timeoutMs;
+    const timeoutMessage = `Timed out waiting for exit snapshot for Sandbox ${this.sandboxId}`;
     while ((await this.poll()) === null) {
       if (
         deadline !== undefined &&
         Date.now() + WAIT_POLL_INTERVAL_MS > deadline
       ) {
-        throw new TimeoutError(
-          `Timed out waiting for exit snapshot for Sandbox ${this.sandboxId}`,
-        );
+        throw new TimeoutError(timeoutMessage);
       }
       await setTimeout(WAIT_POLL_INTERVAL_MS);
     }
-    if (!this.#session) {
+    const generation = this.#metadata?.generation ?? 0;
+    if (generation <= 0) {
       throw new InvalidError(
         `Persistent Sandbox ${this.sandboxId} has no exit snapshot: it was terminated without a session.`,
       );
     }
-    return await this.#session.getExitSnapshot(
-      deadline === undefined
-        ? undefined
-        : { timeoutMs: Math.max(0, deadline - Date.now()) },
+    const stopped = await this.#waitStop(generation, {
+      deadlineMs: deadline,
+      timeoutMessage,
+    });
+    if (stopped.exitSnapshotImageId) {
+      return new Image(this.client, stopped.exitSnapshotImageId, "");
+    }
+    if (stopped.error) {
+      throw new SnapshotCreationError(stopped.error);
+    }
+    throw new SnapshotCreationError(
+      `Persistent Sandbox ${this.sandboxId} has no exit snapshot.`,
     );
   }
 
@@ -786,7 +1246,22 @@ export class SandboxImplPersistent implements SandboxImpl {
   }
 
   async waitUntilReady(timeoutMs: number): Promise<void> {
-    await this.#run((s) => s.waitUntilReady(timeoutMs));
+    const deadlineMs = Date.now() + timeoutMs;
+    await this.#run(
+      async () => {
+        while (true) {
+          const remainingMs = Math.max(0, deadlineMs - Date.now());
+          const access = await this.#waitStart(this.#sessionGeneration, {
+            waitUntilReady: true,
+            timeoutMs: remainingMs,
+          });
+          if (this.#adoptAccess(access)) return;
+        }
+      },
+      false,
+      canReportPaused,
+      deadlineMs,
+    );
   }
 
   async updateNetworkPolicy(
@@ -856,24 +1331,28 @@ export class SandboxImplPersistent implements SandboxImpl {
   ): Promise<TaskCommandRouterClientImpl> {
     // A sidecar container doesn't carry over to a replacement session.
     const sessionBound = !!request.containerId;
-    let session = await this.#sessionForWork(sessionBound);
-    for (let resumesLeft = MAX_RESUMES_PER_OPERATION; ; resumesLeft--) {
-      let router: TaskCommandRouterClientImpl | undefined;
-      try {
-        [request.taskId, router] = await session.getCommandRouter();
+    let routerOpened = false;
+    return await this.#run(
+      async (session) => {
+        routerOpened = false;
+        const [taskId, router] = await session.getCommandRouter();
+        request.taskId = taskId;
+        routerOpened = true;
         await router.execStart(request);
         return router;
-      } catch (err) {
-        const setupFailed = !router && !(err instanceof ClientClosedError);
+      },
+      sessionBound,
+      (err) => {
+        const setupFailed =
+          !routerOpened && !(err instanceof ClientClosedError);
         const rejected =
           err instanceof TaskShuttingDownError ||
           requestNotStarted(err) ||
           (err instanceof ClientError && err.code === Status.NOT_FOUND);
         // Only a command that never started can safely run on another session.
-        if (!resumesLeft || !(setupFailed || rejected)) throw err;
-        session = await this.#sessionAfterError(session, err, sessionBound);
-      }
-    }
+        return setupFailed || rejected;
+      },
+    );
   }
 
   async createSidecar(

@@ -22,7 +22,7 @@ from .._outbound_policy import _OutboundPolicy
 from .._resolver import Resolver
 from .._supports_logs import LogsFilters
 from .._tunnel import Tunnel
-from .._utils.grpc_utils import Retry, is_closed_connection_error
+from .._utils.grpc_utils import Retry, RetryTimeoutError, is_closed_connection_error
 from ..client import _Client
 from ..cloud_bucket_mount import _CloudBucketMount, cloud_bucket_mounts_to_proto
 from ..config import config
@@ -32,9 +32,12 @@ from ..exception import (
     ConnectionError,
     InvalidError,
     NotFoundError,
+    RemoteError,
     SandboxPaused,
     SandboxTerminatedError,
     ServiceError,
+    SnapshotCreationError,
+    TimeoutError,
 )
 from ..io_streams import (
     StreamReader,
@@ -149,6 +152,50 @@ def _is_transport_error(exc: Exception) -> bool:
     )
 
 
+# Maximum delay honored from a server `poll_after_ms` hint.
+_MAX_POLL_AFTER_SECS = 30.0
+# Client attempt timeout for ~50s server-side long-poll RPCs (`WaitStart` / `WaitStop`).
+_LONG_POLL_ATTEMPT_TIMEOUT = 65.0
+# Delay between `SxSandboxResume` retries on `wait_resume` when the server omits `poll_after_ms`.
+_DEFAULT_WAIT_RESUME_DELAY = 1.0
+
+
+def _poll_sleep_secs(wait: api_pb2.SxSandboxSessionWait, deadline: float | None, *, default: float = 0.0) -> float:
+    """Compute how long to sleep for a `SxSandboxSessionWait` hint, clamped to ceiling and deadline."""
+    delay = wait.poll_after_ms / 1000.0 if wait.HasField("poll_after_ms") else default
+    delay = min(max(delay, 0.0), _MAX_POLL_AFTER_SECS)
+    if deadline is not None:
+        delay = min(delay, max(0.0, deadline - time.monotonic()))
+    return delay
+
+
+def _wait_retry(deadline: float | None, *, first_attempt: bool = False) -> tuple[Retry, float | None]:
+    """Build a per-RPC retry policy for one long-poll call, bounded by `deadline`."""
+    if deadline is None:
+        return Retry(attempt_timeout=_LONG_POLL_ATTEMPT_TIMEOUT), None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0 and first_attempt:
+        # Caller requested an immediate probe (`timeout=0`): allow one quick RPC to observe an already-settled state.
+        return Retry(max_retries=0, attempt_timeout=5.0, attempt_timeout_floor=5.0, total_timeout=5.0), 0.0
+    remaining = max(0.001, remaining)
+    attempt = min(_LONG_POLL_ATTEMPT_TIMEOUT, remaining)
+    return (
+        Retry(
+            max_retries=None,
+            attempt_timeout=attempt,
+            attempt_timeout_floor=min(0.05, attempt),
+            total_timeout=remaining,
+        ),
+        remaining,
+    )
+
+
+def _is_deadline_exceeded(exc: Exception) -> bool:
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, ServiceError) and getattr(exc, "_grpc_status", None) == Status.DEADLINE_EXCEEDED
+    )
+
+
 class SandboxImplPersistent:
     """Backs a persistent Sandbox, whose object ID is its persistent Sandbox ID (`sx-...`).
 
@@ -167,10 +214,13 @@ class SandboxImplPersistent:
         self.client = client
         self.sandbox_id = sandbox_id
         self.result = _TERMINATED_RESULT if result is not None and result.status else None
-        # The session this handle sends work to. It may reject work at any time, since it can expire
-        # without this handle knowing. After termination, this is the last session.
+        # The session this handle sends work to, keyed by `_session_generation`.
+        # It may reject work at any time, since it can expire without this handle knowing.
         self._current_session: SandboxImplV2 | None = None
-        # Set once this handle knows that the current session has expired. Only a new current session clears it.
+        self._session_generation: int = 0
+        # First generation discovered via `SxSandboxGet` before any session access is adopted.
+        self._discovered_generation: int = 0
+        # Set once this handle knows that the current session has expired. Only adopting live access clears it.
         self._session_expired = False
         self._metadata: api_pb2.SxSandboxInfo | None = None
         self._first_lookup_lock = asyncio.Lock()
@@ -276,7 +326,24 @@ class SandboxImplPersistent:
             )
             resp = await client._stub.SxSandboxCreate(req, metadata=await auth_metadata(client))
         impl = cls(client, resp.sx_id)
-        await impl._apply_metadata(resp.sandbox)
+        impl._apply_metadata(resp.sandbox)
+        outcome = resp.WhichOneof("outcome")
+        if outcome == "access":
+            await impl._adopt_access(resp.access)
+        elif outcome == "wait_start":
+            try:
+                access = await impl._wait_start(resp.wait_start.generation, raise_on_stopped_error=True)
+            except SandboxPaused:
+                # Session 1 stopped before the wait resolved (e.g. fast entrypoint or concurrent pause);
+                # return the handle with its session marked expired so the caller keeps the Sandbox ID.
+                impl._session_generation = resp.wait_start.generation
+                impl._session_expired = True
+            except ConflictError as exc:
+                raise ConflictError(f"Persistent Sandbox {resp.sx_id} failed to start: {exc}") from exc
+            else:
+                await impl._adopt_access(access)
+        else:
+            raise ServiceError(f"SxSandboxCreate returned unexpected outcome {outcome!r}")
         return impl
 
     @classmethod
@@ -320,36 +387,233 @@ class SandboxImplPersistent:
 
     # Session lookup and resume
 
-    async def _session_for_work(self, *, session_bound: bool = False) -> SandboxImplV2:
-        """Return the session to send work to, going by metadata that may be out of date.
+    def _make_fetch_access(self, generation: int) -> Callable[[], Any]:
+        """Return a command-router access refresher backed by `SxSandboxSessionWaitStart`."""
 
-        The returned session may still reject the work. Session-bound work addresses a task, process or
-        sidecar container of the current session, so it never resumes.
+        async def fetch() -> api_pb2.CommandRouterAccess:
+            access = await self._wait_start(generation)
+            if not access.HasField("command_router_access"):
+                raise ServiceError("SxSandboxSessionWaitStart returned access without command_router_access")
+            return access.command_router_access
+
+        return fetch
+
+    async def _adopt_access(self, access: api_pb2.SxSandboxSessionAccess) -> bool:
+        """Install a live session from `SxSandboxSessionAccess`.
+
+        Returns False if a newer generation has already been adopted, leaving the
+        newer session and its router untouched.
         """
-        self.ensure_attached()
-        await self._ensure_metadata()
-        self._check_not_terminated()
-        session = self._current_session
-        if session is None or self._session_expired:
-            if session_bound or self._disable_implicit_resume:
-                raise SandboxPaused(_PAUSED_MESSAGE)
-            return await self._implicit_resume(session)
-        return session
+        previous = self._current_session
+        prev_gen = self._session_generation
+        if prev_gen > 0 and access.generation < prev_gen:
+            return False
+        self._session_generation = access.generation
+        self._discovered_generation = max(self._discovered_generation, access.generation)
+        self._session_expired = False
+        if previous is not None and prev_gen == access.generation and previous.sandbox_id == access.sb_id:
+            if access.HasField("command_router_access"):
+                previous._init_command_router_access = access.command_router_access
+            if access.task_id:
+                previous._task_id = access.task_id
+            return True
+        session = SandboxImplV2(
+            self.client,
+            access.sb_id,
+            task_id=access.task_id or None,
+            command_router_access=(access.command_router_access if access.HasField("command_router_access") else None),
+            fetch_access=self._make_fetch_access(access.generation),
+        )
+        self._current_session = session
+        if previous is not None:
+            await previous.close()
+        if self._closed:
+            await session.close()
+        return True
 
-    async def _implicit_resume(self, stopped: SandboxImplV2 | None) -> SandboxImplV2:
+    async def _long_poll(
+        self,
+        *,
+        timeout: float | None,
+        make_timeout_error: Callable[[], Exception],
+        call: Callable[[Retry], Awaitable[tuple[_T, None] | tuple[None, api_pb2.SxSandboxSessionWait]]],
+    ) -> _T:
+        """Run `call` until it returns a result, handling long-poll rollovers and wait hints."""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        attempts = 0
+        while True:
+            if attempts > 0 and deadline is not None and time.monotonic() >= deadline:
+                raise make_timeout_error()
+            retry, remaining = _wait_retry(deadline, first_attempt=(attempts == 0))
+            attempts += 1
+            try:
+                step = await call(retry)
+            except (TimeoutError, ServiceError) as exc:
+                if deadline is not None:
+                    if isinstance(exc, RetryTimeoutError) or (
+                        _is_deadline_exceeded(exc) and time.monotonic() >= deadline
+                    ):
+                        raise make_timeout_error() from exc
+                    if _is_deadline_exceeded(exc) and remaining is not None and remaining > _LONG_POLL_ATTEMPT_TIMEOUT:
+                        continue
+                raise
+            if step[1] is None:
+                return step[0]
+            if deadline is not None and time.monotonic() >= deadline:
+                raise make_timeout_error()
+            delay = _poll_sleep_secs(step[1], deadline)
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+    async def _wait_start(
+        self,
+        generation: int,
+        *,
+        wait_until_ready: bool = False,
+        timeout: float | None = None,
+        raise_on_stopped_error: bool = False,
+    ) -> api_pb2.SxSandboxSessionAccess:
+        """Poll `SxSandboxSessionWaitStart` until `access` is returned or the session stops."""
+        client = await self._get_client()
+        target_gen = generation
+
+        async def attempt(
+            retry: Retry,
+        ) -> tuple[api_pb2.SxSandboxSessionAccess, None] | tuple[None, api_pb2.SxSandboxSessionWait]:
+            nonlocal target_gen
+            req = api_pb2.SxSandboxSessionWaitStartRequest(
+                sx_id=self.sandbox_id,
+                generation=target_gen,
+                wait_until_ready=wait_until_ready,
+            )
+            try:
+                resp = await client._stub.SxSandboxSessionWaitStart(
+                    req, metadata=await auth_metadata(client), retry=retry
+                )
+            except ConflictError:
+                with suppress(Exception):
+                    await self._look_up()
+                self._check_not_terminated()
+                raise
+            self._apply_metadata(resp.sandbox)
+            outcome = resp.WhichOneof("outcome")
+            if outcome == "access":
+                return resp.access, None
+            if outcome == "wait_start":
+                target_gen = resp.wait_start.generation or target_gen
+                return None, resp.wait_start
+            if outcome in ("wait_stop", "stopped"):
+                stopped_gen = (
+                    resp.wait_stop.generation if outcome == "wait_stop" else resp.stopped.generation
+                ) or target_gen
+                if stopped_gen > 0 and self._session_generation == 0:
+                    self._discovered_generation = max(self._discovered_generation, stopped_gen)
+                if self._session_generation == 0 or self._session_generation == stopped_gen:
+                    self._session_expired = True
+                stopped_err = (
+                    resp.stopped.error
+                    if outcome == "stopped" and resp.stopped.HasField("error") and resp.stopped.error
+                    else ""
+                )
+                if self._terminated:
+                    raise SandboxTerminatedError(
+                        stopped_err or f"Persistent Sandbox {self.sandbox_id} has been terminated."
+                    )
+                if raise_on_stopped_error and stopped_err:
+                    raise RemoteError(stopped_err)
+                raise SandboxPaused(_PAUSED_MESSAGE)
+            raise ServiceError(f"SxSandboxSessionWaitStart returned unexpected outcome {outcome!r}")
+
+        return await self._long_poll(
+            timeout=timeout,
+            make_timeout_error=lambda: TimeoutError(
+                f"Timed out waiting for persistent Sandbox {self.sandbox_id} to start."
+            ),
+            call=attempt,
+        )
+
+    async def _wait_stop(
+        self,
+        generation: int,
+        *,
+        timeout: float | None = None,
+        timeout_error: Callable[[], Exception] | None = None,
+    ) -> api_pb2.SxSandboxSessionStopped:
+        """Poll `SxSandboxSessionWaitStop` until `generation` has finished stopping."""
+        client = await self._get_client()
+
+        def make_timeout_error() -> Exception:
+            if timeout_error is not None:
+                return timeout_error()
+            return TimeoutError(f"Timed out waiting for persistent Sandbox {self.sandbox_id} to stop.")
+
+        async def attempt(
+            retry: Retry,
+        ) -> tuple[api_pb2.SxSandboxSessionStopped, None] | tuple[None, api_pb2.SxSandboxSessionWait]:
+            req = api_pb2.SxSandboxSessionWaitStopRequest(sx_id=self.sandbox_id, generation=generation)
+            resp = await client._stub.SxSandboxSessionWaitStop(req, metadata=await auth_metadata(client), retry=retry)
+            self._apply_metadata(resp.sandbox)
+            outcome = resp.WhichOneof("outcome")
+            if outcome == "stopped":
+                return resp.stopped, None
+            if outcome == "wait_stop":
+                return None, resp.wait_stop
+            raise ServiceError(f"SxSandboxSessionWaitStop returned unexpected outcome {outcome!r}")
+
+        return await self._long_poll(
+            timeout=timeout,
+            make_timeout_error=make_timeout_error,
+            call=attempt,
+        )
+
+    async def _acquire_live_session(self, *, deadline: float | None = None) -> SandboxImplV2:
+        """Return the current live session, discovering via `WaitStart` on cold attach."""
+        self.ensure_attached()
+        self._check_not_terminated()
+        if self._session_expired:
+            raise SandboxPaused(_PAUSED_MESSAGE)
+        if self._current_session is None:
+            async with self._first_lookup_lock:
+                self.ensure_attached()
+                self._check_not_terminated()
+                if self._session_expired:
+                    raise SandboxPaused(_PAUSED_MESSAGE)
+                if self._current_session is None:
+                    remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
+                    access = await self._wait_start(self._discovered_generation, timeout=remaining)
+                    await self._adopt_access(access)
+        assert self._current_session is not None
+        return self._current_session
+
+    async def _session_for_work(self, *, session_bound: bool = False) -> SandboxImplV2:
+        """Return the session to send work to, resuming implicitly if stopped when allowed."""
+        try:
+            return await self._acquire_live_session()
+        except SandboxPaused:
+            if session_bound or self._disable_implicit_resume:
+                raise
+            return await self._implicit_resume(self._current_session)
+
+    async def _implicit_resume(self, stopped: SandboxImplV2 | None, *, deadline: float | None = None) -> SandboxImplV2:
         """Return a session that replaces `stopped`, resuming unless a concurrent operation already has."""
         async with self._implicit_resume_lock:
             self.ensure_attached()
             self._check_not_terminated()
             session = self._current_session
             if session is None or session is stopped or self._session_expired:
-                await self.resume()
+                after_gen = self._session_generation if self._session_generation > 0 else self._discovered_generation
+                await self._resume(after_generation=after_gen, deadline=deadline)
                 session = self._current_session
             assert session is not None
             return session
 
     async def _session_operation(
-        self, op: Callable[[SandboxImplV2], Awaitable[_T]], *, session_bound: bool = False
+        self,
+        op: Callable[[SandboxImplV2], Awaitable[_T]],
+        *,
+        session_bound: bool = False,
+        can_retry: Callable[[Exception], bool] = _can_report_paused,
+        deadline: float | None = None,
     ) -> _T:
         """Run `op` on the session. Each time the session has stopped accepting work, run it on a resumed session.
 
@@ -357,72 +621,106 @@ class SandboxImplPersistent:
 
         With implicit resume disabled, or for session-bound work, a stopped session is reported instead.
         """
-        session = await self._session_for_work(session_bound=session_bound)
-        for resumes_left in reversed(range(_MAX_RESUMES_PER_OPERATION + 1)):
+        resumes_left = _MAX_RESUMES_PER_OPERATION
+
+        async def try_resume(stopped: SandboxImplV2 | None) -> None:
+            nonlocal resumes_left
+            resumes_left -= 1
+            try:
+                await self._implicit_resume(stopped, deadline=deadline)
+            except SandboxPaused:
+                if resumes_left <= 0:
+                    raise
+
+        while True:
+            try:
+                session = await self._acquire_live_session(deadline=deadline)
+            except SandboxPaused:
+                if resumes_left <= 0 or session_bound or self._disable_implicit_resume:
+                    raise
+                await try_resume(self._current_session)
+                continue
             try:
                 return await op(session)
             except Exception as exc:
-                if not resumes_left or not _can_report_paused(exc):
+                if not can_retry(exc) or resumes_left <= 0:
                     raise
-                session = await self._session_after_error(session, exc, session_bound=session_bound)
-        raise AssertionError("unreachable")
-
-    async def _session_after_error(
-        self, session: SandboxImplV2, exc: Exception, *, session_bound: bool = False
-    ) -> SandboxImplV2:
-        """Return a resumed session to retry on if `session` has stopped. Otherwise raise `exc`."""
-        try:
-            await self._check_session_after_error(session, exc)
-        except SandboxPaused:
-            if session_bound or self._disable_implicit_resume:
-                raise
-            return await self._implicit_resume(session)
-        raise exc
+                try:
+                    await self._check_session_after_error(session, exc)
+                except SandboxPaused:
+                    if session_bound or self._disable_implicit_resume:
+                        raise
+                    await try_resume(session)
+                    continue
+                raise exc
 
     async def _check_session_after_error(self, session: SandboxImplV2, exc: Exception) -> None:
         """Record conclusive expiry on the session that handled the request."""
         if _session_stopping(exc) and session is self._current_session:
             self._session_expired = True
         if not self._terminated and session is self._current_session:
-            # Preserve the original error if the status lookup itself fails.
-            with suppress(Exception):
-                await self._look_up()
+            # Verify liveness of this exact generation.
+            # Preserve the original error if the status check itself fails transiently.
+            try:
+                client = await self._get_client()
+                gen = self._session_generation
+                req = api_pb2.SxSandboxSessionWaitStartRequest(
+                    sx_id=self.sandbox_id, generation=gen, wait_until_ready=False
+                )
+                retry, _ = _wait_retry(None)
+                resp = await client._stub.SxSandboxSessionWaitStart(
+                    req, metadata=await auth_metadata(client), retry=retry
+                )
+                if resp.sandbox.HasField("terminated_at") or self._current_session is session:
+                    self._apply_metadata(resp.sandbox)
+                    outcome = resp.WhichOneof("outcome")
+                    if outcome in ("wait_stop", "stopped") and self._current_session is session:
+                        self._session_expired = True
+            except ConflictError:
+                if self._current_session is session:
+                    self._session_expired = True
+                raise
+            except Exception:
+                pass
         self._check_not_terminated()
         # A session that has been replaced never accepts work again.
         if session is not self._current_session or self._session_expired:
             raise SandboxPaused(_PAUSED_MESSAGE) from exc
 
     async def _look_up(self) -> None:
-        """Discover the first session or mark the current session expired. Never switch sessions."""
+        """Fetch metadata via `SxSandboxGet`. May expire a superseded session, never switches sessions."""
         current = self._current_session
         client = await self._get_client()
         req = api_pb2.SxSandboxGetRequest(sx_id=self.sandbox_id)
         status = await client._stub.SxSandboxGet(req, metadata=await auth_metadata(client))
         if status.sandbox.HasField("terminated_at") or self._current_session is current:
-            await self._apply_metadata(status.sandbox)
+            self._apply_metadata(status.sandbox)
 
-    async def _apply_metadata(self, info: api_pb2.SxSandboxInfo, *, resume: bool = False) -> None:
-        """Assign on discovery or resume. Termination identifies the immutable session for exit reads."""
+    def _apply_metadata(self, info: api_pb2.SxSandboxInfo, *, resume: bool = False) -> None:
+        """Apply monotonic Sandbox metadata. Termination is terminal; newer generations expire an unresumed handle."""
         terminal = info.HasField("terminated_at")
         if self._terminated and not terminal:
             return
-        previous = self._current_session
-        assign = self._metadata is None or resume or terminal
+        if (
+            self._session_generation > 0
+            and info.generation > 0
+            and info.generation < self._session_generation
+            and not terminal
+        ):
+            return
         self._metadata = info
         if terminal:
             self.result = _TERMINATED_RESULT
-        session_id = info.current_sandbox_id
-        if previous and (previous.sandbox_id != session_id or info.current_session_expired or terminal):
             self._session_expired = True
-        if not assign or (previous and previous.sandbox_id == session_id):
             return
-        session = SandboxImplV2(self.client, session_id) if session_id else None
-        self._current_session = session
-        self._session_expired = info.current_session_expired or terminal
-        if previous:
-            await previous.close()
-        if self._closed and session:
-            await session.close()
+        if self._session_generation > 0:
+            if not resume and info.generation > self._session_generation:
+                self._session_expired = True
+        elif info.generation > 0:
+            if self._discovered_generation == 0:
+                self._discovered_generation = info.generation
+            elif not resume and info.generation > self._discovered_generation:
+                self._session_expired = True
 
     # Operations
 
@@ -449,7 +747,7 @@ class SandboxImplPersistent:
         client = await self._get_client()
         req = api_pb2.SxSandboxTerminateRequest(sx_id=self.sandbox_id)
         resp = await client._stub.SxSandboxTerminate(req, metadata=await auth_metadata(client))
-        await self._apply_metadata(resp.sandbox)
+        self._apply_metadata(resp.sandbox)
 
     async def pause(self, *, wait: bool) -> None:
         self._check_not_terminated()
@@ -458,29 +756,73 @@ class SandboxImplPersistent:
         current = self._current_session
         resp = await client._stub.SxSandboxPause(req, metadata=await auth_metadata(client), retry=_PAUSE_RETRY)
         if self._current_session is current or resp.sandbox.HasField("terminated_at"):
-            await self._apply_metadata(resp.sandbox)
-        if wait and resp.HasField("sandbox_id"):
-            # Another handle may have resumed the Sandbox since this pause was accepted.
-            stopped_session = SandboxImplV2(client, resp.sandbox_id)
-            await stopped_session.wait(raise_on_termination=False)
+            self._apply_metadata(resp.sandbox)
+            if self._current_session is current:
+                self._session_expired = True
+        if not wait:
+            return
+        outcome = resp.WhichOneof("outcome")
+        if outcome == "stopped":
+            if resp.stopped.HasField("error") and resp.stopped.error:
+                raise RemoteError(resp.stopped.error)
+            return
+        if outcome == "wait_stop":
+            stopped = await self._wait_stop(resp.wait_stop.generation)
+            if stopped.HasField("error") and stopped.error:
+                raise RemoteError(stopped.error)
+            return
+        raise ServiceError(f"SxSandboxPause returned unexpected outcome {outcome!r}")
 
     async def resume(self) -> None:
         """Start a session from the latest saved state, unless one is already running."""
+        after_gen = self._session_generation if (self._session_expired and self._session_generation > 0) else 0
+        await self._resume(after_generation=after_gen)
+
+    async def _resume(self, *, after_generation: int, deadline: float | None = None) -> None:
         self._check_not_terminated()
         client = await self._get_client()
-        req = api_pb2.SxSandboxResumeRequest(sx_id=self.sandbox_id)
-        try:
-            resp = await client._stub.SxSandboxResume(req, metadata=await auth_metadata(client), retry=_RESUME_RETRY)
-        except ConflictError:
-            # A terminated Sandbox can't be resumed. Preserve the original error if the status lookup itself fails.
-            with suppress(Exception):
-                await self._look_up()
+        default_deadline = (
+            None if _RESUME_RETRY.total_timeout is None else time.monotonic() + _RESUME_RETRY.total_timeout
+        )
+        if deadline is not None and default_deadline is not None:
+            effective_deadline: float | None = min(deadline, default_deadline)
+        else:
+            effective_deadline = deadline if deadline is not None else default_deadline
+        while True:
+            req = api_pb2.SxSandboxResumeRequest(sx_id=self.sandbox_id, after_generation=after_generation)
+            retry = _RESUME_RETRY
+            if effective_deadline is not None:
+                remaining = max(0.0, effective_deadline - time.monotonic())
+                retry = dataclasses.replace(_RESUME_RETRY, total_timeout=remaining)
+            try:
+                resp = await client._stub.SxSandboxResume(req, metadata=await auth_metadata(client), retry=retry)
+            except ConflictError:
+                # A terminated Sandbox can't be resumed. Preserve the original error if the status lookup itself fails.
+                with suppress(Exception):
+                    await self._look_up()
+                self._check_not_terminated()
+                raise
+            self._apply_metadata(resp.sandbox, resume=True)
             self._check_not_terminated()
-            raise
-        await self._apply_metadata(resp.sandbox, resume=True)
-        self._check_not_terminated()
-        if not self._current_session or self._session_expired:
-            raise SandboxPaused(_PAUSED_MESSAGE)
+            outcome = resp.WhichOneof("outcome")
+            if outcome == "access":
+                await self._adopt_access(resp.access)
+                return
+            if outcome == "wait_start":
+                remaining_wait = None if effective_deadline is None else max(0.0, effective_deadline - time.monotonic())
+                access = await self._wait_start(
+                    resp.wait_start.generation, timeout=remaining_wait, raise_on_stopped_error=True
+                )
+                await self._adopt_access(access)
+                return
+            if outcome == "wait_resume":
+                if effective_deadline is not None and time.monotonic() >= effective_deadline:
+                    raise TimeoutError(f"Timed out waiting to resume persistent Sandbox {self.sandbox_id}.")
+                delay = _poll_sleep_secs(resp.wait_resume, effective_deadline, default=_DEFAULT_WAIT_RESUME_DELAY)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                continue
+            raise ServiceError(f"SxSandboxResume returned unexpected outcome {outcome!r}")
 
     def ensure_attached(self) -> None:
         if self._closed:
@@ -512,7 +854,8 @@ class SandboxImplPersistent:
         return LogsFilters(sandbox_id=self.sandbox_id)
 
     async def get_exit_snapshot(self, timeout: float | None) -> _Image:
-        # Wait for termination to identify the session whose snapshot to request.
+        # Wait for termination to identify the final generation whose snapshot to request.
+        poll_helper = ExitSnapshotPoll(self.sandbox_id, timeout)
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             await self.poll()
@@ -522,14 +865,21 @@ class SandboxImplPersistent:
             if deadline is not None:
                 delay = min(delay, deadline - time.monotonic())
                 if delay <= 0:
-                    raise ExitSnapshotPoll(self.sandbox_id, timeout).timeout_error()
+                    raise poll_helper.timeout_error()
             await asyncio.sleep(delay)
-        if not self._current_session:
+        generation = self._metadata.generation if self._metadata is not None else 0
+        if generation <= 0:
             raise InvalidError(
                 f"Persistent Sandbox {self.sandbox_id} has no exit snapshot: it was terminated without a session."
             )
         remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-        return await self._current_session.get_exit_snapshot(remaining)
+        stopped = await self._wait_stop(generation, timeout=remaining, timeout_error=poll_helper.timeout_error)
+        if stopped.HasField("exit_snapshot_image_id") and stopped.exit_snapshot_image_id:
+            client = await self._get_client()
+            return _Image._new_hydrated(stopped.exit_snapshot_image_id, client, None)
+        if stopped.HasField("error") and stopped.error:
+            raise SnapshotCreationError(stopped.error)
+        raise SnapshotCreationError(f"Persistent Sandbox {self.sandbox_id} has no exit snapshot.")
 
     async def snapshot_memory(self) -> _SandboxSnapshot:
         raise NotImplementedError("Memory snapshots aren't supported for persistent Sandboxes.")
@@ -568,7 +918,16 @@ class SandboxImplPersistent:
         return api_pb2.SandboxCreateConnectTokenResponse(url=resp.url, token=resp.token)
 
     async def wait_until_ready(self, timeout: int) -> None:
-        return await self._session_operation(lambda session: session.wait_until_ready(timeout))
+        deadline = time.monotonic() + float(timeout)
+
+        async def wait_ready(_session: SandboxImplV2) -> None:
+            while True:
+                remaining = max(0.0, deadline - time.monotonic())
+                access = await self._wait_start(self._session_generation, wait_until_ready=True, timeout=remaining)
+                if await self._adopt_access(access):
+                    return
+
+        await self._session_operation(wait_ready, deadline=deadline)
 
     async def set_network_access(self, network_access: api_pb2.NetworkAccess) -> None:
         raise NotImplementedError("Updating network access isn't supported for persistent Sandboxes yet.")
@@ -623,30 +982,30 @@ class SandboxImplPersistent:
     async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
         # A sidecar container doesn't carry over to a replacement session.
         session_bound = bool(request.container_id)
-        session = await self._session_for_work(session_bound=session_bound)
-        for resumes_left in reversed(range(_MAX_RESUMES_PER_OPERATION + 1)):
-            router = None
-            try:
-                request.task_id, router = await command_router(session, raise_if_task_complete=True)
-                await router.exec_start(request)
-                return router
-            except Exception as exc:
-                # The session said that it never started this request, so another session can safely run it.
-                not_started = _has_shutting_down_marker(exc) or request_not_started(getattr(exc, "_grpc_details", None))
-                resource_missing = isinstance(exc, NotFoundError)  # Can also be a missing Secret on a running session.
-                connection_never_opened = isinstance(exc, ROUTER_CONNECT_ERRORS)
-                transport_error = _is_transport_error(exc)
-                router_setup_failed = router is None and (isinstance(exc, ConflictError) or transport_error)
+        router_opened = False
 
-                if not_started or resource_missing or connection_never_opened or router_setup_failed:
-                    if not resumes_left:
-                        raise
-                    session = await self._session_after_error(session, exc, session_bound=session_bound)
-                    continue
-                if transport_error:
-                    exc.add_note("The exec may already have started on this session.")
-                raise
-        raise AssertionError("unreachable")
+        async def run_start(session: SandboxImplV2) -> TaskCommandRouterClient:
+            nonlocal router_opened
+            router_opened = False
+            request.task_id, router = await command_router(session, raise_if_task_complete=True)
+            router_opened = True
+            await router.exec_start(request)
+            return router
+
+        def can_retry(exc: Exception) -> bool:
+            # The session said that it never started this request, so another session can safely run it.
+            not_started = _has_shutting_down_marker(exc) or request_not_started(getattr(exc, "_grpc_details", None))
+            resource_missing = isinstance(exc, NotFoundError)  # Can also be a missing Secret on a running session.
+            connection_never_opened = isinstance(exc, ROUTER_CONNECT_ERRORS)
+            transport_error = _is_transport_error(exc)
+            router_setup_failed = not router_opened and (isinstance(exc, ConflictError) or transport_error)
+            if not_started or resource_missing or connection_never_opened or router_setup_failed:
+                return True
+            if transport_error:
+                exc.add_note("The exec may already have started on this session.")
+            return False
+
+        return await self._session_operation(run_start, session_bound=session_bound, can_retry=can_retry)
 
     # Sidecar containers
 
