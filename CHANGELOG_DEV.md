@@ -13,3 +13,5 @@ Draft releases notes should be added as part of the PR introducing the change. D
 ## JS
 
 ## Go
+
+- Added `Volume.IterDir()` and `Volume.ListDir()` to list the files in a Volume.

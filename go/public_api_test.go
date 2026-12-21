@@ -212,6 +212,7 @@ var excludedTypes = map[string]string{
 	"FileWatchEventType":       "string enum, no public methods",
 	"FileWatchEvent":           "data type, no public methods",
 	"VolumeMountOptionsParams": "configuration value type",
+	"FileEntry":                "data type, no public methods",
 	"LogEntry":                 "data type, no public methods",
 	"LogSource":                "string enum, no public methods",
 }

@@ -4,10 +4,12 @@ package grpcmock
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
 	modal "github.com/modal-labs/modal-client/go"
@@ -24,6 +26,8 @@ type MockClient struct {
 	mu sync.Mutex
 	// methodHandlerQueues maps short RPC names to FIFO queues of handlers.
 	methodHandlerQueues map[string][]unaryHandler
+	// streamContexts holds the context of each server-streaming call, in call order.
+	streamContexts []context.Context
 }
 
 // NewMockClient creates a Modal client with mock backends for testing.
@@ -69,6 +73,34 @@ func HandleUnary[Req proto.Message, Resp proto.Message](m *MockClient, rpc strin
 	m.methodHandlerQueues[name] = append(q, wrapped)
 }
 
+// HandleServerStream registers a typed handler for a server-streaming RPC, e.g. "/VolumeListFiles2".
+// The stream delivers the handler's responses in order, then its error, if any.
+func HandleServerStream[Req proto.Message, Resp proto.Message](m *MockClient, rpc string, handler func(Req) ([]Resp, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	name := shortName(rpc)
+	wrapped := unaryHandler(func(in proto.Message) (proto.Message, error) {
+		req, ok := any(in).(Req)
+		if !ok {
+			return nil, fmt.Errorf("grpcmock: request type mismatch for %s: expected %T, got %T", name, *new(Req), in)
+		}
+		responses, err := handler(req)
+		messages := make([]proto.Message, len(responses))
+		for i, resp := range responses {
+			messages[i] = resp
+		}
+		return &streamResponses{messages: messages}, err
+	})
+	m.methodHandlerQueues[name] = append(m.methodHandlerQueues[name], wrapped)
+}
+
+// StreamContexts returns the context of each server-streaming call made so far, in call order.
+func (m *MockClient) StreamContexts() []context.Context {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]context.Context(nil), m.streamContexts...)
+}
+
 // AssertExhausted errors unless all registered mock expectations have been consumed.
 func (m *MockClient) AssertExhausted() error {
 	m.mu.Lock()
@@ -109,9 +141,60 @@ func (c *mockClientConn) Invoke(ctx context.Context, method string, in, out any,
 	return nil
 }
 
-// NewStream returns an error because streaming RPCs are not supported yet.
+// NewStream implements grpc.ClientConnInterface.NewStream for server-streaming RPCs.
 func (c *mockClientConn) NewStream(ctx context.Context, desc *grpc.StreamDesc, method string, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	return nil, fmt.Errorf("grpcmock: streaming not implemented for %s", shortName(method))
+	if desc.ClientStreams {
+		return nil, fmt.Errorf("grpcmock: client streaming not implemented for %s", shortName(method))
+	}
+	handler, err := c.dequeueNextHandler(shortName(method))
+	if err != nil {
+		return nil, err
+	}
+	c.mock.mu.Lock()
+	c.mock.streamContexts = append(c.mock.streamContexts, ctx)
+	c.mock.mu.Unlock()
+	return &mockServerStream{ctx: ctx, handler: handler}, nil
+}
+
+type mockServerStream struct {
+	ctx       context.Context
+	handler   unaryHandler
+	responses []proto.Message
+	err       error
+}
+
+func (s *mockServerStream) Header() (metadata.MD, error) { return nil, nil }
+func (s *mockServerStream) Trailer() metadata.MD         { return nil }
+func (s *mockServerStream) CloseSend() error             { return nil }
+func (s *mockServerStream) Context() context.Context     { return s.ctx }
+
+func (s *mockServerStream) SendMsg(m any) error {
+	resp, err := s.handler(m.(proto.Message))
+	if resp != nil {
+		s.responses = resp.(*streamResponses).messages
+	}
+	s.err = err
+	return nil
+}
+
+func (s *mockServerStream) RecvMsg(m any) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if len(s.responses) == 0 {
+		if s.err != nil {
+			return s.err
+		}
+		return io.EOF
+	}
+	proto.Merge(m.(proto.Message), s.responses[0])
+	s.responses = s.responses[1:]
+	return nil
+}
+
+type streamResponses struct {
+	proto.Message
+	messages []proto.Message
 }
 
 func (c *mockClientConn) dequeueNextHandler(method string) (unaryHandler, error) {

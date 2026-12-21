@@ -2,7 +2,12 @@ package modal
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"iter"
+	"strings"
+	"time"
 
 	pb "github.com/modal-labs/modal-client/go/proto/modal_proto"
 	"google.golang.org/grpc/codes"
@@ -24,6 +29,8 @@ type Volume struct {
 	Name            string
 	mountOptions    resolvedVolumeMountOptions
 	cancelEphemeral context.CancelFunc
+	client          *Client
+	version         pb.VolumeFsVersion
 }
 
 // resolvedVolumeMountOptions is the resolved mount configuration stored on a Volume.
@@ -115,7 +122,12 @@ func (s *volumeServiceImpl) FromName(ctx context.Context, name string, params *V
 	}
 
 	s.client.logger.DebugContext(ctx, "Retrieved Volume", "volume_id", resp.GetVolumeId(), "volume_name", name)
-	return &Volume{VolumeID: resp.GetVolumeId(), Name: name, cancelEphemeral: nil}, nil
+	return &Volume{
+		VolumeID: resp.GetVolumeId(),
+		Name:     name,
+		client:   s.client,
+		version:  normalizeVolumeVersion(resp.GetMetadata().GetVersion()),
+	}, nil
 }
 
 func normalizeVolumeVersion(version pb.VolumeFsVersion) pb.VolumeFsVersion {
@@ -146,6 +158,8 @@ func (v *Volume) WithMountOptions(options *VolumeMountOptionsParams) *Volume {
 		Name:            v.Name,
 		mountOptions:    merged,
 		cancelEphemeral: v.cancelEphemeral,
+		client:          v.client,
+		version:         v.version,
 	}
 }
 
@@ -187,6 +201,8 @@ func (s *volumeServiceImpl) Ephemeral(ctx context.Context, params *VolumeEphemer
 	return &Volume{
 		VolumeID:        resp.GetVolumeId(),
 		cancelEphemeral: cancel,
+		client:          s.client,
+		version:         normalizeVolumeVersion(resp.GetMetadata().GetVersion()),
 	}, nil
 }
 
@@ -234,4 +250,126 @@ func (s *volumeServiceImpl) Delete(ctx context.Context, name string, params *Vol
 
 	s.client.logger.DebugContext(ctx, "Deleted Volume", "volume_name", name, "volume_id", volume.VolumeID)
 	return nil
+}
+
+// FileEntry is a file or directory entry listed from a Volume.
+type FileEntry struct {
+	Path  string
+	Type  FileType
+	Mtime time.Time // whole seconds
+	Size  uint64    // bytes
+}
+
+// VolumeIterDirParams are options for Volume.IterDir.
+type VolumeIterDirParams struct {
+	Recursive bool
+}
+
+// VolumeListDirParams are options for Volume.ListDir.
+type VolumeListDirParams struct {
+	Recursive bool
+}
+
+// IterDir iterates over the entries under a path in the Volume.
+//
+// A directory path lists the entries in that directory, and a file path lists only that file.
+// With Recursive, it lists all files and directories under the path.
+func (v *Volume) IterDir(ctx context.Context, path string, params *VolumeIterDirParams) iter.Seq2[FileEntry, error] {
+	if params == nil {
+		params = &VolumeIterDirParams{}
+	}
+
+	return func(yield func(FileEntry, error) bool) {
+		// Cancelling ends the call when the caller stops iterating early.
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		recv, err := v.listFiles(ctx, path, params.Recursive)
+		for err == nil {
+			var entries []*pb.FileEntry
+			entries, err = recv()
+			for _, entry := range entries {
+				if !yield(FileEntry{
+					Path:  entry.GetPath(),
+					Type:  volumeFileType(entry.GetType()),
+					Mtime: time.Unix(int64(entry.GetMtime()), 0),
+					Size:  entry.GetSize(),
+				}, nil) {
+					return
+				}
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if st, ok := status.FromError(err); ok && st.Code() == codes.NotFound {
+			err = NotFoundError{st.Message()}
+		}
+		yield(FileEntry{}, err)
+	}
+}
+
+func volumeFileType(t pb.FileEntry_FileType) FileType {
+	switch t {
+	case pb.FileEntry_FILE:
+		return FileTypeFile
+	case pb.FileEntry_DIRECTORY:
+		return FileTypeDirectory
+	case pb.FileEntry_SYMLINK:
+		return FileTypeSymlink
+	case pb.FileEntry_FIFO:
+		return FileTypeFIFO
+	case pb.FileEntry_SOCKET:
+		return FileTypeSocket
+	default:
+		return FileTypeUnspecified
+	}
+}
+
+// ListDir lists the entries under a path in the Volume. See IterDir.
+func (v *Volume) ListDir(ctx context.Context, path string, params *VolumeListDirParams) ([]FileEntry, error) {
+	if params == nil {
+		params = &VolumeListDirParams{}
+	}
+
+	var entries []FileEntry
+	for entry, err := range v.IterDir(ctx, path, &VolumeIterDirParams{Recursive: params.Recursive}) {
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
+}
+
+func (v *Volume) listFiles(ctx context.Context, path string, recursive bool) (func() ([]*pb.FileEntry, error), error) {
+	if v.client == nil {
+		return nil, InvalidError{Exception: "Volume must come from client.Volumes to list its files"}
+	}
+	if strings.HasSuffix(path, "*") {
+		return nil, InvalidError{Exception: "Glob patterns are not supported; remove the `*` suffix and set Recursive instead"}
+	}
+
+	if v.version == pb.VolumeFsVersion_VOLUME_FS_VERSION_V2 {
+		stream, err := v.client.cpClient.VolumeListFiles2(ctx, pb.VolumeListFiles2Request_builder{
+			VolumeId: v.VolumeID, Path: path, Recursive: recursive,
+		}.Build())
+		if err != nil {
+			return nil, err
+		}
+		return func() ([]*pb.FileEntry, error) {
+			batch, err := stream.Recv()
+			return batch.GetEntries(), err
+		}, nil
+	}
+	stream, err := v.client.cpClient.VolumeListFiles(ctx, pb.VolumeListFilesRequest_builder{
+		VolumeId: v.VolumeID, Path: path, Recursive: recursive,
+	}.Build())
+	if err != nil {
+		return nil, err
+	}
+	return func() ([]*pb.FileEntry, error) {
+		batch, err := stream.Recv()
+		return batch.GetEntries(), err
+	}, nil
 }

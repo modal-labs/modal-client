@@ -55,9 +55,12 @@ func (rt *readErrTracker) Seek(offset int64, whence int) (int64, error) {
 type FileType string
 
 const (
-	FileTypeFile      FileType = "file"
-	FileTypeDirectory FileType = "directory"
-	FileTypeSymlink   FileType = "symlink"
+	FileTypeFile        FileType = "file"
+	FileTypeDirectory   FileType = "directory"
+	FileTypeSymlink     FileType = "symlink"
+	FileTypeFIFO        FileType = "fifo"
+	FileTypeSocket      FileType = "socket"
+	FileTypeUnspecified FileType = "unspecified"
 )
 
 // FileInfo holds metadata for a file, directory, or symlink in a Sandbox.
