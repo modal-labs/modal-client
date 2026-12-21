@@ -2,6 +2,24 @@
 
 ## Latest
 
+### 0.12.1 (2026-12-21)
+
+Sandboxes are now easier to observe and reconnect to:
+- The [`Sandbox.Status()`](/docs/sdk/go/latest/Sandbox#status) method returns a [`SandboxStatus`](/docs/sdk/go/latest/SandboxStatus) snapshot of the Sandbox's lifecycle: its state, why it terminated, its exit code, and the `IsRunning` and `TerminatedWithError` fields. It also works on detached Sandboxes.
+- The [`Sandbox.events`](/docs/sdk/js/latest/Sandbox#sandboxevents) namespace fetches (by time range) or tails exec, TCP, and HTTP activity inside a Sandbox.
+- You can reattach to a process started with [`Sandbox.Exec()`](/docs/sdk/go/latest/Sandbox#exec) by passing the ID from [`ContainerProcess.ProcessID()`](/docs/sdk/go/latest/ContainerProcess#processid) to [`Sandbox.Processes.Get()`](/docs/sdk/go/latest/Sandbox#processesget). Use tell() and seek() on its stdout and stderr readers to read or set their byte offset to resume reading where you left off.
+
+There are two new ways to authenticate the SDK without a long-lived Modal token:
+- OIDC identity token: set `MODAL_OIDC_TOKEN_FILE` and `MODAL_OIDC_TRUST_ID`. The SDK exchanges the token for an access token and renews it automatically.
+- Access token: set `MODAL_ACCESS_TOKEN` or pass `AccessToken` in [`ClientParams`](/docs/sdk/go/latest/Client#newclientwithoptions). The token is sent as-is and is not renewed.
+
+Other enhancements:
+- Trusted CA certificates can now be added with the `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR` environment variables, or in a `.modal.toml` profile.
+- [`Sandboxes.Create()`](/docs/sdk/go/latest/Sandbox#create), [`Sandbox.Exec()`](/docs/sdk/go/latest/Sandbox#exec), and [`Sandbox.Filesystem`](/docs/sdk/go/latest/Sandbox#sandboxfilesystem) now accept absolute Windows drive-letter paths such as `C:\work` and `D:/work`.
+- `EncryptionKey` is now the field to use when creating ([`SnapshotDirectory()`](/docs/sdk/go/latest/Sandbox#snapshotdirectory)) or mounting ([`MountImage()`](/docs/sdk/go/latest/Sandbox#mountimage)) a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. `ExperimentalEncryptionKey` is deprecated.
+- [`Sandbox.SetTags()`](/docs/sdk/go/latest/Sandbox#settags) fails on a terminated Sandbox; any existing tags can still be read with [`GetTags()`](/docs/sdk/go/latest/Sandbox#gettags). `SetTags()` also fails for invalid tags.
+- [`OutboundRouteHTTPS`](/docs/sdk/go/latest/OutboundRouteHTTPS) header replacements now accept Secrets from [`Client.Secrets.FromMap`](/docs/sdk/go/latest/Secret#frommap), as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. These Secrets aren't supported on persistent Sandboxes, GPU or PTY Sandboxes.
+
 ### 0.12.0 (2026-12-01)
 
 - Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/go/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/go/latest/OutboundRoute) objects:

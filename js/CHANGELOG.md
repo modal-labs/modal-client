@@ -2,6 +2,27 @@
 
 ## Latest
 
+### 0.12.1 (2026-12-21)
+
+Sandboxes are now easier to observe and reconnect to:
+
+- The [`Sandbox.status()`](/docs/sdk/js/latest/Sandbox#status) method returns a [`SandboxStatus`](/docs/sdk/js/latest/SandboxStatus) snapshot of the Sandbox's lifecycle: its state, why it terminated, its exit code, and the `isRunning` and `terminatedWithError` fields. It also works on detached Sandboxes.
+- The [`Sandbox.events`](/docs/sdk/js/latest/Sandbox#sandboxevents) namespace fetches (by time range) or tails exec, TCP, and HTTP activity inside a Sandbox.
+- You can reattach to a process started with [`Sandbox.exec()`](/docs/sdk/js/latest/Sandbox#exec) by passing the ID from [`ContainerProcess.processId`](/docs/sdk/js/latest/ContainerProcess) to [`Sandbox.processes.get()`](/docs/sdk/js/latest/Sandbox#processesget). Use tell() and seek() on its stdout and stderr readers to read or set their byte offset to resume reading where you left off.
+
+There are two new ways to authenticate the SDK without a long-lived Modal token:
+
+- OIDC identity token: set `MODAL_OIDC_TOKEN_FILE` and `MODAL_OIDC_TRUST_ID`. The SDK exchanges the token for an access token and renews it automatically.
+- Access token: set `MODAL_ACCESS_TOKEN` or pass the `accessToken` option to the [`ModalClient`](/docs/sdk/js/latest/ModalClient#constructor) constructor. The token is sent as-is and is not renewed.
+
+Other enhancements:
+
+- Trusted CA certificates can now be added with the `MODAL_EXTRA_CA_CERT_FILE` or `MODAL_EXTRA_CA_CERT_DIR` environment variables, or in a `.modal.toml` profile.
+- [`client.sandboxes.create()`](/docs/sdk/js/latest/Sandbox#create), [`Sandbox.exec()`](/docs/sdk/js/latest/Sandbox#exec), and [`Sandbox.filesystem`](/docs/sdk/js/latest/Sandbox#sandboxfilesystem) now accept absolute Windows drive-letter paths such as `C:\work` and `D:/work`.
+- `encryptionKey` is now the option for creating ([`snapshotDirectory()`](/docs/sdk/js/latest/Sandbox#snapshotdirectory)) or mounting ([`mountImage()`](/docs/sdk/js/latest/Sandbox#mountimage)) a directory snapshot with a customer-supplied key on a Sandbox or Sidecar. `experimentalEncryptionKey` is deprecated.
+- [`Sandbox.setTags()`](/docs/sdk/js/latest/Sandbox#settags) fails on a terminated Sandbox; any existing tags can still be read with [`getTags()`](/docs/sdk/js/latest/Sandbox#gettags). `setTags()` also throws [`InvalidError`](/docs/sdk/js/latest/Errors#invaliderror) for invalid tags.
+- [`OutboundRoute.https()`](/docs/sdk/js/latest/OutboundRoute#https) header replacements now accept Secrets from [`client.secrets.fromObject()`](/docs/sdk/js/latest/Secret#fromobject), as well as named ones. Their values are sent with the outbound policy and aren't stored, and the Sandbox's code still can't read them. These Secrets aren’t supported on persistent Sandboxes, GPU or PTY Sandboxes.
+
 ### 0.12.0 (2026-12-01)
 
 - Sandboxes now support fine-grained [control over network egress](/docs/guide/sandbox-networking#outbound-access-control) via [`OutboundPolicy`](/docs/sdk/js/latest/OutboundPolicy) and [`OutboundRoute`](/docs/sdk/js/latest/OutboundRoute) objects:
