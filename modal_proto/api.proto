@@ -30,6 +30,27 @@ enum AppDisconnectReason {
   APP_DISCONNECT_REASON_REMOTE_EXCEPTION = 5;
 }
 
+enum AppRunEntrypointType {
+  APP_RUN_ENTRYPOINT_TYPE_UNSPECIFIED = 0;
+  APP_RUN_ENTRYPOINT_TYPE_REMOTE_ENTRYPOINT = 1;
+}
+
+// A Run has its own lifecycle, independent of the App's deployment.
+enum AppRunState {
+  APP_RUN_STATE_UNSPECIFIED = 0;
+  APP_RUN_STATE_INITIALIZING = 1;
+  APP_RUN_STATE_RUNNING = 2;
+  APP_RUN_STATE_STOPPING = 3;
+  APP_RUN_STATE_STOPPED = 4;
+}
+
+enum AppRunStoppedReason {
+  APP_RUN_STOPPED_REASON_UNSPECIFIED = 0;
+  APP_RUN_STOPPED_REASON_COMPLETED = 1;
+  APP_RUN_STOPPED_REASON_CANCELLED = 2;
+  APP_RUN_STOPPED_REASON_TIMEOUT = 3;
+}
+
 // NOTE: make sure to update the frontend if we add a new state here
 // https://github.com/modal-labs/modal/blob/main/frontend/src/routes/(dashboard)/%5B%5Bworkspace%5D%5D/apps/+page.svelte#L95
 enum AppState {
@@ -60,6 +81,9 @@ enum AppState {
 
   // App is derived from another workspace. Acts as a static, immutable group of functions.
   APP_STATE_DERIVED = 9 [deprecated=true];
+
+  // The App has no deployment but has had a Run at some point.
+  APP_STATE_UNDEPLOYED = 10;
 }
 
 enum AppStopSource {
