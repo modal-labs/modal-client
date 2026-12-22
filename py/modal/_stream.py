@@ -347,20 +347,22 @@ class _StreamManager:
 
         Examples:
             ```python notest
-            streams = modal._stream.Stream.objects.list()
+            from modal._stream import Stream
+
+            streams = Stream.objects.list()
             print([s.name for s in streams])
             ```
 
             Streams will be retrieved from the active environment, or another one can be specified:
 
             ```python notest
-            dev_streams = modal._stream.Stream.objects.list(environment_name="dev")
+            dev_streams = Stream.objects.list(environment_name="dev")
             ```
 
             It's also possible to limit the number of results and to filter by name:
 
             ```python notest
-            streams = modal._stream.Stream.objects.list(max_objects=10, prefix="chat-")
+            streams = Stream.objects.list(max_objects=10, prefix="chat-")
             ```
         """
         if max_objects is not None and max_objects < 0:
@@ -412,7 +414,9 @@ class _StreamManager:
 
         Examples:
             ```python notest
-            modal._stream.Stream.objects.delete("my-stream")
+            from modal._stream import Stream
+
+            Stream.objects.delete("my-stream")
             ```
         """
         stream = _Stream.from_name(name, environment_name=environment_name, client=client)
@@ -439,9 +443,9 @@ class _Stream:
     **Usage**
 
     ```python notest
-    import modal
+    from modal._stream import Stream
 
-    stream = modal._stream.Stream.from_name("my-stream", create_if_missing=True)
+    stream = Stream.from_name("my-stream", create_if_missing=True)
     stream.append({"role": "user", "content": "hi"}, idempotency_key="turn-1")
     for entry in stream.read(follow=True):
         print(entry.seq, entry.value)
