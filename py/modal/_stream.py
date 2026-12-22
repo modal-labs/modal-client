@@ -53,6 +53,8 @@ MAX_CONCURRENT_UPLOADS = 4
 # Serialized bytes one handle holds for uploads in flight; a new upload waits while this many are held, so a
 # value larger than this uploads with little else and memory stays near the budget plus one value.
 UPLOAD_BUDGET_BYTES = 64 * 1024 * 1024
+# The service's limit on an `append_many` idempotency key, checked here so a bad key fails before values upload.
+MAX_REQUEST_KEY_BYTES = 256
 # The service expires streams in an hourly pass, so a shorter retention would not be honored.
 MIN_RETENTION = timedelta(hours=1)
 # Tokens cannot be revoked, so the service caps their lifetime to bound what a leaked one exposes.
@@ -97,6 +99,7 @@ WRITER_MAX_BATCH = 100
 @dataclass(frozen=True)
 class StreamInfo:
     """A Stream's state: `last_seq` is the sequence number of its latest entry, or 0 while it is empty, and
+    `first_seq` is where a read without `start` begins, which `trim` moves forward.
     `metadata` is what the Stream was created with. It is empty if you only have write access to a sensitive Stream."""
 
     name: str
@@ -106,6 +109,7 @@ class StreamInfo:
     last_written_at: datetime
     expires_at: datetime | None
     metadata: Mapping[str, str] = field(default_factory=dict, hash=False)
+    first_seq: int = 1
 
 
 # Synchronicity emits the dataclass default as `<factory>`, which is invalid Python in a generated stub.
@@ -144,7 +148,8 @@ class StreamToken:
 
 
 class IdempotencyConflict(ConflictError):
-    """An idempotency key was reused with a different value; `seq` is where the original value landed."""
+    """An idempotency key was reused with different values; `seq` is where the original value, or the first
+    of the original values, landed."""
 
     idempotency_key: str | None
     seq: int | None
@@ -153,6 +158,16 @@ class IdempotencyConflict(ConflictError):
         super().__init__(message)
         self.idempotency_key = idempotency_key
         self.seq = seq
+
+
+class StreamTrimmedError(Error):
+    """The entries asked for were dropped by `Stream.trim`; `first_seq` is the first entry the stream kept."""
+
+    first_seq: int | None
+
+    def __init__(self, message: str, *, first_seq: int | None = None):
+        super().__init__(message)
+        self.first_seq = first_seq
 
 
 @dataclass(frozen=True)
@@ -244,10 +259,20 @@ def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
         return _Transient(message)
     if status == 409:
         if code == "idempotency_conflict":
-            return IdempotencyConflict(message, idempotency_key=err.get("op_id"), seq=err.get("seq"))
+            key = err.get("op_id") or err.get("request_id")
+            return IdempotencyConflict(message, idempotency_key=key, seq=err.get("seq"))
         return {"already_exists": AlreadyExistsError, "fenced": _Fenced}.get(code, ConflictError)(message)
+    if status == 416 and code == "trimmed":
+        return StreamTrimmedError(message, first_seq=err.get("first_seq"))
     errors = {400: InvalidError, 413: InvalidError, 401: AuthError, 403: PermissionDeniedError, 404: NotFoundError}
     return errors.get(status, NotFoundError if status == 410 else ServiceError)(message)
+
+
+def _read_stop(first: int, end: int | None, limit: int | None) -> int | None:
+    """The sequence number a read from `first` stops before: `end`, or `limit` entries on if sooner."""
+    if limit is None:
+        return end
+    return first + limit if end is None else min(end, first + limit)
 
 
 def _serialize(value: Any) -> bytes:
@@ -299,6 +324,7 @@ def _info(name: str, run: dict[str, Any]) -> StreamInfo:
         metadata={k: v for k, v in raw_meta.items() if isinstance(k, str) and isinstance(v, str)}
         if isinstance(raw_meta, Mapping)
         else {},
+        first_seq=int(run.get("first_seq", 1)),
     )
 
 
@@ -770,13 +796,40 @@ class _Stream:
         return (await self.append_many([value], idempotency_keys=keys))[0]
 
     async def append_many(
-        self, values: Iterable[Any], *, idempotency_keys: Sequence[str] | None = None
+        self,
+        values: Iterable[Any],
+        *,
+        idempotency_keys: Sequence[str] | None = None,
+        idempotency_key: str | None = None,
     ) -> list[AppendResult]:
         """Append several values in one request, in order; see `append`. If any key conflicts, none
-        of the values is written."""
+        of the values is written.
+
+        `idempotency_key` is one key for the whole call, in place of `idempotency_keys`: repeating the call
+        returns the original results with `deduped=True`, and a different number of values or any changed
+        value raises `IdempotencyConflict`. It never matches a key given per value, including `append`'s
+        `idempotency_key`, and the entries it writes read back with keys derived from it.
+        """
+        if isinstance(idempotency_keys, str):
+            raise InvalidError(
+                "`idempotency_keys` takes one key per value; pass one key for the call as `idempotency_key`."
+            )
+        if idempotency_key is not None and not isinstance(idempotency_key, str):
+            raise InvalidError("`idempotency_key` must be a string.")
+        if idempotency_key is not None and idempotency_keys is not None:
+            raise InvalidError("Pass `idempotency_key` or `idempotency_keys`, not both.")
         values = list(values)
+        if idempotency_key is not None and not values:
+            raise InvalidError("`idempotency_key` needs at least one value.")
+        if idempotency_key is not None and not 1 <= len(idempotency_key.encode()) <= MAX_REQUEST_KEY_BYTES:
+            raise InvalidError(f"`idempotency_key` must be 1 to {MAX_REQUEST_KEY_BYTES} bytes of UTF-8.")
         if not values:
             return []
+        if idempotency_key is not None:
+            payloads = await asyncio.gather(*(self._payload(value) for value in values))
+            events = [{"kind": "value", **payload} for payload in payloads]
+            out = await self._write("/append", {"request_id": idempotency_key, "events": events})
+            return [AppendResult(int(r["seq"]), bool(r.get("deduped"))) for r in out["results"]]
         if idempotency_keys is None:
             idempotency_keys = [uuid.uuid4().hex for _ in values]
         elif len(idempotency_keys) != len(values):
@@ -800,8 +853,8 @@ class _Stream:
         return _info(self.name, json.loads(data))
 
     async def __getitem__(self, seq: int) -> Entry:
-        """The entry at sequence number `seq`; raises `IndexError` past the end of the stream. Use `read` for
-        a range of entries."""
+        """The entry at sequence number `seq`; raises `IndexError` past the end of the stream and
+        `StreamTrimmedError` before its first kept entry. Use `read` for a range of entries."""
         if not isinstance(seq, int):
             raise TypeError("Streams are indexed by sequence number; use `read` for a range of entries.")
         if seq < 1:
@@ -816,15 +869,16 @@ class _Stream:
 
     async def read(
         self,
-        start: int = 1,
+        start: int | None = None,
         *,
         follow: bool = False,
         end: int | None = None,
         limit: int | None = None,
         wait: bool = False,
     ) -> AsyncGenerator[Entry, None]:
-        """Iterate over the stream's entries from sequence number `start`, stopping before sequence number
-        `end` or after `limit` entries.
+        """Iterate over the stream's entries from sequence number `start`, or from its first kept entry,
+        stopping before sequence number `end` or after `limit` entries. Reading entries that `trim` dropped
+        raises `StreamTrimmedError`, including entries dropped while the read waits or follows.
 
         With `wait=True`, a read that finds no entries waits up to 30 seconds for the first one, in a single
         request, and yields nothing if none arrives in that time or the stream is sealed.
@@ -836,21 +890,29 @@ class _Stream:
             raise InvalidError("`wait` applies only without `follow`, which already waits for new entries.")
         if limit is not None and limit < 1:
             raise InvalidError("`limit` must be at least 1.")
-        first = max(start, 1)
-        stop = end
-        if limit is not None:
-            stop = first + limit if stop is None else min(stop, first + limit)
+        if start == 0:
+            # A start of 0 means sequence number 1, so on a trimmed stream it raises like any earlier start.
+            start = 1
+        first = 1 if start is None else max(start, 1)
+        # Without `start`, `limit` counts from the first entry kept, which the read learns from its first response.
+        stop = end if start is None else _read_stop(first, end, limit)
         async with self._lock:
             await self._create_locked()
         if stop is not None and stop <= first:
             return
-        entries = self._follow(start, stop) if follow else self._replay(start, stop, wait)
+        entries = self._follow(start, stop, limit) if follow else self._replay(start, stop, limit, wait)
         async for entry in entries:
             yield entry
 
-    async def _replay(self, start: int, stop: int | None, wait: bool) -> AsyncGenerator[Entry, None]:
+    async def _replay(
+        self, start: int | None, stop: int | None, limit: int | None, wait: bool
+    ) -> AsyncGenerator[Entry, None]:
         while True:
-            params: dict[str, Any] = {"from_seq": start, "limit": READ_PAGE_SIZE}
+            params: dict[str, Any] = {"limit": READ_PAGE_SIZE}
+            if start is not None:
+                params["from_seq"] = start
+            elif limit is not None:
+                params["limit"] = min(limit, READ_PAGE_SIZE)
             if stop is not None:
                 params["to_seq"] = stop - 1
             if wait:
@@ -864,18 +926,27 @@ class _Stream:
             events = [json.loads(line) for line in data.splitlines() if line.strip()]
             for event in events:
                 yield await self._resolve(event)
+            if start is None and events:
+                stop = _read_stop(int(events[0]["seq"]), stop, limit)
             # Only the first page waits; the rest of the range is read as far as it has been written.
             start, wait = int(headers["x-dlog-next-seq"]), False
             if not events or start > int(headers["x-dlog-head-seq"]) or start == stop:
                 return
 
-    async def _follow(self, start: int, stop: int | None) -> AsyncGenerator[Entry, None]:
+    async def _follow(self, start: int | None, stop: int | None, limit: int | None) -> AsyncGenerator[Entry, None]:
         import aiohttp
 
+        if start is None:
+            # Fixed before connecting so a concurrent trim raises instead of skipping entries.
+            run_data, _ = await self._call("GET", self._path)
+            start = int(json.loads(run_data).get("first_seq", 1))
+            stop = _read_stop(start, stop, limit)
+            if stop is not None and start >= stop:
+                return
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=REQUEST_TIMEOUT_S, sock_read=FOLLOW_IDLE_TIMEOUT_S)
         failures, deadline, renewed = 0, 0.0, False
         while True:
-            params = {"follow": "true", "from_seq": start}
+            params: dict[str, Any] = {"follow": "true", "from_seq": start}
             headers = await self._headers()
             token = self._token
             try:
@@ -895,10 +966,13 @@ class _Stream:
                             raise _error_for(
                                 int(err.get("status", 500)), json.dumps({"error": err}).encode(), self.name
                             )
-                        entry = await self._resolve(json.loads(data))
+                        raw = json.loads(data)
+                        if stop is not None and int(raw["seq"]) >= stop:
+                            return
+                        entry = await self._resolve(raw)
                         start, failures, renewed = entry.seq + 1, 0, False
                         yield entry
-                        if start == stop:
+                        if stop is not None and start >= stop:
                             return
             except AuthError:
                 if token is None or renewed or not await self._renew(token):
@@ -923,8 +997,8 @@ class _Stream:
         or all of them but a final `seal` by default, and continues independently from there.
 
         The fork reads those entries from this stream without copying them, and keeps them even if this
-        stream is deleted or expires. `retention` applies to the fork as in `Stream.from_name`; without
-        it the fork keeps this stream's retention.
+        stream is deleted or expires. Entries this stream has trimmed stay trimmed in the fork. `retention`
+        applies to the fork as in `Stream.from_name`; without it the fork keeps this stream's retention.
         """
         _check_name(name)
         _check_retention(retention)
@@ -953,6 +1027,21 @@ class _Stream:
     async def seal(self) -> int:
         """Close the stream to writers and return the sequence number of its final `seal` entry."""
         return int((await self._write("/seal", {}))["sealed_seq"])
+
+    async def trim(self, *, until: int) -> int:
+        """Drop the entries before sequence number `until` from reads and return the sequence number of the
+        first entry kept, where reads without `start` then begin; `until` is at most one past the latest entry.
+
+        Reading a dropped entry raises `StreamTrimmedError`, but appending with its idempotency key still
+        returns its original result. Trimming never renumbers entries, and an `until` before the first kept
+        entry changes nothing. It needs Modal credentials rather than an access token, and is sent only once,
+        so after a failure it may or may not have applied.
+        """
+        async with self._lock:
+            await self._create_locked()
+        # Not retried: a resent trim could drop entries from a stream re-created under the same name meanwhile.
+        data, _ = await self._call("POST", f"{self._path}/trim", {"until_seq": until}, retry=False)
+        return int(json.loads(data)["first_seq"])
 
     def writer(
         self,

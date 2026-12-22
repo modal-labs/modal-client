@@ -6,6 +6,7 @@ import gc
 import hashlib
 import json
 import os
+import pickle
 import pytest
 import threading
 import time
@@ -80,6 +81,12 @@ class FakeStreamsService:
         self.wait_timeout_s: float | None = None
         # Per follow request in order: an error status to send, or 0 to end the response with no entries.
         self.follow_script: list[int] = []
+        # Follows past `follow_script` set `follow_arrived`, then wait while `hold_follows` is set.
+        self.follow_arrived = asyncio.Event()
+        self.hold_follows: asyncio.Event | None = None
+        self.send_first_seq_header = True
+        # Advances `first_seq` on the next follow right after it writes its first entry.
+        self.trim_after_follow_entry: int | None = None
         # Creates, deletes and appends that apply and then answer 503, as if the response were lost.
         self.lose_write_responses = 0
         # An error status every listing answers with, if set.
@@ -97,6 +104,7 @@ class FakeStreamsService:
                 aiohttp.web.delete("/v1/runs/{run}", self.delete),
                 aiohttp.web.post("/v1/runs/{run}/append", self.append),
                 aiohttp.web.post("/v1/runs/{run}/seal", self.seal),
+                aiohttp.web.post("/v1/runs/{run}/trim", self.trim),
                 aiohttp.web.get("/v1/runs/{run}/events", self.events),
                 aiohttp.web.post("/v1/runs/{run}/tokens", self.mint_token),
                 aiohttp.web.post("/v1/tokens/refresh", self.refresh_token),
@@ -229,6 +237,7 @@ class FakeStreamsService:
     def _record_of(self, run):
         fields = {
             "gen": run["gen"],
+            "first_seq": run.get("first_seq", 1),
             "head_seq": len(run["events"]),
             "sealed": run["sealed"],
             "created_ts_us": 0,
@@ -251,6 +260,16 @@ class FakeStreamsService:
         if (run := self.runs.get(request.match_info["run"])) is None:
             return _error(404, "not_found")
         body = await request.json()
+        if (request_id := body.get("request_id")) is not None:
+            if any("op_id" in ev for ev in body["events"]):
+                return _error(400, "invalid_argument")
+            body["events"] = [{**ev, "op_id": f"dlog:req:{request_id}:{i}"} for i, ev in enumerate(body["events"])]
+            # A repeat must carry the original request's values, no more and no fewer.
+            original = [e for e in run["events"] if e["op_id"].rpartition(":")[0] == f"dlog:req:{request_id}"]
+            if original and [(e.get("value"), e.get("ref")) for e in original] != [
+                (ev.get("value"), ev.get("ref")) for ev in body["events"]
+            ]:
+                return _error(409, "idempotency_conflict", request_id=request_id, seq=original[0]["seq"])
         if not all(ev["op_id"] for ev in body["events"]):
             return _error(400, "invalid_argument")
         if any(len(json.dumps(ev.get("value"), separators=(",", ":")).encode()) > 64 * 1024 for ev in body["events"]):
@@ -333,12 +352,27 @@ class FakeStreamsService:
             self.changed.notify_all()
         return aiohttp.web.json_response({"sealed_seq": len(run["events"])})
 
+    async def trim(self, request):
+        if (run := self.runs.get(request.match_info["run"])) is None:
+            return _error(404, "not_found")
+        body = await request.json()
+        assert body.keys() == {"until_seq"}
+        if not 1 <= body["until_seq"] <= len(run["events"]) + 1:
+            return _error(400, "invalid_argument")
+        run["first_seq"] = max(run.get("first_seq", 1), body["until_seq"])
+        return self._maybe_lose(aiohttp.web.json_response({"first_seq": run["first_seq"]}))
+
     async def events(self, request):
         if (run := self.runs.get(request.match_info["run"])) is None:
             return _error(404, "not_found")
-        q, events = request.query, run["events"]
-        start = int(q.get("from_seq", 1))
+        if request.query.get("follow") == "true" and self.hold_follows is not None and not self.follow_script:
+            self.follow_arrived.set()
+            await self.hold_follows.wait()
+        q, events, floor = request.query, run["events"], run.get("first_seq", 1)
+        start = int(q.get("from_seq", 0)) or floor
         if q.get("follow") != "true":
+            if start < floor:
+                return _error(416, "trimmed", first_seq=floor)
             if q.get("wait") == "true" and start > len(events) and not run["sealed"]:
                 self.read_waiting.set()
                 with contextlib.suppress(TimeoutError):
@@ -349,7 +383,10 @@ class FakeStreamsService:
             page = events[start - 1 : stop if "to_seq" not in q else min(stop, int(q["to_seq"]))]
             headers = {"x-dlog-head-seq": str(len(events)), "x-dlog-next-seq": str(start + len(page))}
             return aiohttp.web.Response(text="".join(json.dumps(e) + "\n" for e in page), headers=headers)
-        resp = aiohttp.web.StreamResponse(headers={"content-type": "text/event-stream"})
+        headers = {"content-type": "text/event-stream"}
+        if self.send_first_seq_header:
+            headers["x-dlog-first-seq"] = str(floor)
+        resp = aiohttp.web.StreamResponse(headers=headers)
         await resp.prepare(request)
         if self.follow_script:
             if status := self.follow_script.pop(0):
@@ -360,9 +397,16 @@ class FakeStreamsService:
         sent = 0
         while True:
             while start <= len(events):
+                if start < (floor := run.get("first_seq", 1)):
+                    error = {"status": 416, "code": "trimmed", "message": "trimmed", "first_seq": floor}
+                    await resp.write(f"event: error\ndata: {json.dumps(error)}\n\n".encode())
+                    return resp
                 if sent == drop_after:
                     return resp
                 await resp.write(f"id: {start}\ndata: {json.dumps(events[start - 1])}\n\n".encode())
+                if self.trim_after_follow_entry is not None:
+                    run["first_seq"] = max(run.get("first_seq", 1), self.trim_after_follow_entry)
+                    self.trim_after_follow_entry = None
                 start, sent = start + 1, sent + 1
             if run["sealed"]:
                 await resp.write(b"event: sealed\ndata:\n\n")
@@ -459,6 +503,33 @@ async def test_append_many_dedupe(client, service):
         await stream.append_many.aio([{"n": 3}, {"n": 4}], idempotency_keys=["k3", "k3"])
     assert await stream.append_many.aio(v for v in [{"n": 5}]) == [AppendResult(3, False)]
 
+    # One key for a whole call, first sent under a stale lease: a repeat returns its results, and a different
+    # number of values conflicts at its first entry without writing.
+    service.runs["s"]["gen"] = 2
+    values = [{"n": 6}, {"n": 7}]
+    for deduped in (False, True):
+        results = await stream.append_many.aio(values, idempotency_key="req")
+        assert results == [AppendResult(4, deduped), AppendResult(5, deduped)]
+    with pytest.raises(IdempotencyConflict) as exc_info:
+        await stream.append_many.aio([*values, {"n": 8}], idempotency_key="req")
+    assert (exc_info.value.idempotency_key, exc_info.value.seq) == ("req", 4)
+    assert len(service.runs["s"]["events"]) == 5
+    # Both kinds of key at once, keys of 0 and 258 bytes, and keys of the wrong type raise before any upload.
+    large = ["x" * MAX_VALUE_BYTES, "y" * MAX_VALUE_BYTES]
+    bad_keys: list[tuple[Any, Any]] = [
+        (["k6", "k7"], "req"),
+        (None, ""),
+        (None, "é" * 129),
+        ("ab", None),
+        (None, ["a"]),
+    ]
+    for keys, key in bad_keys:
+        with pytest.raises(InvalidError):
+            await stream.append_many.aio(large, idempotency_keys=keys, idempotency_key=key)
+    assert not service.blobs
+    with pytest.raises(InvalidError, match="at least one"):
+        await stream.append_many.aio([], idempotency_key="req")
+
 
 @pytest.mark.asyncio
 async def test_fork(client, service, monkeypatch):
@@ -541,7 +612,7 @@ async def test_bounded_and_waited_reads(client, service):
         return [dict(r.query) for r in service.requests if r.path.endswith("/events")]
 
     assert [e.value async for e in stream.read.aio()] == ["a", "b", "c"]
-    assert reads() == [{"from_seq": "1", "limit": "1000"}]
+    assert reads() == [{"limit": "1000"}]
     for start, end, limit, values in [
         (1, None, 2, ["a", "b"]),
         (1, 3, None, ["a", "b"]),
@@ -762,6 +833,97 @@ async def test_unreachable_errors_redact_request_secrets(client, servicer, servi
         assert exc.__cause__ is None
         report = "".join(traceback.format_exception(exc))
         assert not any(s in report for s in (token, servicer.auth_token, "Authorization", "signature=fake"))
+
+
+@pytest.mark.asyncio
+async def test_trim(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    await stream.append_many.aio(["a", "b", "c", "d", "e"])
+
+    async def trim_during_follow(until: int, end: int | None = None) -> None:
+        service.follow_arrived, service.hold_follows = asyncio.Event(), asyncio.Event()
+        follower = asyncio.ensure_future(stream.read.aio(end=end, follow=True).__anext__())
+        try:
+            await service.follow_arrived.wait()
+            await stream.trim.aio(until=until)
+        finally:
+            service.hold_follows.set()
+            service.hold_follows = None
+        with pytest.raises(_stream.StreamTrimmedError) as exc_info:
+            await follower
+        assert pickle.loads(pickle.dumps(exc_info.value)).first_seq == until
+
+    # A trim is sent once, so a lost response surfaces for the caller to repeat.
+    service.lose_write_responses = 1
+    with pytest.raises(ServiceError):
+        await stream.trim.aio(until=3)
+    assert [r.path for r in service.requests].count("/v1/runs/s/trim") == 1
+    assert await stream.trim.aio(until=3) == 3
+    assert await stream.trim.aio(until=2) == 3
+    assert (await stream.info.aio()).first_seq == 3
+    with pytest.raises(InvalidError):
+        await stream.trim.aio(until=0)
+
+    # Reads without `start` begin at the first kept entry and count `limit` from it.
+    assert [e.seq async for e in stream.read.aio()] == [3, 4, 5]
+    assert [e.seq async for e in stream.read.aio(limit=2)] == [3, 4]
+    assert [e.seq async for e in stream.read.aio(limit=1, follow=True)] == [3]
+    service.send_first_seq_header = False
+    try:
+        async with asyncio.timeout(5):
+            service.follow_script = [0]
+            assert [e.seq async for e in stream.read.aio(limit=1, follow=True)] == [3]
+            assert [e.seq async for e in stream.read.aio(end=3, follow=True)] == []
+    finally:
+        service.send_first_seq_header = True
+    for read_trimmed in (
+        lambda: stream.read.aio(2).__anext__(),
+        lambda: stream.read.aio(0).__anext__(),
+        lambda: asyncio.to_thread(stream.__getitem__, 2),
+    ):
+        with pytest.raises(_stream.StreamTrimmedError) as exc_info:
+            await read_trimmed()
+        assert exc_info.value.first_seq == 3
+
+    # A follow that loses its connection before its first entry resumes where it began, even without the
+    # first-sequence header, so a trim before it reconnects raises with the new first entry.
+    for send_header, initial, trimmed_to in ((True, 3, 4), (False, 4, 5)):
+        del service.requests[:]
+        service.send_first_seq_header = send_header
+        service.follow_script = [0]
+        try:
+            await trim_during_follow(trimmed_to)
+        finally:
+            service.send_first_seq_header = True
+        follows = [dict(r.query) for r in service.requests if r.query.get("follow") == "true"]
+        assert follows == [{"follow": "true", "from_seq": str(initial)}] * 2
+
+    # On a stream trimmed to its end, a follow bounded below the first kept entry ends at once, and a waited
+    # read without `start` gets the next entry in one request.
+    await stream.trim.aio(until=6)
+    assert [e async for e in stream.read.aio(end=3, follow=True)] == []
+    del service.requests[:]
+    reader = asyncio.ensure_future(stream.read.aio(limit=1, wait=True).__anext__())
+    await service.read_waiting.wait()
+    await stream.append.aio("f")
+    assert (await reader).seq == 6
+    assert [dict(r.query) for r in service.requests if r.method == "GET"] == [{"limit": "1", "wait": "true"}]
+
+    # A trim after a headerless follow starts neither silently drops queued entries nor hides a trim error.
+    await stream.append_many.aio(["g", "h"])
+    service.send_first_seq_header = False
+    try:
+        async with asyncio.timeout(5):
+            service.trim_after_follow_entry = 7
+            assert [e.seq async for e in stream.read.aio(end=7, follow=True)] == [6]
+            service.trim_after_follow_entry = 8
+            assert [e.seq async for e in stream.read.aio(limit=1, follow=True)] == [7]
+            await trim_during_follow(9, end=9)
+    finally:
+        service.send_first_seq_header = True
+        service.trim_after_follow_entry = None
+        # Wakes the fake's handlers for the follows above that stopped early, which the test server waits for on exit.
+        await stream.seal.aio()
 
 
 @pytest.mark.asyncio
