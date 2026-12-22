@@ -3812,6 +3812,18 @@ def test_sandbox_exec_pty(app, servicer):
 
 
 @skip_non_subprocess
+def test_sandbox_exec_id(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    cp = sb._exec("true", exec_id="step-1")
+    assert cp.object_id == "ex-step-1"
+    assert servicer.task_command_router.last_exec_start_request.exec_id == "step-1"
+
+    for exec_id in ("", "a/b", "a" * 65, "step-1\n"):
+        with pytest.raises(InvalidError, match="^exec_id"):
+            sb._exec("true", exec_id=exec_id)
+
+
+@skip_non_subprocess
 def test_sandbox_exec_env_routing(app, servicer):
     secret = Secret.from_dict({"KEEP": "secret", "SECRET_ONLY": "present"})
     sb = Sandbox.create("sleep", "infinity", app=app)

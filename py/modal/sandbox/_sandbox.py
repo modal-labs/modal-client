@@ -1,6 +1,7 @@
 # Copyright Modal Labs 2022
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Sequence
@@ -1357,6 +1358,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         text: bool = True,
         bufsize: Literal[-1, 1] = -1,
         container_id: str | None = None,
+        exec_id: str | None = None,
     ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
         """Private method used internally.
 
@@ -1367,6 +1369,8 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         if workdir is not None and not workdir.startswith("/"):
             raise InvalidError(f"workdir must be an absolute path, got: {workdir}")
         _validate_exec_args(args)
+        if exec_id is not None and (not isinstance(exec_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", exec_id)):
+            raise InvalidError("exec_id must be 1 to 64 ASCII letters, digits, periods, underscores, or hyphens")
 
         secrets = list(secrets or [])
         resolvable_secrets = _resolvable_secrets(secrets)
@@ -1377,8 +1381,9 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
 
         env_dict = {k: v for k, v in (env or {}).items() if v is not None}
 
-        # The exec ID also serves as the idempotency key.
-        exec_id = uuid.uuid4().hex
+        # The exec ID is also the idempotency key within one task, until 10 minutes after the command exits.
+        if exec_id is None:
+            exec_id = uuid.uuid4().hex
         if stdout == StreamType.PIPE:
             stdout_config = sr_pb2.TaskExecStdoutConfig.TASK_EXEC_STDOUT_CONFIG_PIPE
         elif stdout == StreamType.DEVNULL:
