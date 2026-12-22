@@ -103,6 +103,7 @@ class FakeStreamsService:
                 aiohttp.web.get("/v1/runs/{run}", self.get_run),
                 aiohttp.web.delete("/v1/runs/{run}", self.delete),
                 aiohttp.web.post("/v1/runs/{run}/append", self.append),
+                aiohttp.web.post("/v1/runs/{run}/append_if_head", self.append),
                 aiohttp.web.post("/v1/runs/{run}/seal", self.seal),
                 aiohttp.web.post("/v1/runs/{run}/trim", self.trim),
                 aiohttp.web.get("/v1/runs/{run}/events", self.events),
@@ -274,13 +275,20 @@ class FakeStreamsService:
             return _error(400, "invalid_argument")
         if any(len(json.dumps(ev.get("value"), separators=(",", ":")).encode()) > 64 * 1024 for ev in body["events"]):
             return _error(413, "too_large")
+        # A conditional append checks the generation before deduplicating, an unconditional one after.
+        conditional = request.path.endswith("/append_if_head")
+        if conditional and body["gen"] != run["gen"]:
+            return _error(409, "fenced")
         stored = {e["op_id"]: e for e in run["events"]}
         for ev in body["events"]:
             prior = stored.get(ev["op_id"])
             if prior is not None and (prior.get("value"), prior.get("ref")) != (ev.get("value"), ev.get("ref")):
                 return _error(409, "idempotency_conflict", op_id=ev["op_id"], seq=prior["seq"])
-        if any(ev["op_id"] not in stored for ev in body["events"]) and body["gen"] != run["gen"]:
-            return _error(409, "fenced")
+        if any(ev["op_id"] not in stored for ev in body["events"]):
+            if body["gen"] != run["gen"]:
+                return _error(409, "fenced")
+            if conditional and body["expected_head"] != len(run["events"]):
+                return _error(412, "head_mismatch", expected_head=body["expected_head"], head_seq=len(run["events"]))
         results = []
         for ev in body["events"]:
             if (prior := stored.get(ev["op_id"])) is None:
@@ -529,6 +537,42 @@ async def test_append_many_dedupe(client, service):
     assert not service.blobs
     with pytest.raises(InvalidError, match="at least one"):
         await stream.append_many.aio([], idempotency_key="req")
+
+
+@pytest.mark.asyncio
+async def test_conditional_append(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    # A resend after a lost response, and a retry under a stale generation, return the original result although
+    # the stream has moved past 0.
+    await stream.info.aio()
+    service.lose_write_responses = 1
+    assert await stream.append.aio("a", idempotency_key="k1", expected_last_seq=0) == AppendResult(1, True)
+    service.runs["s"]["gen"] = 2
+    assert await stream.append.aio("a", idempotency_key="k1", expected_last_seq=0) == AppendResult(1, True)
+    with pytest.raises(_stream.HeadMismatch):
+        await stream.append.aio("b", idempotency_key="k2", expected_last_seq=0)
+    for keys in ({"idempotency_keys": ["k2", "k3"]}, {"idempotency_key": "req"}):
+        with pytest.raises(_stream.HeadMismatch) as exc_info:
+            await stream.append_many.aio(["b", "c"], expected_last_seq=0, **keys)
+        # The details survive being raised from a Modal Function.
+        mismatch = pickle.loads(pickle.dumps(exc_info.value))
+        assert (mismatch.expected_last_seq, mismatch.last_seq) == (0, 1)
+    results = await stream.append_many.aio(["b", "c"], expected_last_seq=1, idempotency_key="req")
+    assert results == [AppendResult(2, False), AppendResult(3, False)]
+    service.runs["s"]["gen"] = 3
+    with pytest.raises(_stream.HeadMismatch):
+        await stream.append.aio("b", idempotency_key="req", expected_last_seq=1)
+    with pytest.raises(IdempotencyConflict):
+        await stream.append_many.aio(["b"], idempotency_key="req", expected_last_seq=1)
+    # It needs real keys, checked before a large value is uploaded.
+    for bad_keys in (None, [""]):
+        with pytest.raises(InvalidError, match="idempotency keys"):
+            await stream.append_many.aio(["x" * MAX_VALUE_BYTES], idempotency_keys=bad_keys, expected_last_seq=3)
+    bad_heads: tuple[Any, ...] = (-1, True, 0.0, "0", 2**64)
+    for bad_head in bad_heads:
+        with pytest.raises(InvalidError, match="expected_last_seq"):
+            await stream.append.aio("x" * MAX_VALUE_BYTES, idempotency_key="bad", expected_last_seq=bad_head)
+    assert not service.blobs
 
 
 @pytest.mark.asyncio

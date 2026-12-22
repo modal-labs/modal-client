@@ -160,6 +160,18 @@ class IdempotencyConflict(ConflictError):
         self.seq = seq
 
 
+class HeadMismatch(ConflictError):
+    """A write with `expected_last_seq` found the stream's latest entry at `last_seq`; nothing was written."""
+
+    expected_last_seq: int | None
+    last_seq: int | None
+
+    def __init__(self, message: str, *, expected_last_seq: int | None = None, last_seq: int | None = None):
+        super().__init__(message)
+        self.expected_last_seq = expected_last_seq
+        self.last_seq = last_seq
+
+
 class StreamTrimmedError(Error):
     """The entries asked for were dropped by `Stream.trim`; `first_seq` is the first entry the stream kept."""
 
@@ -262,6 +274,8 @@ def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
             key = err.get("op_id") or err.get("request_id")
             return IdempotencyConflict(message, idempotency_key=key, seq=err.get("seq"))
         return {"already_exists": AlreadyExistsError, "fenced": _Fenced}.get(code, ConflictError)(message)
+    if status == 412 and code == "head_mismatch":
+        return HeadMismatch(message, expected_last_seq=err.get("expected_head"), last_seq=err.get("head_seq"))
     if status == 416 and code == "trimmed":
         return StreamTrimmedError(message, first_seq=err.get("first_seq"))
     errors = {400: InvalidError, 413: InvalidError, 401: AuthError, 403: PermissionDeniedError, 404: NotFoundError}
@@ -785,15 +799,21 @@ class _Stream:
                 await asyncio.sleep(_backoff(attempt))
         raise AssertionError("unreachable")
 
-    async def append(self, value: Any, *, idempotency_key: str | None = None) -> AppendResult:
+    async def append(
+        self, value: Any, *, idempotency_key: str | None = None, expected_last_seq: int | None = None
+    ) -> AppendResult:
         """Append a JSON-serializable value of at most 1 GiB and return its sequence number. A value over
         64 KiB is uploaded before its entry is written; reads return it like any other.
 
         Appending again with the same `idempotency_key` and value returns the original result with
         `deduped=True`; the same key with a different value raises `IdempotencyConflict`.
+
+        With `expected_last_seq`, the value is written only if the stream's latest entry is at that sequence
+        number (0 for an empty stream), else `HeadMismatch` is raised. It needs an `idempotency_key`, since a
+        retry with the same key and value returns the original result even after the stream has moved on.
         """
         keys = None if idempotency_key is None else [idempotency_key]
-        return (await self.append_many([value], idempotency_keys=keys))[0]
+        return (await self.append_many([value], idempotency_keys=keys, expected_last_seq=expected_last_seq))[0]
 
     async def append_many(
         self,
@@ -801,6 +821,7 @@ class _Stream:
         *,
         idempotency_keys: Sequence[str] | None = None,
         idempotency_key: str | None = None,
+        expected_last_seq: int | None = None,
     ) -> list[AppendResult]:
         """Append several values in one request, in order; see `append`. If any key conflicts, none
         of the values is written.
@@ -809,6 +830,8 @@ class _Stream:
         returns the original results with `deduped=True`, and a different number of values or any changed
         value raises `IdempotencyConflict`. It never matches a key given per value, including `append`'s
         `idempotency_key`, and the entries it writes read back with keys derived from it.
+
+        `expected_last_seq` applies to the call as a whole, as in `append`, and needs a key of either kind.
         """
         if isinstance(idempotency_keys, str):
             raise InvalidError(
@@ -823,13 +846,23 @@ class _Stream:
             raise InvalidError("`idempotency_key` needs at least one value.")
         if idempotency_key is not None and not 1 <= len(idempotency_key.encode()) <= MAX_REQUEST_KEY_BYTES:
             raise InvalidError(f"`idempotency_key` must be 1 to {MAX_REQUEST_KEY_BYTES} bytes of UTF-8.")
+        if expected_last_seq is not None and (
+            isinstance(expected_last_seq, bool)
+            or not isinstance(expected_last_seq, int)
+            or not 0 <= expected_last_seq < 2**64
+        ):
+            raise InvalidError("`expected_last_seq` must be an unsigned 64-bit integer.")
         if not values:
             return []
+        condition: dict[str, Any] = {} if expected_last_seq is None else {"expected_head": expected_last_seq}
+        if condition and idempotency_key is None and not (idempotency_keys and all(idempotency_keys)):
+            raise InvalidError(
+                "`expected_last_seq` needs idempotency keys, so a retry is recognized as the same write."
+            )
         if idempotency_key is not None:
             payloads = await asyncio.gather(*(self._payload(value) for value in values))
             events = [{"kind": "value", **payload} for payload in payloads]
-            out = await self._write("/append", {"request_id": idempotency_key, "events": events})
-            return [AppendResult(int(r["seq"]), bool(r.get("deduped"))) for r in out["results"]]
+            return await self._append_events(events, request_id=idempotency_key, **condition)
         if idempotency_keys is None:
             idempotency_keys = [uuid.uuid4().hex for _ in values]
         elif len(idempotency_keys) != len(values):
@@ -837,11 +870,20 @@ class _Stream:
         if len(set(idempotency_keys)) != len(idempotency_keys):
             raise InvalidError("`idempotency_keys` must be distinct within one call.")
         payloads = await asyncio.gather(*(self._payload(value) for value in values))
-        return await self._append(list(zip(idempotency_keys, payloads)))
+        return await self._append(list(zip(idempotency_keys, payloads)), **condition)
 
-    async def _append(self, entries: list[tuple[str, dict[str, Any]]], retry: bool = True) -> list[AppendResult]:
+    async def _append(
+        self, entries: list[tuple[str, dict[str, Any]]], retry: bool = True, **fields: Any
+    ) -> list[AppendResult]:
         events = [{"op_id": key, "kind": "value", **payload} for key, payload in entries]
-        out = await self._write("/append", {"events": events}, retry)
+        return await self._append_events(events, retry, **fields)
+
+    async def _append_events(
+        self, events: list[dict[str, Any]], retry: bool = True, **fields: Any
+    ) -> list[AppendResult]:
+        # A route of its own, so a service without conditional appends refuses one instead of ignoring the condition.
+        path = "/append_if_head" if "expected_head" in fields else "/append"
+        out = await self._write(path, {**fields, "events": events}, retry)
         return [AppendResult(int(r["seq"]), bool(r.get("deduped"))) for r in out["results"]]
 
     async def info(self) -> StreamInfo:
