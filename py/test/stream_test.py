@@ -14,9 +14,10 @@ import traceback
 import uuid
 import weakref
 from collections import OrderedDict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
+from zoneinfo import ZoneInfo
 
 import aiohttp.web
 import jwt
@@ -723,6 +724,27 @@ async def test_list(client, service, monkeypatch):
     ]
     assert {r.headers["x-streams-environment"] for r in listings} == {"main"}
 
+    start = len(service.requests)
+    await Stream.objects.list.aio(created_after=epoch, created_before="1970-01-01T00:00:01Z", client=client)
+    bounds = {"created_after_us": "0", "created_before_us": "1000000"}
+    assert [dict(r.query) for r in service.requests[start:]] == [
+        {"limit": "2", **bounds},
+        {"limit": "2", "cursor": "chat-b", **bounds},
+    ]
+    start = len(service.requests)
+    await Stream.objects.list.aio(created_after=datetime(1970, 1, 1, tzinfo=ZoneInfo("UTC")), client=client)
+    assert dict(service.requests[start].query) == {"limit": "2", "created_after_us": "0"}
+    local = timezone(timedelta(hours=-5))
+    monkeypatch.setattr("modal._utils.time_utils.locale_tz", lambda: local)
+    await Stream.objects.list.aio(
+        created_after=datetime(1970, 1, 1, microsecond=1), created_before="1970-01-02", max_objects=1, client=client
+    )
+    assert dict(service.requests[-1].query) == {
+        "limit": "1",
+        "created_after_us": "1",
+        "created_before_us": "86400000000",
+    }
+
     assert [i.name for i in await Stream.objects.list.aio(prefix="chat-", client=client)] == [
         "chat-a",
         "chat-b",
@@ -759,6 +781,10 @@ async def test_list(client, service, monkeypatch):
     assert {r.headers["x-streams-environment"] for r in service.requests[dev_start:]} == {"dev"}
 
     sent = len(service.requests)
+    with pytest.raises(InvalidError, match="created_before.*UTC"):
+        await Stream.objects.list.aio(created_before="1970-01-01T01:00:01+01:00", client=client)
+    with pytest.raises(InvalidError, match="created_after.*UTC"):
+        await Stream.objects.list.aio(created_after=epoch.astimezone(local), client=client)
     with pytest.raises(InvalidError, match="negative"):
         await Stream.objects.list.aio(max_objects=-1, client=client)
     with pytest.raises(InvalidError, match="prefix"):

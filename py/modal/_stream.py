@@ -370,17 +370,22 @@ class _StreamManager:
         max_objects: int | None = None,
         prefix: str | None = None,
         metadata: Mapping[str, str] | None = None,
+        created_after: datetime | str | None = None,
+        created_before: datetime | str | None = None,
         environment_name: str = "",
         client: _Client | None = None,
     ) -> builtins.list[StreamInfo]:
         """List the Streams in the workspace environment, with each one's state as `Stream.info` reports it.
 
         Results are ordered by name. By default, all Streams are returned.
+        Creation times accept UTC datetimes or ISO date strings. Times without a time zone are interpreted as UTC.
 
         Args:
             max_objects: Maximum number of Streams to return.
             prefix: Only include Streams whose names start with this prefix.
             metadata: Only include Streams created with every one of these metadata keys set to its value.
+            created_after: Only include Streams created at or after this time.
+            created_before: Only include Streams created before this time.
             environment_name: Environment to list from; defaults to the active environment.
             client: Modal client to use; defaults to `Client.from_env()` when omitted.
 
@@ -416,16 +421,26 @@ class _StreamManager:
                 " underscores."
             )
         _check_metadata(metadata)
+        query: dict[str, Any] = {f"meta.{key}": value for key, value in (metadata or {}).items()}
+        if prefix:
+            query["prefix"] = prefix
+        for name, bound in (("created_after", created_after), ("created_before", created_before)):
+            if bound is None:
+                continue
+            dt = datetime.fromisoformat(bound) if isinstance(bound, str) else bound
+            offset = dt.utcoffset()
+            if offset is None:
+                dt = dt.replace(tzinfo=UTC)
+            elif offset != timedelta(0):
+                raise InvalidError(f"Timezone-aware '{name}' parameter must be in UTC.")
+            query[f"{name}_us"] = round(dt.timestamp() * 1_000_000)
         # A handle with no name makes requests for the whole namespace, with the same credentials and retries.
         handle = _Stream("", _get_environment_name(environment_name), False, None, client)
         infos: builtins.list[StreamInfo] = []
         cursor: str | None = None
         while max_objects is None or len(infos) < max_objects:
             limit = LIST_PAGE_SIZE if max_objects is None else min(LIST_PAGE_SIZE, max_objects - len(infos))
-            params: dict[str, Any] = {"limit": limit}
-            if prefix:
-                params["prefix"] = prefix
-            params.update({f"meta.{key}": value for key, value in (metadata or {}).items()})
+            params = {"limit": limit, **query}
             if cursor:
                 params["cursor"] = cursor
             data, _ = await handle._call("GET", "/v1/runs", params=params)
