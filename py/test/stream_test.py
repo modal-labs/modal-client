@@ -8,6 +8,7 @@ import os
 import pytest
 import threading
 import time
+import traceback
 import uuid
 import weakref
 from collections import OrderedDict
@@ -79,6 +80,7 @@ class FakeStreamsService:
         self.lose_write_responses = 0
         # An error status every listing answers with, if set.
         self.list_status = 0
+        self.malformed_path, self.presigned_status = "", 0
         # Runs omitted from listing pages after slicing, producing short or empty pages with a next_cursor.
         self.expired_runs: set[str] = set()
         self.changed = asyncio.Condition()
@@ -104,8 +106,12 @@ class FakeStreamsService:
     @aiohttp.web.middleware
     async def _record(self, request, handler):
         self.requests.append(request)
+        if self.malformed_path and request.path.startswith(self.malformed_path):
+            return aiohttp.web.Response(headers={"x-oversized": "signature=fake-" + "z" * 9000})
         if request.path.startswith("/presigned/"):
             assert "Authorization" not in request.headers
+            if self.presigned_status:
+                return aiohttp.web.Response(status=self.presigned_status, text="signature=fake")
             return await handler(request)
         grant = self.tokens.get(request.headers["Authorization"].removeprefix("Bearer "))
         if grant is not None and request.path != "/v1/tokens/refresh":
@@ -665,6 +671,34 @@ async def test_follow_gives_up_on_repeated_errors(client, service, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_unreachable_errors_redact_request_secrets(client, servicer, service, monkeypatch):
+    monkeypatch.setattr("modal._stream.RETRY_DEADLINE_S", 0)
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    token = (await stream.create_token.aio()).token
+    await Stream.from_token(token, name="s").append.aio("x" * MAX_VALUE_BYTES)
+    unreachable = "could not reach the streams service: ClientResponseError"
+    service.malformed_path = "/v1/runs/s"
+    errors = []
+    for request in (Stream.from_token(token, name="s").info.aio(), stream.read.aio(follow=True).__anext__()):
+        with pytest.raises(ServiceError, match=unreachable) as info:
+            await request
+        errors.append(info.value)
+    token_requests = len(service.requests)
+    service.malformed_path = "/presigned/"
+    with pytest.raises(ServiceError, match=unreachable) as info:
+        await Stream.from_token(token, name="s").read.aio().__anext__()
+    assert any(r.path.startswith("/presigned/") for r in service.requests[token_requests:])
+    errors.append(info.value)
+    service.malformed_path, service.presigned_status = "", 403
+    with pytest.raises(PermissionDeniedError) as denied:
+        await Stream.from_token(token, name="s").read.aio().__anext__()
+    for exc in (*errors, denied.value):
+        assert exc.__cause__ is None
+        report = "".join(traceback.format_exception(exc))
+        assert not any(s in report for s in (token, servicer.auth_token, "Authorization", "signature=fake"))
+
+
+@pytest.mark.asyncio
 async def test_writer_reports_written_and_rejected(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     await stream.append.aio("taken", idempotency_key="dup")
@@ -1034,6 +1068,7 @@ async def test_access_tokens(client, service, monkeypatch):
     before = time.time()
     read = await stream.create_token.aio(access="read", ttl=timedelta(minutes=5))
     assert isinstance(read, StreamToken)
+    assert read.token not in repr(read)
     assert int(before) + 300 <= read.expires_at.timestamp() <= time.time() + 300
     with pytest.raises(InvalidError, match="between one second and one hour"):
         await stream.create_token.aio(ttl=timedelta(hours=2))
@@ -1054,6 +1089,10 @@ async def test_access_tokens(client, service, monkeypatch):
         await reader.append.aio("c")
     with pytest.raises(PermissionDeniedError):
         await Stream.from_token(write_token, name="other").read.aio().__anext__()
+    # None selects ambient Modal credentials; reject missing or non-string tokens.
+    for token in (None, "", b"token"):
+        with pytest.raises(InvalidError, match="non-empty string"):
+            Stream.from_token(token, name="s")  # type: ignore[arg-type]
     assert await writer.seal.aio() == 3
     assert [e.seq async for e in reader.read.aio(follow=True)] == [1, 2, 3]
 

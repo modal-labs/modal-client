@@ -136,7 +136,8 @@ class Entry:
 class StreamToken:
     """An access token for one Stream, for use with `Stream.from_token` until `expires_at`."""
 
-    token: str
+    # The token grants access to the stream, so it must not appear in logs or tracebacks.
+    token: str = field(repr=False)
     expires_at: datetime
 
 
@@ -518,6 +519,8 @@ class _Stream:
         token was created for (`sandbox=`) instead replaces the expired token with a new one and continues;
         the Sandbox must be created with `include_oidc_identity_token=True`.
         """
+        if not isinstance(token, str) or not token:
+            raise InvalidError("`token` must be a non-empty string.")
         _check_name(name)
         return _Stream(name, "", False, None, None, token)
 
@@ -616,7 +619,7 @@ class _Stream:
                     data = await resp.read()
                     if resp.status < 400:
                         return data, resp.headers
-                    raise _error_for(resp.status, data, self.name)
+                    raise _error_for(resp.status, b"" if "://" in path else data, self.name)
             except AuthError:
                 if headers is not None or token is None:
                     raise
@@ -627,7 +630,7 @@ class _Stream:
             except (TimeoutError, aiohttp.ClientError, _Transient) as exc:
                 delay = _backoff(attempt)
                 if not retry or time.monotonic() + delay > deadline:
-                    raise self._unreachable(exc) from exc
+                    raise self._unreachable(exc) from None
                 await asyncio.sleep(delay)
 
     async def _put_blob(self, upload: _Upload, *, retry: bool) -> str:
@@ -708,7 +711,8 @@ class _Stream:
     def _unreachable(self, exc: Exception) -> Exception:
         if isinstance(exc, _Transient):
             return exc
-        return ServiceError(f"{_subject(self.name)}: could not reach the streams service: {exc!r}")
+        # aiohttp exceptions carry the request's URL and headers, which hold credentials.
+        return ServiceError(f"{_subject(self.name)}: could not reach the streams service: {type(exc).__name__}")
 
     async def _create_locked(self, *, retry: bool = True) -> None:
         """Create the stream on this handle's first request if `create_if_missing` was set; the caller
@@ -872,7 +876,7 @@ class _Stream:
                     deadline = time.monotonic() + RETRY_DEADLINE_S
                 delay = _backoff(failures)
                 if time.monotonic() + delay > deadline:
-                    raise self._unreachable(exc) from exc
+                    raise self._unreachable(exc) from None
                 await asyncio.sleep(delay)
                 continue
             # The service ended the follow without a seal, as it does every few minutes; reopen it after the last entry.
