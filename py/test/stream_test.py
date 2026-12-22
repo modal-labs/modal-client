@@ -1,6 +1,7 @@
 # Copyright Modal Labs 2026
 import asyncio
 import base64
+import contextlib
 import gc
 import hashlib
 import json
@@ -14,7 +15,7 @@ import weakref
 from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import aiohttp.web
 import jwt
@@ -26,7 +27,7 @@ from modal import App, Sandbox, _stream
 from modal._stream import MAX_VALUE_BYTES, AppendResult, IdempotencyConflict, Stream, StreamInfo, StreamToken
 from modal._utils.async_utils import synchronizer
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
-from modal._utils.http_utils import run_temporary_http_server
+from modal._utils.http_utils import ClientSessionRegistry, run_temporary_http_server
 from modal.client import Client, _Client
 from modal.exception import (
     AlreadyExistsError,
@@ -74,6 +75,9 @@ class FakeStreamsService:
         # Appends set `append_arrived`, then wait while `hold_appends` is set.
         self.append_arrived = asyncio.Event()
         self.hold_appends: asyncio.Event | None = None
+        # Set when a waited read finds no entry and starts waiting for one.
+        self.read_waiting = asyncio.Event()
+        self.wait_timeout_s: float | None = None
         # Per follow request in order: an error status to send, or 0 to end the response with no entries.
         self.follow_script: list[int] = []
         # Creates, deletes and appends that apply and then answer 503, as if the response were lost.
@@ -335,7 +339,14 @@ class FakeStreamsService:
         q, events = request.query, run["events"]
         start = int(q.get("from_seq", 1))
         if q.get("follow") != "true":
-            page = events[start - 1 : start - 1 + int(q["limit"])]
+            if q.get("wait") == "true" and start > len(events) and not run["sealed"]:
+                self.read_waiting.set()
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(self.wait_timeout_s):
+                        async with self.changed:
+                            await self.changed.wait_for(lambda: start <= len(events) or run["sealed"])
+            stop = start - 1 + int(q["limit"])
+            page = events[start - 1 : stop if "to_seq" not in q else min(stop, int(q["to_seq"]))]
             headers = {"x-dlog-head-seq": str(len(events)), "x-dlog-next-seq": str(start + len(page))}
             return aiohttp.web.Response(text="".join(json.dumps(e) + "\n" for e in page), headers=headers)
         resp = aiohttp.web.StreamResponse(headers={"content-type": "text/event-stream"})
@@ -519,6 +530,61 @@ async def test_read_and_info(client, service):
     kept = Stream.from_name("kept", create_if_missing=True, retention=timedelta(hours=1), client=client)
     info = await kept.info.aio()
     assert (info.last_seq, info.expires_at) == (0, epoch + timedelta(hours=1))
+
+
+@pytest.mark.asyncio
+async def test_bounded_and_waited_reads(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    await stream.append_many.aio(["a", "b", "c"])
+
+    def reads():
+        return [dict(r.query) for r in service.requests if r.path.endswith("/events")]
+
+    assert [e.value async for e in stream.read.aio()] == ["a", "b", "c"]
+    assert reads() == [{"from_seq": "1", "limit": "1000"}]
+    for start, end, limit, values in [
+        (1, None, 2, ["a", "b"]),
+        (1, 3, None, ["a", "b"]),
+        (1, 3, 1, ["a"]),
+        (1, 10, 5, ["a", "b", "c"]),
+        (2, 2, None, []),
+    ]:
+        assert [e.value async for e in stream.read.aio(start, end=end, limit=limit)] == values
+    assert reads()[1:] == [{"from_seq": "1", "limit": "1000", "to_seq": str(to_seq)} for to_seq in (2, 2, 1, 5)]
+    # A bounded follow ends at its bound though the stream is not sealed.
+    assert [e.value async for e in stream.read.aio(2, limit=2, follow=True)] == ["b", "c"]
+    with pytest.raises(InvalidError):
+        [e async for e in stream.read.aio(limit=0)]
+    with pytest.raises(InvalidError):
+        [e async for e in stream.read.aio(wait=True, follow=True)]
+
+    # A waited read sent before the entry it waits for is written gets that entry in the same request.
+    del service.requests[:]
+
+    async def waited_read():
+        return [e.value async for e in stream.read.aio(4, limit=16, wait=True)]
+
+    session = ClientSessionRegistry.get_session()
+    with patch.object(session, "request", wraps=session.request) as request:
+        reader = asyncio.create_task(waited_read())
+        await service.read_waiting.wait()
+    # Allow for a 30-second server wait plus aiohttp rounding deadlines up to the next second.
+    elapsed = 31
+    monotonic = time.monotonic
+    with patch.object(time, "monotonic", lambda: monotonic() + elapsed):
+        await stream.append.aio("d")
+        assert await reader == ["d"]
+    # Some event loops use a clock independent of time.monotonic for HTTP deadlines.
+    assert request.call_args.kwargs["timeout"].total > elapsed
+    assert reads() == [{"from_seq": "4", "limit": "1000", "to_seq": "19", "wait": "true"}]
+    service.wait_timeout_s = 0
+    del service.requests[:]
+    assert [e async for e in stream.read.aio(5, wait=True)] == []
+    assert reads() == [{"from_seq": "5", "limit": "1000", "wait": "true"}]
+    service.wait_timeout_s = None
+    await stream.seal.aio()
+    assert [e.kind async for e in stream.read.aio(5, wait=True)] == ["seal"]
+    assert [e async for e in stream.read.aio(6, wait=True)] == []
 
 
 @pytest.mark.asyncio

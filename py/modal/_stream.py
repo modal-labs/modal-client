@@ -63,6 +63,8 @@ REQUEST_TIMEOUT_S = 30.0
 BLOB_TIMEOUT_S = 600.0
 # Followed reads receive a keep-alive every 15 s, so only a dead connection goes this long without data.
 FOLLOW_IDLE_TIMEOUT_S = 60.0
+# The service answers a waited read within 30 s, with no entries if none arrived.
+WAITED_READ_TIMEOUT_S = 30.0 + REQUEST_TIMEOUT_S
 # Transient failures are retried for this long, which covers the streams service recovering from a full restart.
 RETRY_DEADLINE_S = 60.0
 # Waits between retries double from 0.1 s up to 5 s.
@@ -812,31 +814,62 @@ class _Stream:
             raise IndexError(f"Stream '{self.name}' has no entry {seq}.")
         return await self._resolve(json.loads(line))
 
-    async def read(self, start: int = 1, *, follow: bool = False) -> AsyncGenerator[Entry, None]:
-        """Iterate over the stream's entries from sequence number `start`.
+    async def read(
+        self,
+        start: int = 1,
+        *,
+        follow: bool = False,
+        end: int | None = None,
+        limit: int | None = None,
+        wait: bool = False,
+    ) -> AsyncGenerator[Entry, None]:
+        """Iterate over the stream's entries from sequence number `start`, stopping before sequence number
+        `end` or after `limit` entries.
 
-        With `follow=True`, keep waiting for new entries until the stream is sealed, reconnecting after the
-        last entry when the connection drops.
+        With `wait=True`, a read that finds no entries waits up to 30 seconds for the first one, in a single
+        request, and yields nothing if none arrives in that time or the stream is sealed.
+
+        With `follow=True`, keep waiting for new entries until the stream is sealed or the read reaches
+        `end` or `limit`, reconnecting after the last entry when the connection drops.
         """
+        if wait and follow:
+            raise InvalidError("`wait` applies only without `follow`, which already waits for new entries.")
+        if limit is not None and limit < 1:
+            raise InvalidError("`limit` must be at least 1.")
+        first = max(start, 1)
+        stop = end
+        if limit is not None:
+            stop = first + limit if stop is None else min(stop, first + limit)
         async with self._lock:
             await self._create_locked()
-        entries = self._follow(start) if follow else self._replay(start)
+        if stop is not None and stop <= first:
+            return
+        entries = self._follow(start, stop) if follow else self._replay(start, stop, wait)
         async for entry in entries:
             yield entry
 
-    async def _replay(self, start: int) -> AsyncGenerator[Entry, None]:
+    async def _replay(self, start: int, stop: int | None, wait: bool) -> AsyncGenerator[Entry, None]:
         while True:
+            params: dict[str, Any] = {"from_seq": start, "limit": READ_PAGE_SIZE}
+            if stop is not None:
+                params["to_seq"] = stop - 1
+            if wait:
+                params["wait"] = "true"
             data, headers = await self._call(
-                "GET", f"{self._path}/events", params={"from_seq": start, "limit": READ_PAGE_SIZE}
+                "GET",
+                f"{self._path}/events",
+                params=params,
+                timeout=WAITED_READ_TIMEOUT_S if wait else REQUEST_TIMEOUT_S,
             )
             events = [json.loads(line) for line in data.splitlines() if line.strip()]
             for event in events:
                 yield await self._resolve(event)
-            start = int(headers["x-dlog-next-seq"])
-            if not events or start > int(headers["x-dlog-head-seq"]):
+            # Only the first page waits; the rest of the range is read as far as it has been written.
+            start, wait = int(headers["x-dlog-next-seq"]), False
+            if not events or start > int(headers["x-dlog-head-seq"]) or start == stop:
                 return
 
-    async def _follow(self, start: int) -> AsyncGenerator[Entry, None]:
+    async def _follow(self, start: int, stop: int | None) -> AsyncGenerator[Entry, None]:
         import aiohttp
 
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=REQUEST_TIMEOUT_S, sock_read=FOLLOW_IDLE_TIMEOUT_S)
@@ -865,6 +898,8 @@ class _Stream:
                         entry = await self._resolve(json.loads(data))
                         start, failures, renewed = entry.seq + 1, 0, False
                         yield entry
+                        if start == stop:
+                            return
             except AuthError:
                 if token is None or renewed or not await self._renew(token):
                     raise
