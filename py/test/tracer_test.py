@@ -35,7 +35,7 @@ service = stream_test.service
 
 
 def _settings_reads(service) -> int:
-    return sum(r.method == "GET" and r.path == "/v1/runs/t_settings/events" for r in service.requests)
+    return sum(r.method == "GET" and r.path == "/v1/runs/t_settings" for r in service.requests)
 
 
 def _records(service, ref: str) -> list[dict]:

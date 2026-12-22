@@ -38,6 +38,7 @@ from modal.exception import (
     NotFoundError,
     PermissionDeniedError,
     ServiceError,
+    VersionError,
 )
 from modal_proto import api_pb2
 
@@ -57,6 +58,7 @@ class FakeStreamsService:
 
     def __init__(self):
         self.runs: dict[str, dict] = {}
+        self.created = 0
         self.tokens: dict[str, dict] = {}
         # Identity tokens the service accepts, by the sandbox each proves.
         self.identities: dict[str, str] = {}
@@ -77,6 +79,8 @@ class FakeStreamsService:
         # Appends set `append_arrived`, then wait while `hold_appends` is set.
         self.append_arrived = asyncio.Event()
         self.hold_appends: asyncio.Event | None = None
+        self.read_arrived = asyncio.Event()
+        self.hold_read: asyncio.Event | None = None
         # Set when a waited read finds no entry and starts waiting for one.
         self.read_waiting = asyncio.Event()
         self.wait_timeout_s: float | None = None
@@ -138,6 +142,10 @@ class FakeStreamsService:
                 return _error(403, "permission_denied")
             if grant["access"] == "read" and request.method != "GET":
                 return _error(403, "permission_denied")
+        # On a fork the header identifies the parent, which `create` checks.
+        bound, name = request.headers.get("x-streams-incarnation"), request.match_info.get("run")
+        if bound is not None and name is not None and self.runs.get(name, {}).get("incarnation") != bound:
+            return _error(404, "not_found")
         if failures := self.failures.get(request.method + " " + request.path):
             status = failures.pop(0)
             return _error(status, {401: "token_expired", 413: "too_large"}.get(status, "unavailable"))
@@ -145,13 +153,16 @@ class FakeStreamsService:
 
     async def mint_token(self, request):
         body, run = await request.json(), request.match_info["run"]
-        if body.get("create_if_missing"):
-            fields = {"retention_s": body.get("retention_s"), "meta": body.get("meta", {})}
-            self.runs.setdefault(run, {"gen": 1, "events": [], "sealed": False, **fields})
         if run not in self.runs:
-            return _error(404, "not_found")
+            if not body.get("create_if_missing"):
+                return _error(404, "not_found")
+            created = self._create(request, {**body, "run_id": run})
+            if created.status >= 400:
+                return created
         grant = {"run": run, "access": body["access"], "ttl_s": body["ttl_s"], "sandbox": body.get("sandbox_id")}
-        return self._mint(grant)
+        response = self._mint(grant)
+        response.headers["x-streams-incarnation"] = self.runs[run]["incarnation"]
+        return self._maybe_lose(response)
 
     def _mint(self, grant):
         expires_at = int(time.time()) + grant["ttl_s"]
@@ -176,7 +187,9 @@ class FakeStreamsService:
         return self._mint(grant)
 
     async def create(self, request):
-        body = await request.json()
+        return self._create(request, await request.json())
+
+    def _create(self, request, body):
         if body["run_id"] in self.runs:
             return _error(409, "already_exists")
         meta = body.get("meta", {})
@@ -184,13 +197,18 @@ class FakeStreamsService:
             return _error(400, "invalid")
         events, retention_s = [], body.get("retention_s")
         if (parent := body.get("parent_run_id")) is not None:
-            if parent not in self.runs:
+            bound = request.headers.get("x-streams-incarnation")
+            if parent not in self.runs or bound not in (None, self.runs[parent]["incarnation"]):
                 return _error(404, "not_found")
             parent_events = [e for e in self.runs[parent]["events"] if e["kind"] != "seal"]
             events = parent_events[: body.get("fork_seq", len(parent_events))]
             retention_s = retention_s or self.runs[parent]["retention_s"]
+        self.created += 1
+        incarnation = f"st-{self.created}"
         self.runs[body["run_id"]] = {
             "gen": 1,
+            "incarnation": incarnation,
+            "parent_incarnation": self.runs[parent]["incarnation"] if parent else None,
             "events": events,
             "sealed": False,
             "retention_s": retention_s,
@@ -198,7 +216,8 @@ class FakeStreamsService:
             "parent_run_id": parent,
             "fork_seq": len(events) if parent else None,
         }
-        return self._maybe_lose(aiohttp.web.json_response({"run_id": body["run_id"], "gen": 1}))
+        record, headers = {"run_id": body["run_id"], "gen": 1}, {"x-streams-incarnation": incarnation}
+        return self._maybe_lose(aiohttp.web.json_response(record, headers=headers))
 
     def _maybe_lose(self, response):
         if self.lose_write_responses:
@@ -234,6 +253,9 @@ class FakeStreamsService:
     async def get_run(self, request):
         if (run := self.runs.get(request.match_info["run"])) is None:
             return _error(404, "not_found")
+        self.read_arrived.set()
+        if self.hold_read is not None:
+            await self.hold_read.wait()
         return aiohttp.web.json_response(self._record_of(run))
 
     def _record_of(self, run):
@@ -250,6 +272,8 @@ class FakeStreamsService:
             fields["sealed_seq"] = len(run["events"])
         return {
             **fields,
+            "incarnation": run["incarnation"],
+            "parent_incarnation": run.get("parent_incarnation"),
             "meta": run.get("meta", {}),
             "parent_run_id": run.get("parent_run_id"),
             "fork_seq": run.get("fork_seq"),
@@ -441,6 +465,11 @@ async def service(monkeypatch, servicer):
 async def test_from_name_and_append(client, servicer, service, monkeypatch):
     with pytest.raises(NotFoundError):
         await Stream.from_name("missing", client=client).append.aio(1)
+    missing = Stream.from_name("missing", client=client)
+    assert [e async for e in missing.read.aio(2, end=2)] == []
+    creating = Stream.from_name("missing", create_if_missing=True, client=client)
+    assert [e async for e in creating.read.aio(2, end=2)] == []
+    assert (await missing.info.aio()).last_seq == 0
 
     stream = Stream.from_name("s", create_if_missing=True, retention=timedelta(days=2), client=client)
     assert await stream.append.aio("a") == AppendResult(seq=1, deduped=False)
@@ -600,6 +629,15 @@ async def test_fork(client, service, monkeypatch):
     await stream.append.aio("d")
     with pytest.raises(AlreadyExistsError):
         await stream.fork.aio("g")
+    service.runs["f"]["parent_incarnation"] = "st-other"
+    with pytest.raises(AlreadyExistsError):
+        await stream.fork.aio("f", at=2)
+    # A fork is bound when created, so it cannot write to a Stream created since under its own name.
+    del service.runs["f"]
+    await Stream.from_name("f", create_if_missing=True, client=client).append.aio("replacement")
+    with pytest.raises(NotFoundError):
+        await fork.append.aio("late")
+    assert [e["value"] for e in service.runs["f"]["events"]] == ["replacement"]
 
 
 @pytest.mark.asyncio
@@ -619,6 +657,54 @@ async def test_delete(client, service):
     with pytest.raises(ServiceError):
         await Stream.objects.delete.aio("t", client=client)
     assert [r.method for r in service.requests].count("DELETE") == 4
+
+    async def replace():
+        await Stream.objects.delete.aio("u", client=client)
+        await Stream.from_name("u", create_if_missing=True, client=client).append.aio("replacement")
+
+    created = Stream.from_name("u", create_if_missing=True, client=client)
+    await created.append.aio("first")
+    written, inspected, replayed, indexed, followed, trimmed = [Stream.from_name("u", client=client) for _ in range(6)]
+    await written.append.aio("second")
+    await inspected.info.aio()
+    await replayed.read.aio().__anext__()
+    await asyncio.to_thread(indexed.__getitem__, 1)
+    service.drop_follow_after = 1
+    await followed.read.aio(start=1, follow=True).__anext__()
+    await trimmed.trim.aio(until=2)
+    await replace()
+    for stale in (created, written, inspected, replayed, indexed, followed, trimmed):
+        with pytest.raises(NotFoundError):
+            await stale.append.aio("late")
+    assert [e["value"] for e in service.runs["u"]["events"]] == ["replacement"]
+
+    service.hold_uploads = asyncio.Event()
+    uploading = asyncio.ensure_future(Stream.from_name("u", client=client).append.aio("x" * MAX_VALUE_BYTES))
+    async with service.changed:
+        await service.changed.wait_for(lambda: service.uploading)
+    await replace()
+    service.hold_uploads.set()
+    with pytest.raises(NotFoundError):
+        await uploading
+
+    stream = Stream.from_name("u", client=client)
+    service.read_arrived.clear()
+    service.hold_read = asyncio.Event()
+    reading = asyncio.ensure_future(stream.read.aio(follow=True).__anext__())
+    await service.read_arrived.wait()
+    await replace()
+    started = asyncio.Event()
+
+    async def seal():
+        started.set()
+        await stream.seal.aio()
+
+    writing = asyncio.create_task(seal())
+    await started.wait()
+    service.hold_read.set()
+    for request in (reading, writing):
+        with pytest.raises(NotFoundError):
+            await request
 
 
 @pytest.mark.asyncio
@@ -646,6 +732,27 @@ async def test_read_and_info(client, service):
     kept = Stream.from_name("kept", create_if_missing=True, retention=timedelta(hours=1), client=client)
     info = await kept.info.aio()
     assert (info.last_seq, info.expires_at) == (0, epoch + timedelta(hours=1))
+
+    with patch.object(service, "_record_of", return_value={"gen": 1}):
+        unbound = Stream.from_name("s", client=client)
+        writer = unbound.writer()
+        await writer.append.aio("late")
+        with pytest.raises(VersionError, match="Streams service is too old"):
+            await writer.flush.aio(timeout=2)
+        with pytest.raises(VersionError):
+            await writer.close.aio(timeout=2)
+        with pytest.raises(VersionError):
+            await unbound.info.aio()
+
+    service.read_arrived.clear()
+    service.hold_read = asyncio.Event()
+    reading = asyncio.ensure_future(kept.info.aio())
+    await service.read_arrived.wait()
+    try:
+        await asyncio.wait_for(kept.append.aio("concurrent"), 2)
+    finally:
+        service.hold_read.set()
+        await reading
 
 
 @pytest.mark.asyncio
@@ -813,7 +920,11 @@ async def test_metadata(client, service):
     # A token that creates its stream records the handle's metadata too.
     minted = Stream.from_name("chat-2-history", metadata={"chat": "2"}, client=client)
     await minted.create_token.aio(create_if_missing=True)
-    assert (await minted.info.aio()).metadata == {"chat": "2"}
+    assert (await Stream.from_name("chat-2-history", client=client).info.aio()).metadata == {"chat": "2"}
+    await Stream.objects.delete.aio("chat-2-history", client=client)
+    await Stream.from_name("chat-2-history", create_if_missing=True, client=client).info.aio()
+    with pytest.raises(NotFoundError):
+        await minted.append.aio("late")
     at_limit = {"k": "x" * (4096 - len('{"k":""}'))}
     at_limit_stream = Stream.from_name("at-limit", create_if_missing=True, metadata=at_limit, client=client)
     assert (await at_limit_stream.info.aio()).metadata == at_limit
@@ -923,11 +1034,7 @@ async def test_trim(client, service):
             await follower
         assert pickle.loads(pickle.dumps(exc_info.value)).first_seq == until
 
-    # A trim is sent once, so a lost response surfaces for the caller to repeat.
     service.lose_write_responses = 1
-    with pytest.raises(ServiceError):
-        await stream.trim.aio(until=3)
-    assert [r.path for r in service.requests].count("/v1/runs/s/trim") == 1
     assert await stream.trim.aio(until=3) == 3
     assert await stream.trim.aio(until=2) == 3
     assert (await stream.info.aio()).first_seq == 3
@@ -1361,6 +1468,11 @@ async def test_access_tokens(client, service, monkeypatch):
     stream = Stream.from_name("s", client=client)
     with pytest.raises(NotFoundError):
         await stream.create_token.aio()
+    service.failures["POST /v1/runs/s/tokens"] = [403]
+    with pytest.raises(PermissionDeniedError):
+        await Stream.from_name("s", create_if_missing=True, client=client).create_token.aio(access="read")
+    assert "s" not in service.runs
+    service.failures["POST /v1/runs/s/tokens"] = [503]
     write_token = (await stream.create_token.aio(create_if_missing=True, retention=timedelta(hours=2))).token
     assert service.runs["s"]["retention_s"] == 7200
     before = time.time()

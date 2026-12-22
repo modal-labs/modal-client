@@ -11,6 +11,7 @@ import time
 import urllib.parse
 import uuid
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -35,10 +36,12 @@ from .exception import (
     NotFoundError,
     PermissionDeniedError,
     ServiceError,
+    VersionError,
 )
 from .sandbox._sandbox import _Sandbox
 
 ENVIRONMENT_HEADER = "x-streams-environment"
+INCARNATION_HEADER = "x-streams-incarnation"
 # URL-safe characters only, since names appear in URL paths; 64 matches other Modal object names.
 STREAM_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 STREAM_NAME_PREFIX = re.compile(r"[A-Za-z0-9_-]{0,64}")
@@ -529,6 +532,7 @@ class _Stream:
         self._metadata = dict(metadata or {})
         self._client = client
         self._token = token
+        self._incarnation: str | None = None
         self._refreshing: asyncio.Task[bool | ServiceError] | None = None
         self._uploads = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
         self._upload_bytes = 0
@@ -558,6 +562,9 @@ class _Stream:
         string values of at most 4 KiB as JSON, is recorded on a stream this call creates and cannot be
         changed; `StreamInfo.metadata` returns it and `Stream.objects.list` filters on it. Neither has an
         effect on a stream that already exists.
+
+        Once this handle reaches a Stream, it stays with that Stream. If the Stream is deleted or expires,
+        open a new handle to use another Stream with the same name.
         """
         _check_retention(retention)
         _check_metadata(metadata)
@@ -595,7 +602,8 @@ class _Stream:
 
         A `read` token can read the stream, and a `write` token can also append to and seal it. The token
         is valid for `ttl`, at most one hour. `create_if_missing` and `retention` create the stream as
-        `Stream.from_name` does, with this handle's `metadata`.
+        `Stream.from_name` does, with this handle's `metadata`. Once the handle has reached a Stream,
+        `create_if_missing` cannot recreate it.
 
         A token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
         `Stream.from_token` there replaces it when it expires, proving it runs in the Sandbox with the
@@ -608,20 +616,19 @@ class _Stream:
         if not timedelta(seconds=1) <= ttl <= MAX_TOKEN_TTL:
             raise InvalidError("`ttl` must be between one second and one hour.")
         body: dict[str, Any] = {"access": access, "ttl_s": int(ttl.total_seconds())}
-        if create_if_missing:
-            body["create_if_missing"] = True
-            if retention is not None:
-                _check_retention(retention)
-                body["retention_s"] = int(retention.total_seconds())
-            if self._metadata:
-                body["meta"] = self._metadata
-        elif retention is not None:
+        if retention is not None and not create_if_missing:
             raise InvalidError("`retention` requires `create_if_missing=True`.")
+        _check_retention(retention)
         if sandbox is not None:
             body["sandbox_id"] = sandbox.object_id
-        async with self._lock:
-            await self._create_locked()
-        data, _ = await self._call("POST", f"{self._path}/tokens", body)
+        async with self._lock if self._incarnation is None else nullcontext():
+            if self._incarnation is None and (self._create_if_missing or create_if_missing):
+                # The service checks ownership before creating a stream for a read token.
+                body["create_if_missing"] = True
+                body.update(self._creation_options(self._retention if self._create_if_missing else retention))
+            data, headers = await self._call("POST", f"{self._path}/tokens", body)
+            if self._incarnation is None:
+                self._bind(headers.get(INCARNATION_HEADER))
         out = json.loads(data)
         return StreamToken(out["token"], datetime.fromtimestamp(out["expires_at"], tz=UTC))
 
@@ -639,7 +646,10 @@ class _Stream:
             raise ServiceError(f"Stream '{self.name}': Modal could not renew this client's expired credentials")
         if not self._environment_name:
             self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
-        return {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
+        headers = {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
+        if self._incarnation is not None:
+            headers[INCARNATION_HEADER] = self._incarnation
+        return headers
 
     async def _call(
         self,
@@ -692,8 +702,7 @@ class _Stream:
 
     async def _put_blob(self, upload: _Upload, *, retry: bool) -> str:
         """Upload a value for this stream and return the reference an entry holds in its place."""
-        async with self._lock:
-            await self._create_locked(retry=retry)
+        await self._ensure_bound(retry=retry)
         if upload.sha256 is None:
             upload.sha256 = hashlib.sha256(upload.data).hexdigest()
         body = {"sha256": upload.sha256, "size": len(upload.data)}
@@ -771,32 +780,58 @@ class _Stream:
         # aiohttp exceptions carry the request's URL and headers, which hold credentials.
         return ServiceError(f"{_subject(self.name)}: could not reach the streams service: {type(exc).__name__}")
 
-    async def _create_locked(self, *, retry: bool = True) -> None:
-        """Create the stream on this handle's first request if `create_if_missing` was set; the caller
-        holds `_lock`, so concurrent first requests create it once."""
-        if self._create_if_missing:
-            body: dict[str, Any] = {"run_id": self.name}
-            if self._retention is not None:
-                body["retention_s"] = int(self._retention.total_seconds())
-            if self._metadata:
-                body["meta"] = self._metadata
-            try:
-                data, _ = await self._call("POST", "/v1/runs", body, retry=retry)
-                self._gen = json.loads(data)["gen"]
-            except AlreadyExistsError:
-                pass
-            self._create_if_missing = False
+    def _creation_options(self, retention: timedelta | None) -> dict[str, Any]:
+        options: dict[str, Any] = {}
+        if retention is not None:
+            options["retention_s"] = int(retention.total_seconds())
+        if self._metadata:
+            options["meta"] = self._metadata
+        return options
+
+    def _bind(self, incarnation: str | None) -> None:
+        if not incarnation:
+            raise VersionError(f"{_subject(self.name)}: the Streams service is too old for this client.")
+        self._incarnation = incarnation
+
+    def _bind_writer(self, data: bytes, headers: Mapping[str, str]) -> None:
+        self._bind(headers.get(INCARNATION_HEADER))
+        self._gen = json.loads(data)["gen"]
+
+    async def _get_run(self, *, retry: bool = True) -> dict[str, Any]:
+        data, _ = await self._call("GET", self._path, retry=retry)
+        return json.loads(data)
+
+    async def _ensure_bound(self, *, retry: bool = True) -> dict[str, Any] | None:
+        """Bind once, returning the record if the caller can reuse the initial lookup."""
+        # An access token is already scoped to one incarnation.
+        if self._token is not None or self._incarnation is not None:
+            return None
+        async with self._lock:
+            if self._incarnation is not None:
+                return None
+            if self._create_if_missing:
+                body = {"run_id": self.name, **self._creation_options(self._retention)}
+                try:
+                    data, headers = await self._call("POST", "/v1/runs", body, retry=retry)
+                except AlreadyExistsError:
+                    pass
+                else:
+                    self._bind_writer(data, headers)
+                    return None
+            run = await self._get_run(retry=retry)
+            self._bind(run.get("incarnation"))
+            self._gen = run["gen"]
+            return run
 
     async def _lease(self, *, retry: bool = True) -> int:
         """The lease number this client attaches to its writes. The service rejects a stale one, and since
         this client never takes a new lease, all handles share the current one."""
+        await self._ensure_bound(retry=retry)
         async with self._lock:
-            await self._create_locked(retry=retry)
-            gen = self._gen
-            if gen is None:
-                data, _ = await self._call("GET", self._path, retry=retry)
-                gen = self._gen = json.loads(data)["gen"]
-            return gen
+            if self._gen is None:
+                run = await self._get_run(retry=retry)
+                self._gen = int(run["gen"])
+            return self._gen
 
     async def _write(self, path: str, body: dict[str, Any], retry: bool = True) -> dict[str, Any]:
         """A write under the stream's current generation, resent under the new one if it changes."""
@@ -904,10 +939,8 @@ class _Stream:
     async def info(self) -> StreamInfo:
         """The stream's latest sequence number, whether it is sealed, and when it was created, last written
         and is due to expire."""
-        async with self._lock:
-            await self._create_locked()
-        data, _ = await self._call("GET", self._path)
-        return _info(self.name, json.loads(data))
+        run = await self._ensure_bound() or await self._get_run()
+        return _info(self.name, run)
 
     async def __getitem__(self, seq: int) -> Entry:
         """The entry at sequence number `seq`; raises `IndexError` past the end of the stream and
@@ -916,8 +949,7 @@ class _Stream:
             raise TypeError("Streams are indexed by sequence number; use `read` for a range of entries.")
         if seq < 1:
             raise IndexError(f"Stream '{self.name}' sequence numbers start at 1.")
-        async with self._lock:
-            await self._create_locked()
+        await self._ensure_bound()
         data, _ = await self._call("GET", f"{self._path}/events", params={"from_seq": seq, "limit": 1})
         line = next((line for line in data.splitlines() if line.strip()), None)
         if line is None:
@@ -950,14 +982,23 @@ class _Stream:
         if start == 0:
             # A start of 0 means sequence number 1, so on a trimmed stream it raises like any earlier start.
             start = 1
+        if end is not None and end <= max(start or 1, 1):
+            if self._create_if_missing:
+                await self._ensure_bound()
+            return
+        run = await self._ensure_bound()
+        if follow and start is None:
+            # Fixed before connecting so a concurrent trim raises instead of skipping entries.
+            run = run or await self._get_run()
+            start = int(run.get("first_seq", 1))
         first = 1 if start is None else max(start, 1)
         # Without `start`, `limit` counts from the first entry kept, which the read learns from its first response.
         stop = end if start is None else _read_stop(first, end, limit)
-        async with self._lock:
-            await self._create_locked()
         if stop is not None and stop <= first:
             return
-        entries = self._follow(start, stop, limit) if follow else self._replay(start, stop, limit, wait)
+        entries = (
+            self._follow(first if start is None else start, stop) if follow else self._replay(start, stop, limit, wait)
+        )
         async for entry in entries:
             yield entry
 
@@ -990,16 +1031,9 @@ class _Stream:
             if not events or start > int(headers["x-dlog-head-seq"]) or start == stop:
                 return
 
-    async def _follow(self, start: int | None, stop: int | None, limit: int | None) -> AsyncGenerator[Entry, None]:
+    async def _follow(self, start: int, stop: int | None) -> AsyncGenerator[Entry, None]:
         import aiohttp
 
-        if start is None:
-            # Fixed before connecting so a concurrent trim raises instead of skipping entries.
-            run_data, _ = await self._call("GET", self._path)
-            start = int(json.loads(run_data).get("first_seq", 1))
-            stop = _read_stop(start, stop, limit)
-            if stop is not None and start >= stop:
-                return
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=REQUEST_TIMEOUT_S, sock_read=FOLLOW_IDLE_TIMEOUT_S)
         failures, deadline, renewed = 0, 0.0, False
         while True:
@@ -1059,26 +1093,24 @@ class _Stream:
         """
         _check_name(name)
         _check_retention(retention)
-        async with self._lock:
-            await self._create_locked()
+        parent = await self._ensure_bound()
         if at is None:
             # A fixed fork point lets a retry recognize the fork its first attempt created.
-            data, _ = await self._call("GET", self._path)
-            parent = json.loads(data)
+            parent = parent or await self._get_run()
             at = int(parent["sealed_seq"]) - 1 if parent.get("sealed") else int(parent["head_seq"])
         body: dict[str, Any] = {"run_id": name, "parent_run_id": self.name, "fork_seq": at}
         if retention is not None:
             body["retention_s"] = int(retention.total_seconds())
         fork = _Stream(name, self._environment_name, False, None, self._client)
         try:
-            data, _ = await self._call("POST", "/v1/runs", body)
+            data, headers = await self._call("POST", "/v1/runs", body)
+            fork._bind_writer(data, headers)
         except AlreadyExistsError:
             # A retried create whose first attempt succeeded finds the fork it made.
-            data, _ = await fork._call("GET", fork._path)
-            existing = json.loads(data)
-            if existing.get("parent_run_id") != self.name or existing.get("fork_seq") != at:
+            run = await fork._ensure_bound()
+            assert run is not None
+            if run.get("parent_incarnation") != self._incarnation or run.get("fork_seq") != at:
                 raise
-        fork._gen = json.loads(data)["gen"]
         return fork
 
     async def seal(self) -> int:
@@ -1091,13 +1123,10 @@ class _Stream:
 
         Reading a dropped entry raises `StreamTrimmedError`, but appending with its idempotency key still
         returns its original result. Trimming never renumbers entries, and an `until` before the first kept
-        entry changes nothing. It needs Modal credentials rather than an access token, and is sent only once,
-        so after a failure it may or may not have applied.
+        entry changes nothing. Trimming requires Modal credentials.
         """
-        async with self._lock:
-            await self._create_locked()
-        # Not retried: a resent trim could drop entries from a stream re-created under the same name meanwhile.
-        data, _ = await self._call("POST", f"{self._path}/trim", {"until_seq": until}, retry=False)
+        await self._ensure_bound()
+        data, _ = await self._call("POST", f"{self._path}/trim", {"until_seq": until})
         return int(json.loads(data)["first_seq"])
 
     def writer(
