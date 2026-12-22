@@ -229,6 +229,10 @@ message TaskExecStartRequest {
   map<string, string> env = 12;
   // Applied in order. Cannot be combined with secret_ids or env.
   repeated modal.client.SecretSource secret_sources = 13;
+  // Whether to wait for the Sandbox to become ready (e.g. for its readiness
+  // probe to pass) before starting the command. When unset, the command waits
+  // on persistent Sandboxes only.
+  optional bool await_readiness = 14;
 }
 
 message TaskExecStartResponse { }

@@ -2101,24 +2101,25 @@ func (*taskExecPollResponse_Code) isTaskExecPollResponse_ExitStatus() {}
 func (*taskExecPollResponse_Signal) isTaskExecPollResponse_ExitStatus() {}
 
 type TaskExecStartRequest struct {
-	state                    protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3"`
-	xxx_hidden_ExecId        string                 `protobuf:"bytes,2,opt,name=exec_id,json=execId,proto3"`
-	xxx_hidden_CommandArgs   []string               `protobuf:"bytes,3,rep,name=command_args,json=commandArgs,proto3"`
-	xxx_hidden_StdoutConfig  TaskExecStdoutConfig   `protobuf:"varint,4,opt,name=stdout_config,json=stdoutConfig,proto3,enum=modal.task_command_router.TaskExecStdoutConfig"`
-	xxx_hidden_StderrConfig  TaskExecStderrConfig   `protobuf:"varint,5,opt,name=stderr_config,json=stderrConfig,proto3,enum=modal.task_command_router.TaskExecStderrConfig"`
-	xxx_hidden_TimeoutSecs   uint32                 `protobuf:"varint,6,opt,name=timeout_secs,json=timeoutSecs,proto3,oneof"`
-	xxx_hidden_Workdir       *string                `protobuf:"bytes,7,opt,name=workdir,proto3,oneof"`
-	xxx_hidden_SecretIds     []string               `protobuf:"bytes,8,rep,name=secret_ids,json=secretIds,proto3"`
-	xxx_hidden_PtyInfo       *PTYInfo               `protobuf:"bytes,9,opt,name=pty_info,json=ptyInfo,proto3,oneof"`
-	xxx_hidden_RuntimeDebug  bool                   `protobuf:"varint,10,opt,name=runtime_debug,json=runtimeDebug,proto3"`
-	xxx_hidden_ContainerId   string                 `protobuf:"bytes,11,opt,name=container_id,json=containerId,proto3"`
-	xxx_hidden_Env           map[string]string      `protobuf:"bytes,12,rep,name=env,proto3" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	xxx_hidden_SecretSources *[]*SecretSource       `protobuf:"bytes,13,rep,name=secret_sources,json=secretSources,proto3"`
-	XXX_raceDetectHookData   protoimpl.RaceDetectHookData
-	XXX_presence             [1]uint32
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	state                     protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_TaskId         string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3"`
+	xxx_hidden_ExecId         string                 `protobuf:"bytes,2,opt,name=exec_id,json=execId,proto3"`
+	xxx_hidden_CommandArgs    []string               `protobuf:"bytes,3,rep,name=command_args,json=commandArgs,proto3"`
+	xxx_hidden_StdoutConfig   TaskExecStdoutConfig   `protobuf:"varint,4,opt,name=stdout_config,json=stdoutConfig,proto3,enum=modal.task_command_router.TaskExecStdoutConfig"`
+	xxx_hidden_StderrConfig   TaskExecStderrConfig   `protobuf:"varint,5,opt,name=stderr_config,json=stderrConfig,proto3,enum=modal.task_command_router.TaskExecStderrConfig"`
+	xxx_hidden_TimeoutSecs    uint32                 `protobuf:"varint,6,opt,name=timeout_secs,json=timeoutSecs,proto3,oneof"`
+	xxx_hidden_Workdir        *string                `protobuf:"bytes,7,opt,name=workdir,proto3,oneof"`
+	xxx_hidden_SecretIds      []string               `protobuf:"bytes,8,rep,name=secret_ids,json=secretIds,proto3"`
+	xxx_hidden_PtyInfo        *PTYInfo               `protobuf:"bytes,9,opt,name=pty_info,json=ptyInfo,proto3,oneof"`
+	xxx_hidden_RuntimeDebug   bool                   `protobuf:"varint,10,opt,name=runtime_debug,json=runtimeDebug,proto3"`
+	xxx_hidden_ContainerId    string                 `protobuf:"bytes,11,opt,name=container_id,json=containerId,proto3"`
+	xxx_hidden_Env            map[string]string      `protobuf:"bytes,12,rep,name=env,proto3" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	xxx_hidden_SecretSources  *[]*SecretSource       `protobuf:"bytes,13,rep,name=secret_sources,json=secretSources,proto3"`
+	xxx_hidden_AwaitReadiness bool                   `protobuf:"varint,14,opt,name=await_readiness,json=awaitReadiness,proto3,oneof"`
+	XXX_raceDetectHookData    protoimpl.RaceDetectHookData
+	XXX_presence              [1]uint32
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *TaskExecStartRequest) Reset() {
@@ -2242,6 +2243,13 @@ func (x *TaskExecStartRequest) GetSecretSources() []*SecretSource {
 	return nil
 }
 
+func (x *TaskExecStartRequest) GetAwaitReadiness() bool {
+	if x != nil {
+		return x.xxx_hidden_AwaitReadiness
+	}
+	return false
+}
+
 func (x *TaskExecStartRequest) SetTaskId(v string) {
 	x.xxx_hidden_TaskId = v
 }
@@ -2264,12 +2272,12 @@ func (x *TaskExecStartRequest) SetStderrConfig(v TaskExecStderrConfig) {
 
 func (x *TaskExecStartRequest) SetTimeoutSecs(v uint32) {
 	x.xxx_hidden_TimeoutSecs = v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 5, 14)
 }
 
 func (x *TaskExecStartRequest) SetWorkdir(v string) {
 	x.xxx_hidden_Workdir = &v
-	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 13)
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 6, 14)
 }
 
 func (x *TaskExecStartRequest) SetSecretIds(v []string) {
@@ -2296,6 +2304,11 @@ func (x *TaskExecStartRequest) SetSecretSources(v []*SecretSource) {
 	x.xxx_hidden_SecretSources = &v
 }
 
+func (x *TaskExecStartRequest) SetAwaitReadiness(v bool) {
+	x.xxx_hidden_AwaitReadiness = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 13, 14)
+}
+
 func (x *TaskExecStartRequest) HasTimeoutSecs() bool {
 	if x == nil {
 		return false
@@ -2317,6 +2330,13 @@ func (x *TaskExecStartRequest) HasPtyInfo() bool {
 	return x.xxx_hidden_PtyInfo != nil
 }
 
+func (x *TaskExecStartRequest) HasAwaitReadiness() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 13)
+}
+
 func (x *TaskExecStartRequest) ClearTimeoutSecs() {
 	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 5)
 	x.xxx_hidden_TimeoutSecs = 0
@@ -2329,6 +2349,11 @@ func (x *TaskExecStartRequest) ClearWorkdir() {
 
 func (x *TaskExecStartRequest) ClearPtyInfo() {
 	x.xxx_hidden_PtyInfo = nil
+}
+
+func (x *TaskExecStartRequest) ClearAwaitReadiness() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 13)
+	x.xxx_hidden_AwaitReadiness = false
 }
 
 type TaskExecStartRequest_builder struct {
@@ -2364,6 +2389,10 @@ type TaskExecStartRequest_builder struct {
 	Env map[string]string
 	// Applied in order. Cannot be combined with secret_ids or env.
 	SecretSources []*SecretSource
+	// Whether to wait for the Sandbox to become ready (e.g. for its readiness
+	// probe to pass) before starting the command. When unset, the command waits
+	// on persistent Sandboxes only.
+	AwaitReadiness *bool
 }
 
 func (b0 TaskExecStartRequest_builder) Build() *TaskExecStartRequest {
@@ -2376,11 +2405,11 @@ func (b0 TaskExecStartRequest_builder) Build() *TaskExecStartRequest {
 	x.xxx_hidden_StdoutConfig = b.StdoutConfig
 	x.xxx_hidden_StderrConfig = b.StderrConfig
 	if b.TimeoutSecs != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 5, 14)
 		x.xxx_hidden_TimeoutSecs = *b.TimeoutSecs
 	}
 	if b.Workdir != nil {
-		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 13)
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 6, 14)
 		x.xxx_hidden_Workdir = b.Workdir
 	}
 	x.xxx_hidden_SecretIds = b.SecretIds
@@ -2389,6 +2418,10 @@ func (b0 TaskExecStartRequest_builder) Build() *TaskExecStartRequest {
 	x.xxx_hidden_ContainerId = b.ContainerId
 	x.xxx_hidden_Env = b.Env
 	x.xxx_hidden_SecretSources = &b.SecretSources
+	if b.AwaitReadiness != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 13, 14)
+		x.xxx_hidden_AwaitReadiness = *b.AwaitReadiness
+	}
 	return m0
 }
 
@@ -5190,7 +5223,7 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	"\x06signal\x18\x02 \x01(\x05H\x00R\x06signal\x12N\n" +
 	"\vstop_reason\x18\x03 \x01(\x0e2-.modal.task_command_router.TaskExecStopReasonR\n" +
 	"stopReasonB\r\n" +
-	"\vexit_status\"\xed\x05\n" +
+	"\vexit_status\"\xaf\x06\n" +
 	"\x14TaskExecStartRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x17\n" +
 	"\aexec_id\x18\x02 \x01(\tR\x06execId\x12!\n" +
@@ -5206,14 +5239,16 @@ const file_modal_proto_task_command_router_proto_rawDesc = "" +
 	" \x01(\bR\fruntimeDebug\x12!\n" +
 	"\fcontainer_id\x18\v \x01(\tR\vcontainerId\x12J\n" +
 	"\x03env\x18\f \x03(\v28.modal.task_command_router.TaskExecStartRequest.EnvEntryR\x03env\x12A\n" +
-	"\x0esecret_sources\x18\r \x03(\v2\x1a.modal.client.SecretSourceR\rsecretSources\x1a6\n" +
+	"\x0esecret_sources\x18\r \x03(\v2\x1a.modal.client.SecretSourceR\rsecretSources\x12,\n" +
+	"\x0fawait_readiness\x18\x0e \x01(\bH\x03R\x0eawaitReadiness\x88\x01\x01\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x0f\n" +
 	"\r_timeout_secsB\n" +
 	"\n" +
 	"\b_workdirB\v\n" +
-	"\t_pty_info\"\x17\n" +
+	"\t_pty_infoB\x12\n" +
+	"\x10_await_readiness\"\x17\n" +
 	"\x15TaskExecStartResponse\"N\n" +
 	"\x1aTaskExecStdinStatusRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x17\n" +
