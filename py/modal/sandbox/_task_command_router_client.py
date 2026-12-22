@@ -920,6 +920,13 @@ class TaskCommandRouterClient:
             except TimeoutError:
                 raise ExecTimeoutError(f"Deadline exceeded while polling for exec {exec_id}")
 
+    async def exec_terminate(self, task_id: str, exec_id: str) -> None:
+        request = sr_pb2.TaskExecTerminateRequest(task_id=task_id, exec_id=exec_id)
+        with grpc_error_converter():
+            await call_with_retries_on_transient_errors(
+                lambda: self._call_with_auth_retry(self._stub.TaskExecTerminate, request)
+            )
+
     async def exec_wait(
         self,
         task_id: str,

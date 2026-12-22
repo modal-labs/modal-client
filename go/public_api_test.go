@@ -57,9 +57,10 @@ var skipMethods = map[string]string{
 	"ExperimentalOutboundPolicy.WithHeaderReplacement": "value-object builder, the replacement is the configuration",
 
 	// Lifecycle / cleanup signals; configuration-free by design.
-	"Volume.CloseEphemeral": "lifecycle signal, no config needed",
-	"Queue.CloseEphemeral":  "lifecycle signal, no config needed",
-	"Sandbox.Detach":        "disconnects from sandbox, no config needed",
+	"Volume.CloseEphemeral":      "lifecycle signal, no config needed",
+	"Queue.CloseEphemeral":       "lifecycle signal, no config needed",
+	"Sandbox.Detach":             "disconnects from sandbox, no config needed",
+	"ContainerProcess.Terminate": "requests a stop with no configuration options",
 
 	// Tunnel accessors: return structured data derived from the Tunnel's fields.
 	"Tunnel.URL":       "returns computed URL string",

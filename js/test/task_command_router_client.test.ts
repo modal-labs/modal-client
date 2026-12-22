@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { ContainerProcess } from "modal";
 import { IdleCountdown } from "../src/idle_countdown";
 import {
   parseJwtExpiration,
@@ -25,6 +26,7 @@ import {
   TaskErrorDetail_RequestProgress,
   TaskErrorDetail_TaskState,
   TaskExecStartRequest,
+  TaskExecTerminateResponse,
   TaskShuttingDown,
   TaskSnapshotFilesystemRequest,
 } from "../proto/modal_proto/task_command_router";
@@ -60,6 +62,26 @@ function makeTestClient(stub: unknown): any {
   client.stub = stub;
   return client;
 }
+
+test("ContainerProcess.terminate requests a stop without waiting for exit", async () => {
+  const terminate = vi
+    .fn()
+    .mockResolvedValue(TaskExecTerminateResponse.create());
+  const wait = vi.fn().mockResolvedValue({ signal: 15 });
+  const client = makeTestClient({
+    taskExecTerminate: terminate,
+    taskExecWait: wait,
+  });
+  const process = new ContainerProcess("ta-1", "ex-1", client);
+
+  await expect(process.terminate()).resolves.toBeUndefined();
+  expect(terminate).toHaveBeenCalledExactlyOnceWith({
+    taskId: "ta-1",
+    execId: "ex-1",
+  });
+  expect(wait).not.toHaveBeenCalled();
+  await expect(process.wait()).resolves.toBe(143);
+});
 
 test("closeWhenIdle lets concurrent operations finish and rejects new ones", async () => {
   const resolvers: (() => void)[] = [];

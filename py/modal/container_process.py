@@ -172,6 +172,19 @@ class _ContainerProcess(Generic[T]):
             logger.warning(f"Poll for exec {self._exec_id} failed: {e}")
             raise
 
+    async def terminate(self) -> None:
+        """Stops this process.
+
+        Sends SIGTERM to the process so that it can shut down gracefully. If the
+        process is still running after 30 seconds, it is forcibly stopped with
+        SIGKILL.
+
+        `terminate()` returns as soon as the request has been sent, without
+        waiting for the process to exit. To wait for the exit, call `wait()`
+        after `terminate()`.
+        """
+        await self._command_router_client.exec_terminate(self._task_id, self._exec_id)
+
     async def wait(self) -> int:
         """Wait for the container process to finish running. Returns the exit code."""
         if self._returncode is not None:

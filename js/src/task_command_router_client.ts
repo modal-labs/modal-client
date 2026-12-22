@@ -35,6 +35,7 @@ import {
   TaskExecStdioFileDescriptor,
   TaskExecStdioReadRequest,
   TaskExecStdioReadResponse,
+  TaskExecTerminateRequest,
   TaskExecWaitRequest,
   TaskExecWaitResponse,
   TaskMountDirectoryRequest,
@@ -1062,6 +1063,11 @@ export class TaskCommandRouterClientImpl {
       }
       throw err;
     }
+  }
+
+  async execTerminate(taskId: string, execId: string): Promise<void> {
+    const request = TaskExecTerminateRequest.create({ taskId, execId });
+    await this.callUnary(() => this.stub.taskExecTerminate(request));
   }
 
   async execWait(

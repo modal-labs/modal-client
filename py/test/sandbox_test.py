@@ -44,6 +44,7 @@ from modal.exception import (
     InvalidError,
     NotFoundError,
     TimeoutError,
+    UnimplementedError,
 )
 from modal.sandbox import SidecarContainer
 from modal.sandbox._common import SandboxCreateArgs, SandboxVersion, _get_sandbox_version
@@ -3794,6 +3795,58 @@ def test_experimental_sandbox_create_outbound_domain_allowlist(app, servicer):
     assert net.network_access_type == api_pb2.NetworkAccess.NetworkAccessType.ALLOWLIST
     assert list(net.allowed_domains) == ["example.com"]
     assert list(net.allowed_cidrs) == ["8.8.8.8/32"]
+
+
+@skip_non_subprocess
+def test_sandbox_exec_terminate(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecTerminate", sr_pb2.TaskExecTerminateResponse())
+        tcr_ctx.add_response("TaskExecWait", sr_pb2.TaskExecWaitResponse(signal=15))
+        cp = sb.exec("true")
+        cp.terminate()
+
+        (started,) = tcr_ctx.get_requests("TaskExecStart")
+        (terminated,) = tcr_ctx.get_requests("TaskExecTerminate")
+        assert (terminated.task_id, terminated.exec_id) == (started.task_id, started.exec_id)
+        assert not tcr_ctx.get_requests("TaskExecWait")
+        assert cp.wait() == 143
+
+
+@skip_non_subprocess
+def test_sandbox_exec_terminate_recovered_process(app, client, servicer):
+    sandbox = Sandbox.create(app=app)
+    with servicer.task_command_router.intercept() as router:
+        process = sandbox.exec("cat")
+        (started,) = router.get_requests("TaskExecStart")
+    resumed = Sandbox.from_id(sandbox.object_id, client=client)
+    try:
+        with servicer.task_command_router.intercept() as router:
+            router.add_response("TaskExecTerminate", sr_pb2.TaskExecTerminateResponse())
+            router.add_response("TaskExecWait", sr_pb2.TaskExecWaitResponse(signal=15))
+            recovered = resumed.processes.get(process.object_id)
+            recovered.terminate()
+            (terminated,) = router.get_requests("TaskExecTerminate")
+            assert (terminated.task_id, terminated.exec_id) == (started.task_id, started.exec_id)
+            assert not router.get_requests("TaskExecStart")
+            assert not router.get_requests("TaskExecWait")
+            assert recovered.wait() == 143
+    finally:
+        resumed.detach()
+        sandbox.detach()
+
+
+@skip_non_subprocess
+def test_sandbox_exec_terminate_unsupported_backend_preserves_details(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    details = [api_pb2.BlobCreateResponse(blob_id="abc")]
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecTerminate", GRPCError(Status.UNIMPLEMENTED, "unknown method", details))
+        cp = sb.exec("true")
+        with pytest.raises(UnimplementedError, match="^unknown method$") as exc:
+            cp.terminate()
+        with pytest.warns(DeprecationError, match="Modal will stop propagating"):
+            assert exc.value.details == details
 
 
 @skip_non_subprocess

@@ -794,6 +794,28 @@ func TestSandboxWaitUntilReadyThrottleBeyondDeadlineReturnsTimeoutError(t *testi
 	g.Expect(calls).To(gomega.Equal(1))
 }
 
+type mockExecTerminateStub struct {
+	pb.TaskCommandRouterClient
+	request *pb.TaskExecTerminateRequest
+}
+
+func (m *mockExecTerminateStub) TaskExecTerminate(_ context.Context, in *pb.TaskExecTerminateRequest, _ ...grpc.CallOption) (*pb.TaskExecTerminateResponse, error) {
+	m.request = in
+	return &pb.TaskExecTerminateResponse{}, nil
+}
+
+func TestContainerProcessTerminate(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	stub := &mockExecTerminateStub{}
+	client := newStubClient(t, stub)
+	cp := newContainerProcess(client, client.logger, "ta-1", "ex-1", SandboxExecParams{}, nil, nil)
+
+	g.Expect(cp.Terminate(context.Background())).To(gomega.Succeed())
+	g.Expect(stub.request.GetTaskId()).To(gomega.Equal("ta-1"))
+	g.Expect(stub.request.GetExecId()).To(gomega.Equal("ex-1"))
+}
+
 type mockExecWaitStub struct {
 	pb.TaskCommandRouterClient
 	fn func(ctx context.Context, in *pb.TaskExecWaitRequest, opts ...grpc.CallOption) (*pb.TaskExecWaitResponse, error)

@@ -2186,6 +2186,19 @@ func (cp *ContainerProcess) stdinWriteStream(ctx context.Context, source io.Read
 	return cp.commandRouterClient.ExecStdinWriteStream(ctx, cp.taskID, cp.execID, source)
 }
 
+// Terminate stops this process.
+//
+// It sends SIGTERM to the process so that it can shut down gracefully. If the
+// process is still running after 30 seconds, it is forcibly stopped with
+// SIGKILL.
+//
+// Terminate returns as soon as the request has been sent, without waiting for
+// the process to exit. To wait for the exit, call [ContainerProcess.Wait]
+// after Terminate.
+func (cp *ContainerProcess) Terminate(ctx context.Context) error {
+	return cp.commandRouterClient.ExecTerminate(ctx, cp.taskID, cp.execID)
+}
+
 // Wait blocks until the container process exits and returns its exit code.
 func (cp *ContainerProcess) Wait(ctx context.Context, params *ContainerProcessWaitParams) (int, error) {
 	resp, err := cp.commandRouterClient.ExecWait(ctx, cp.taskID, cp.execID, cp.deadline)

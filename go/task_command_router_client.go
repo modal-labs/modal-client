@@ -1118,6 +1118,18 @@ func (c *taskCommandRouterClient) execStdinWriteStreamAttempt(ctx context.Contex
 	return err
 }
 
+// ExecTerminate requests a stop without waiting for the exec to exit.
+func (c *taskCommandRouterClient) ExecTerminate(ctx context.Context, taskID, execID string) error {
+	request := pb.TaskExecTerminateRequest_builder{
+		TaskId: taskID,
+		ExecId: execID,
+	}.Build()
+	_, err := callCommandRouterUnary(ctx, c, func(authCtx context.Context) (*pb.TaskExecTerminateResponse, error) {
+		return c.stubValue.TaskExecTerminate(authCtx, request)
+	})
+	return err
+}
+
 // ExecWait waits for an exec to complete and returns the exit code.
 func (c *taskCommandRouterClient) ExecWait(ctx context.Context, taskID, execID string, deadline *time.Time) (*pb.TaskExecWaitResponse, error) {
 	request := pb.TaskExecWaitRequest_builder{

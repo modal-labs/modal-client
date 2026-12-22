@@ -2487,6 +2487,21 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
     return null;
   }
 
+  /**
+   * Stops this process.
+   *
+   * Sends SIGTERM to the process so that it can shut down gracefully. If the
+   * process is still running after 30 seconds, it is forcibly stopped with
+   * SIGKILL.
+   *
+   * `terminate()` returns as soon as the request has been sent, without
+   * waiting for the process to exit. To wait for the exit, call `wait()`
+   * after `terminate()`.
+   */
+  async terminate(): Promise<void> {
+    await this.#commandRouterClient.execTerminate(this.#taskId, this.#execId);
+  }
+
   /** Wait for process completion and return the exit code. */
   async wait(): Promise<number> {
     return await this._wait();
