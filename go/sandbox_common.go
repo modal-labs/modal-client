@@ -88,7 +88,7 @@ type sandboxImpl interface {
 	// reloadVolumes reloads one container's Volumes; an empty containerID
 	// targets the main container. A zero timeout selects the default.
 	reloadVolumes(ctx context.Context, containerID string, timeout time.Duration) error
-	startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error)
+	startExec(ctx context.Context, req *pb.TaskExecStartRequest) (execCommandRouter, error)
 
 	createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error)
 }
@@ -591,7 +591,7 @@ func reloadVolumesViaTcr(ctx context.Context, impl sandboxImpl, containerID stri
 	}.Build(), timeout)
 }
 
-func startExecViaTcr(ctx context.Context, impl sandboxImpl, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
+func startExecViaTcr(ctx context.Context, impl sandboxImpl, req *pb.TaskExecStartRequest) (execCommandRouter, error) {
 	taskID, router, err := impl.getCommandRouter(ctx)
 	if err != nil {
 		return nil, err

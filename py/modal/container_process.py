@@ -16,7 +16,7 @@ from .io_streams import (
     _StreamWriter,
     _StreamWriterThroughCommandRouterSandboxExecParams,
 )
-from .sandbox._task_command_router_client import TaskCommandRouterClient
+from .sandbox._task_command_router_client import ExecCommandRouterClient
 from .stream_type import StreamType
 
 T = TypeVar("T", str, bytes)
@@ -43,7 +43,7 @@ class _ContainerProcess(Generic[T]):
         exec_id: str,
         task_id: str,
         client: _Client,
-        command_router_client: TaskCommandRouterClient,
+        command_router_client: ExecCommandRouterClient,
         stdout: StreamType = StreamType.PIPE,
         stderr: StreamType = StreamType.PIPE,
         exec_deadline: float | None = None,

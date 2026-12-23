@@ -2003,3 +2003,257 @@ def test_persistent_sandbox_rejects_unset_outcomes(app, client, servicer):
         )
         with pytest.raises(ServiceError, match="unexpected outcome"):
             sb._experimental_resume()
+
+
+@pytest.mark.parametrize("method", ["wait", "poll"])
+@pytest.mark.parametrize("terminated", [False, True])
+@skip_windows("Needs subprocess support")
+def test_persistent_process_task_shutdown_raises_instead_of_exit_code(app, client, servicer, method, terminated):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    if terminated:
+        Sandbox.from_id(sb.object_id, client=client).terminate()
+    else:
+        Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    rpc = "TaskExecWait" if method == "wait" else "TaskExecPoll"
+    resp_cls = sr_pb2.TaskExecWaitResponse if method == "wait" else sr_pb2.TaskExecPollResponse
+    expected_exc = SandboxTerminatedError if terminated else SandboxPaused
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response(
+            rpc,
+            resp_cls(signal=9, stop_reason=sr_pb2.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN),
+        )
+        with pytest.raises(expected_exc):
+            getattr(p, method)()
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_wait_teardown_not_found_reports_paused(app, client, servicer):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.add_response("TaskExecWait", GRPCError(Status.NOT_FOUND, "exec gone"))
+        with pytest.raises(SandboxPaused):
+            p.wait()
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_wait_breaks_infinite_retries_on_lost_worker(app, client, servicer):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        for _ in range(3):
+            tcr_ctx.add_response("TaskExecWait", GRPCError(Status.UNAVAILABLE, "worker lost"))
+        with pytest.raises(SandboxPaused):
+            p.wait()
+    assert len(tcr_ctx.get_requests("TaskExecWait")) == 3
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_exec_wait_surfaces_failed_precondition_from_liveness_check(app, client, servicer):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        for _ in range(3):
+            tcr_ctx.add_response("TaskExecWait", GRPCError(Status.UNAVAILABLE, "router unreachable"))
+        ctx.add_response(
+            "SxSandboxSessionWaitStart",
+            GRPCError(Status.FAILED_PRECONDITION, "session failed unexpectedly"),
+        )
+        with pytest.raises(ConflictError, match="session failed unexpectedly"):
+            p.wait()
+    assert len(tcr_ctx.get_requests("TaskExecWait")) == 3
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+@pytest.mark.asyncio
+async def test_persistent_process_wait_detects_stopped_session_after_handle_resumed(app, client, servicer):
+    sb = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+    p = await sb.exec.aio("true")
+
+    async def _pause_and_resume_then_not_found(tcr_servicer, stream):
+        await stream.recv_message()
+        await sb._experimental_pause.aio()
+        await sb._experimental_resume.aio()
+        raise GRPCError(Status.NOT_FOUND, "old session gone")
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.set_responder("TaskExecWait", _pause_and_resume_then_not_found)
+        with pytest.raises(SandboxPaused):
+            await p.wait.aio()
+    reqs = ctx.get_requests("SxSandboxSessionWaitStart")
+    assert any(r.generation == 1 for r in reqs)
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_wait_time_probe_breaks_deadline_exceeded_loop(app, client, servicer, monkeypatch):
+    import modal.sandbox._impl_persistent as persistent_mod
+
+    monkeypatch.setattr(persistent_mod, "_SESSION_LIVENESS_TIME_PROBE_INITIAL_SECS", 0.05)
+    sb = _create(app, client)
+    p = sb.exec("true")
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+
+        async def _always_timeout(tcr_servicer, stream):
+            await stream.recv_message()
+            raise GRPCError(Status.DEADLINE_EXCEEDED, "60s attempt timed out")
+
+        tcr_ctx.set_responder("TaskExecWait", _always_timeout)
+        with pytest.raises(SandboxPaused):
+            p.wait()
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_poll_unreachable_worker_raises_paused(app, client, servicer, monkeypatch):
+    import modal.sandbox._task_command_router_client as tcr_mod
+
+    async def _no_sleep(_secs):
+        return None
+
+    monkeypatch.setattr(tcr_mod.asyncio, "sleep", _no_sleep)
+    sb = _create(app, client)
+    p = sb.exec("true")
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+
+    orig_call = tcr_mod.TaskCommandRouterClient._call_with_auth_retry
+    poll_calls = 0
+
+    async def _client_connection_refused(self, fn, *args, **kwargs):
+        nonlocal poll_calls
+        if getattr(fn, "name", "").endswith("/TaskExecPoll"):
+            poll_calls += 1
+            raise OSError("connection refused")
+        return await orig_call(self, fn, *args, **kwargs)
+
+    monkeypatch.setattr(tcr_mod.TaskCommandRouterClient, "_call_with_auth_retry", _client_connection_refused)
+    with servicer.intercept() as ctx:
+        with pytest.raises(SandboxPaused):
+            p.poll()
+    assert poll_calls > 0
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_poll_internal_error_raises_paused(app, client, servicer, monkeypatch):
+    import modal.sandbox._task_command_router_client as tcr_mod
+
+    async def _no_sleep(_secs):
+        return None
+
+    monkeypatch.setattr(tcr_mod.asyncio, "sleep", _no_sleep)
+    sb = _create(app, client)
+    p = sb.exec("true")
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+
+        async def _internal_error(tcr_servicer, stream):
+            await stream.recv_message()
+            raise GRPCError(Status.INTERNAL, "worker router crashed")
+
+        tcr_ctx.set_responder("TaskExecPoll", _internal_error)
+        with pytest.raises(SandboxPaused):
+            p.poll()
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_wait_and_poll_after_session_replaced_raise_paused(app, client, servicer):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    sb._experimental_pause()
+    sb._experimental_resume()
+
+    with servicer.intercept() as ctx:
+        with pytest.raises(SandboxPaused):
+            p.poll()
+        with pytest.raises(SandboxPaused):
+            p.wait()
+    reqs = ctx.get_requests("SxSandboxSessionWaitStart")
+    assert len(reqs) == 2
+    assert all(r.generation == 1 for r in reqs)
+
+    p2 = sb.exec("true")
+    sb.detach()
+    with servicer.intercept() as ctx:
+        with pytest.raises(ClientClosed):
+            p2.poll()
+        with pytest.raises(ClientClosed):
+            p2.wait()
+    assert ctx.get_requests("SxSandboxSessionWaitStart") == []
+
+
+@skip_windows("Needs subprocess support")
+@pytest.mark.asyncio
+async def test_persistent_process_wait_in_flight_after_session_replaced_raises_paused(app, client, servicer):
+    sb = await Sandbox.create.aio(app=app, client=client, timeout=None, _experimental_persistent=True)
+    p = await sb.exec.aio("true")
+
+    async def _replace_session_then_timeout(tcr_servicer, stream):
+        await stream.recv_message()
+        await sb._experimental_pause.aio()
+        await sb._experimental_resume.aio()
+        raise GRPCError(Status.DEADLINE_EXCEEDED, "60s attempt timed out")
+
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+        tcr_ctx.set_responder("TaskExecWait", _replace_session_then_timeout)
+        with pytest.raises(SandboxPaused):
+            await p.wait.aio()
+    reqs = ctx.get_requests("SxSandboxSessionWaitStart")
+    assert any(r.generation == 1 for r in reqs)
+
+
+@skip_windows("Needs subprocess support")
+def test_persistent_process_terminate_surfaces_pause_and_respects_detach(app, client, servicer):
+    sb = _create(app, client)
+    p = sb.exec("true")
+    sb._experimental_pause()
+    sb._experimental_resume()
+
+    with servicer.intercept() as ctx:
+        with pytest.raises(SandboxPaused):
+            p.terminate()
+    reqs = ctx.get_requests("SxSandboxSessionWaitStart")
+    assert len(reqs) == 1
+    assert reqs[0].generation == 1
+
+    # On a live session, backend NOT_FOUND is preserved after the liveness check.
+    p_live = sb.exec("true")
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+
+        async def _not_found(tcr_servicer, stream):
+            await stream.recv_message()
+            raise GRPCError(Status.NOT_FOUND, "exec already gone")
+
+        tcr_ctx.set_responder("TaskExecTerminate", _not_found)
+        with pytest.raises(NotFoundError):
+            p_live.terminate()
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+    # After pause without resume, router NOT_FOUND surfaces SandboxPaused.
+    Sandbox.from_id(sb.object_id, client=client)._experimental_pause()
+    with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
+
+        async def _not_found_paused(tcr_servicer, stream):
+            await stream.recv_message()
+            raise GRPCError(Status.NOT_FOUND, "session stopped")
+
+        tcr_ctx.set_responder("TaskExecTerminate", _not_found_paused)
+        with pytest.raises(SandboxPaused):
+            p_live.terminate()
+    assert len(ctx.get_requests("SxSandboxSessionWaitStart")) == 1
+
+    # Detached handle propagates ClientClosed without probing.
+    sb2 = _create(app, client)
+    p_detached = sb2.exec("true")
+    sb2.detach()
+    with servicer.intercept() as ctx:
+        with pytest.raises(ClientClosed):
+            p_detached.terminate()
+    assert ctx.get_requests("SxSandboxSessionWaitStart") == []

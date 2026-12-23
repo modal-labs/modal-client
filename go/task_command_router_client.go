@@ -28,6 +28,18 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+// execCommandRouter is the command router surface used by ContainerProcess and ProcessService.
+type execCommandRouter interface {
+	ExecStart(ctx context.Context, request *pb.TaskExecStartRequest) (*pb.TaskExecStartResponse, error)
+	ExecStdinWrite(ctx context.Context, taskID, execID string, offset uint64, data []byte, eof bool) error
+	ExecStdinStatus(ctx context.Context, taskID, execID string) (*pb.TaskExecStdinStatusResponse, error)
+	ExecStdinWriteStream(ctx context.Context, taskID, execID string, source io.ReadSeeker) (int64, error)
+	ExecTerminate(ctx context.Context, taskID, execID string) error
+	ExecWait(ctx context.Context, taskID, execID string, deadline *time.Time) (*pb.TaskExecWaitResponse, error)
+	ExecStdioRead(ctx context.Context, taskID, execID string, fd pb.FileDescriptor, deadline *time.Time) io.ReadCloser
+	execStdioReadAt(ctx context.Context, taskID, execID string, fd pb.FileDescriptor, deadline *time.Time, offset uint64) io.ReadCloser
+}
+
 // retryOptions configures retry behavior for callWithRetriesOnTransientErrors.
 type retryOptions struct {
 	BaseDelay   time.Duration
@@ -38,9 +50,10 @@ type retryOptions struct {
 	// if they would otherwise be retryable. Use this to let errors like
 	// DeadlineExceeded propagate immediately when the caller has
 	// specified their own deadline.
-	ExcludeCodes    []codes.Code
-	MaxThrottleWait *time.Duration
-	Logger          *slog.Logger
+	ExcludeCodes     []codes.Code
+	MaxThrottleWait  *time.Duration
+	Logger           *slog.Logger
+	OnTransientError func(ctx context.Context, code codes.Code) error
 }
 
 // defaultRetryOptions returns the default retry options.
@@ -205,6 +218,12 @@ func callWithRetriesOnTransientErrors[T any](
 
 		if opts.MaxRetries != nil && numRetries >= *opts.MaxRetries {
 			return nil, err
+		}
+
+		if opts.OnTransientError != nil {
+			if hookErr := opts.OnTransientError(ctx, st.Code()); hookErr != nil {
+				return nil, hookErr
+			}
 		}
 
 		// Clamp the backoff to the remaining deadline budget so we don't
@@ -1130,8 +1149,13 @@ func (c *taskCommandRouterClient) ExecTerminate(ctx context.Context, taskID, exe
 	return err
 }
 
-// ExecWait waits for an exec to complete and returns the exit code.
-func (c *taskCommandRouterClient) ExecWait(ctx context.Context, taskID, execID string, deadline *time.Time) (*pb.TaskExecWaitResponse, error) {
+// execWaitWithHook waits for an exec to complete, invoking onTransientError on retryable failures.
+func (c *taskCommandRouterClient) execWaitWithHook(
+	ctx context.Context,
+	taskID, execID string,
+	deadline *time.Time,
+	onTransientError func(ctx context.Context, code codes.Code) error,
+) (*pb.TaskExecWaitResponse, error) {
 	request := pb.TaskExecWaitRequest_builder{
 		TaskId: taskID,
 		ExecId: execID,
@@ -1142,10 +1166,11 @@ func (c *taskCommandRouterClient) ExecWait(ctx context.Context, taskID, execID s
 	}
 
 	opts := retryOptions{
-		BaseDelay:   1 * time.Second, // Retry after 1s since total time is expected to be long.
-		DelayFactor: 1,               // Fixed delay.
-		MaxRetries:  nil,             // Retry forever.
-		Deadline:    deadline,
+		BaseDelay:        1 * time.Second, // Retry after 1s since total time is expected to be long.
+		DelayFactor:      1,               // Fixed delay.
+		MaxRetries:       nil,             // Retry forever.
+		Deadline:         deadline,
+		OnTransientError: onTransientError,
 	}
 
 	resp, err := callCommandRouterWithRetries(ctx, c, func(ctx context.Context) (*pb.TaskExecWaitResponse, error) {
@@ -1164,6 +1189,11 @@ func (c *taskCommandRouterClient) ExecWait(ctx context.Context, taskID, execID s
 		}
 	}
 	return resp, err
+}
+
+// ExecWait waits for an exec to complete and returns the exit code.
+func (c *taskCommandRouterClient) ExecWait(ctx context.Context, taskID, execID string, deadline *time.Time) (*pb.TaskExecWaitResponse, error) {
+	return c.execWaitWithHook(ctx, taskID, execID, deadline, nil)
 }
 
 const (

@@ -25,7 +25,10 @@ import {
   TaskErrorDetail_RequestProgress,
   TaskErrorDetail_TaskState,
 } from "../proto/modal_proto/task_command_router";
-import { TaskCommandError } from "../src/task_command_router_client";
+import {
+  TaskCommandError,
+  TaskCommandRouterClientImpl,
+} from "../src/task_command_router_client";
 import {
   createMockModalClients,
   type MockGrpcClient,
@@ -1495,4 +1498,155 @@ test("pause(wait=true) applies sandbox metadata from WaitStop", async () => {
   // poll() sees the terminated metadata applied from WaitStop without issuing SxSandboxGet.
   expect(await sb.poll()).not.toBeNull();
   mock.assertExhausted();
+});
+
+test("process wait detects stopped session even after handle moved to newer generation", async () => {
+  const { sb, mock } = await createPersistent();
+  let waitEntered!: () => void;
+  const waitEnteredPromise = new Promise<void>((r) => (waitEntered = r));
+  let releaseWait!: () => void;
+  const releaseWaitPromise = new Promise<void>((r) => (releaseWait = r));
+
+  const connectSpy = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
+    .mockImplementationOnce(
+      async (
+        cpClient,
+        taskId,
+        sandboxId,
+        isV2,
+        _access,
+        logger,
+        _profile,
+        fetchAccess,
+      ) => {
+        const tcr: any = new TaskCommandRouterClientImpl(
+          cpClient,
+          taskId,
+          sandboxId,
+          isV2,
+          "https://router.modal.host",
+          "jwt-1",
+          () => ({ close() {} }) as any,
+          logger,
+          0,
+          undefined,
+          fetchAccess,
+        );
+        tcr.stub = {
+          taskExecStart: vi.fn(async () => ({ execId: "ex-1" })),
+          taskExecWait: vi.fn(async () => {
+            waitEntered();
+            await releaseWaitPromise;
+            throw new ClientError("/TaskExecWait", Status.NOT_FOUND, "gone");
+          }),
+        };
+        return tcr;
+      },
+    );
+
+  try {
+    const proc = await sb.exec(["true"]);
+    const waitPromise = proc.wait();
+    await waitEnteredPromise;
+
+    handleSx(mock, "/SxSandboxResume", () => ({
+      generation: 2,
+      access: {
+        generation: 2,
+        sbId: SESSION_2,
+        taskId: `ta-${SESSION_2}`,
+        commandRouterAccess: { url: "https://router.modal.host", jwt: "jwt-2" },
+      },
+    }));
+    await sb.experimentalResume();
+
+    handleSx(mock, "/SxSandboxSessionWaitStart", (req) => {
+      expect(req.generation).toBe(1);
+      return {
+        generation: 2,
+        stopped: { generation: 1 },
+      };
+    });
+    releaseWait();
+    await expect(waitPromise).rejects.toThrow(SandboxPaused);
+    // Handle stayed on generation 2 (not expired by generation 1's check).
+    expectSidecarCreate(mock, SESSION_2);
+    expect(await createSidecar(sb)).toBe(SIDECAR_ID);
+    mock.assertExhausted();
+  } finally {
+    connectSpy.mockRestore();
+  }
+});
+
+test("process wait and poll after session replacement raise SandboxPaused, while detach raises ClientClosedError", async () => {
+  const { sb, mock } = await createPersistent();
+
+  const connectSpy = vi
+    .spyOn(TaskCommandRouterClientImpl, "connect")
+    .mockImplementation(
+      async (
+        cpClient,
+        taskId,
+        sandboxId,
+        isV2,
+        _access,
+        logger,
+        _profile,
+        fetchAccess,
+      ) => {
+        const tcr: any = new TaskCommandRouterClientImpl(
+          cpClient,
+          taskId,
+          sandboxId,
+          isV2,
+          "https://router.modal.host",
+          "jwt-1",
+          () => ({ close() {} }) as any,
+          logger,
+          0,
+          undefined,
+          fetchAccess,
+        );
+        tcr.stub = {
+          taskExecStart: vi.fn(async () => ({ execId: "ex-1" })),
+        };
+        return tcr;
+      },
+    );
+
+  try {
+    const proc1 = await sb.exec(["true"]);
+
+    handleSx(mock, "/SxSandboxResume", () => ({
+      generation: 2,
+      access: {
+        generation: 2,
+        sbId: SESSION_2,
+        taskId: `ta-${SESSION_2}`,
+        commandRouterAccess: { url: "https://router.modal.host", jwt: "jwt-2" },
+      },
+    }));
+    await sb.experimentalResume();
+
+    handleSx(mock, "/SxSandboxSessionWaitStart", (req) => {
+      expect(req.generation).toBe(1);
+      return { generation: 2, stopped: { generation: 1 } };
+    });
+    await expect(proc1._poll()).rejects.toThrow(SandboxPaused);
+
+    handleSx(mock, "/SxSandboxSessionWaitStart", (req) => {
+      expect(req.generation).toBe(1);
+      return { generation: 2, stopped: { generation: 1 } };
+    });
+    await expect(proc1.wait()).rejects.toThrow(SandboxPaused);
+
+    const proc2 = await sb.exec(["true"]);
+    sb.detach();
+    await expect(proc2._poll()).rejects.toThrow(ClientClosedError);
+    await expect(proc2.wait()).rejects.toThrow(ClientClosedError);
+    mock.assertExhausted();
+  } finally {
+    connectSpy.mockRestore();
+  }
 });

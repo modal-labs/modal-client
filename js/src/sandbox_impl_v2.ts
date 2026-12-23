@@ -83,6 +83,7 @@ import {
 } from "./streams";
 import type {
   CommandRouterAccess,
+  ExecCommandRouterClient,
   TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
 import type { SandboxLogFilters } from "./logs";
@@ -428,6 +429,12 @@ export class SandboxImplV2 implements SandboxImpl {
     return [taskId, await this.#commandRouter.get(taskId)];
   }
 
+  async getExecCommandRouter(
+    signal?: AbortSignal,
+  ): Promise<[string, ExecCommandRouterClient]> {
+    return await this.getCommandRouter(signal);
+  }
+
   async #getTaskId(signal?: AbortSignal): Promise<string> {
     return this.#waitForTaskId(GET_TASK_ID_TIMEOUT_MS, false, signal);
   }
@@ -530,7 +537,7 @@ export class SandboxImplV2 implements SandboxImpl {
 
   async startExec(
     request: TaskExecStartRequest,
-  ): Promise<TaskCommandRouterClientImpl> {
+  ): Promise<ExecCommandRouterClient> {
     return await startExecViaTcr(this, request);
   }
 

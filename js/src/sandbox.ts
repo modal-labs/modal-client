@@ -29,8 +29,9 @@ import {
   TaskSnapshotDirectoryRequest,
 } from "../proto/modal_proto/task_command_router";
 import {
-  TaskCommandRouterClientImpl,
+  type ExecCommandRouterClient,
   type StdinSource,
+  type TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
 import { ClientError, Status } from "nice-grpc";
 import { setTimeout } from "timers/promises";
@@ -1840,7 +1841,7 @@ export class Sandbox {
   get processes(): ProcessService {
     this.#ensureAttached();
     return (this.#processes ??= new ProcessService(() =>
-      this.#getCommandRouter(),
+      this.#getExecCommandRouter(),
     ));
   }
 
@@ -1858,6 +1859,13 @@ export class Sandbox {
   ): Promise<[string, TaskCommandRouterClientImpl]> {
     this.#ensureAttached();
     return await this.#impl.getCommandRouter(undefined, sessionBound);
+  }
+
+  async #getExecCommandRouter(
+    sessionBound?: boolean,
+  ): Promise<[string, ExecCommandRouterClient]> {
+    this.#ensureAttached();
+    return await this.#impl.getExecCommandRouter(undefined, sessionBound);
   }
 
   #ensureAttached(): void {
@@ -2276,12 +2284,10 @@ export class Sandbox {
 
 /** Looks up processes started with {@link Sandbox.exec} in this Sandbox. */
 export class ProcessService {
-  readonly #commandRouter: () => Promise<[string, TaskCommandRouterClientImpl]>;
+  readonly #commandRouter: () => Promise<[string, ExecCommandRouterClient]>;
 
   /** @internal @hidden */
-  constructor(
-    commandRouter: () => Promise<[string, TaskCommandRouterClientImpl]>,
-  ) {
+  constructor(commandRouter: () => Promise<[string, ExecCommandRouterClient]>) {
     this.#commandRouter = commandRouter;
   }
 
@@ -2362,7 +2368,7 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
 
   readonly #taskId: string;
   readonly #execId: string;
-  readonly #commandRouterClient: TaskCommandRouterClientImpl;
+  readonly #commandRouterClient: ExecCommandRouterClient;
   readonly #deadline: number | null;
   readonly #stdinState: ProcessStdinState;
 
@@ -2370,7 +2376,7 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
   constructor(
     taskId: string,
     execId: string,
-    commandRouterClient: TaskCommandRouterClientImpl,
+    commandRouterClient: ExecCommandRouterClient,
     params?: SandboxExecParams,
     deadline?: number | null,
     stdinStatus?: TaskExecStdinStatusResponse,
@@ -2531,7 +2537,7 @@ export class ContainerProcess<R extends string | Uint8Array = any> {
 
 // Like _StreamReader with object_type == "sandbox".
 async function* outputStreamCp(
-  commandRouterClient: TaskCommandRouterClientImpl,
+  commandRouterClient: ExecCommandRouterClient,
   taskId: string,
   execId: string,
   fileDescriptor: FileDescriptor,
@@ -2758,7 +2764,7 @@ function completeUtf8PrefixLength(data: Uint8Array): number {
 }
 
 function inputStreamCp<R extends string | Uint8Array>(
-  commandRouterClient: TaskCommandRouterClientImpl,
+  commandRouterClient: ExecCommandRouterClient,
   taskId: string,
   execId: string,
   state: ProcessStdinState,

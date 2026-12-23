@@ -19,7 +19,13 @@ import {
   SxSandboxTerminateRequest,
   SxSandboxTunnelsListRequest,
 } from "../proto/modal_proto/api";
-import type { TaskExecStartRequest } from "../proto/modal_proto/task_command_router";
+import {
+  type TaskExecPollResponse,
+  type TaskExecStartRequest,
+  TaskExecStopReason,
+  type TaskExecWaitResponse,
+  TaskErrorDetail_TaskState,
+} from "../proto/modal_proto/task_command_router";
 import type { App } from "./app";
 import type { ModalClient } from "./client";
 import {
@@ -78,13 +84,13 @@ import {
 } from "./streams";
 import {
   type CommandRouterAccess,
+  type ExecCommandRouterClient,
   requestNotStarted,
   TaskCommandError,
   TaskShuttingDownError,
   type TaskCommandRouterClientImpl,
 } from "./task_command_router_client";
 import type { SandboxLogFilters } from "./logs";
-import { TaskErrorDetail_TaskState } from "../proto/modal_proto/task_command_router";
 
 /**
  * Default lifetime limits of each session of a persistent Sandbox. A session
@@ -265,6 +271,256 @@ function canReportPaused(err: unknown): boolean {
   return sessionStopping(err) || !isNonRecoverableError(err);
 }
 
+const SESSION_LIVENESS_CHECK_INTERVAL = 3;
+const SESSION_LIVENESS_TIME_PROBE_INITIAL_MS = 60_000;
+const SESSION_LIVENESS_TIME_PROBE_MAX_MS = 300_000;
+// Per-call timeout for advisory session liveness probes (`WaitStart` with `waitUntilReady: false`).
+const LIVENESS_PROBE_TIMEOUT_MS = 10_000;
+
+/** @internal @hidden */
+export type SessionLivenessChecker = (
+  markExpired: boolean,
+  timeoutMs?: number,
+) => Promise<void>;
+
+/**
+ * Wraps a {@link TaskCommandRouterClientImpl} for a persistent Sandbox session,
+ * translating session teardown and prolonged transient failures during
+ * `execPoll`/`execWait` into `SandboxPaused` or `SandboxTerminatedError`.
+ *
+ * @internal
+ * @hidden
+ */
+export class PersistentCommandRouterClient implements ExecCommandRouterClient {
+  readonly #inner: TaskCommandRouterClientImpl;
+  readonly #checkSessionAlive: SessionLivenessChecker;
+  readonly #isHandleClosed: () => boolean;
+
+  constructor(
+    inner: TaskCommandRouterClientImpl,
+    checkSessionAlive: SessionLivenessChecker,
+    isHandleClosed: () => boolean = () => false,
+  ) {
+    this.#inner = inner;
+    this.#checkSessionAlive = checkSessionAlive;
+    this.#isHandleClosed = isHandleClosed;
+  }
+
+  async #checkLivenessWithDeadline(
+    markExpired: boolean,
+    deadline: number | null,
+    execId: string,
+    opName: string,
+  ): Promise<void> {
+    if (deadline === null) {
+      await this.#checkSessionAlive(markExpired);
+      return;
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(`Deadline exceeded while ${opName} for exec ${execId}`);
+    }
+    await this.#checkSessionAlive(markExpired, remainingMs);
+    if (Date.now() >= deadline) {
+      throw new Error(`Deadline exceeded while ${opName} for exec ${execId}`);
+    }
+  }
+
+  execStart(
+    ...args: Parameters<TaskCommandRouterClientImpl["execStart"]>
+  ): ReturnType<TaskCommandRouterClientImpl["execStart"]> {
+    return this.#inner.execStart(...args);
+  }
+
+  execStdioRead(
+    ...args: Parameters<TaskCommandRouterClientImpl["execStdioRead"]>
+  ): ReturnType<TaskCommandRouterClientImpl["execStdioRead"]> {
+    return this.#inner.execStdioRead(...args);
+  }
+
+  execStdinWrite(
+    ...args: Parameters<TaskCommandRouterClientImpl["execStdinWrite"]>
+  ): ReturnType<TaskCommandRouterClientImpl["execStdinWrite"]> {
+    return this.#inner.execStdinWrite(...args);
+  }
+
+  execStdinStatus(
+    ...args: Parameters<TaskCommandRouterClientImpl["execStdinStatus"]>
+  ): ReturnType<TaskCommandRouterClientImpl["execStdinStatus"]> {
+    return this.#inner.execStdinStatus(...args);
+  }
+
+  execStdinWriteStream(
+    ...args: Parameters<TaskCommandRouterClientImpl["execStdinWriteStream"]>
+  ): ReturnType<TaskCommandRouterClientImpl["execStdinWriteStream"]> {
+    return this.#inner.execStdinWriteStream(...args);
+  }
+
+  async execTerminate(
+    ...args: Parameters<TaskCommandRouterClientImpl["execTerminate"]>
+  ): Promise<void> {
+    try {
+      await this.#inner.execTerminate(...args);
+    } catch (err) {
+      if (err instanceof ClientClosedError) {
+        if (!this.#isHandleClosed()) {
+          await this.#checkSessionAlive(false);
+        }
+        throw err;
+      }
+      if (
+        err instanceof ClientError &&
+        (err.code === Status.NOT_FOUND ||
+          err.code === Status.FAILED_PRECONDITION ||
+          err.code === Status.UNAVAILABLE ||
+          err.code === Status.INTERNAL ||
+          err.code === Status.UNKNOWN ||
+          err.code === Status.CANCELLED ||
+          err.code === Status.DEADLINE_EXCEEDED)
+      ) {
+        await this.#checkSessionAlive(false);
+      }
+      throw err;
+    }
+  }
+
+  async execPoll(
+    taskId: string,
+    execId: string,
+    deadline: number | null = null,
+  ): Promise<TaskExecPollResponse> {
+    try {
+      const resp = await this.#inner.execPoll(taskId, execId, deadline);
+      if (
+        resp.stopReason ===
+        TaskExecStopReason.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN
+      ) {
+        await this.#checkLivenessWithDeadline(
+          true,
+          deadline,
+          execId,
+          "polling",
+        );
+      }
+      return resp;
+    } catch (err) {
+      if (err instanceof ClientClosedError) {
+        if (!this.#isHandleClosed()) {
+          await this.#checkLivenessWithDeadline(
+            false,
+            deadline,
+            execId,
+            "polling",
+          );
+        }
+        throw err;
+      }
+      if (
+        err instanceof ClientError &&
+        (err.code === Status.NOT_FOUND ||
+          err.code === Status.FAILED_PRECONDITION ||
+          err.code === Status.UNAVAILABLE ||
+          err.code === Status.INTERNAL ||
+          err.code === Status.UNKNOWN ||
+          err.code === Status.CANCELLED)
+      ) {
+        await this.#checkLivenessWithDeadline(
+          false,
+          deadline,
+          execId,
+          "polling",
+        );
+      }
+      throw err;
+    }
+  }
+
+  async execWait(
+    taskId: string,
+    execId: string,
+    deadline: number | null = null,
+    signal?: AbortSignal,
+  ): Promise<TaskExecWaitResponse> {
+    let nextLivenessProbe = SESSION_LIVENESS_CHECK_INTERVAL;
+    let livenessProbeGap = SESSION_LIVENESS_CHECK_INTERVAL;
+    let timeProbeGapMs = SESSION_LIVENESS_TIME_PROBE_INITIAL_MS;
+    let nextTimeProbeMs = timeProbeGapMs;
+    const onTransientError = async (
+      consecutiveFailures: number,
+      elapsedMs: number,
+    ) => {
+      if (consecutiveFailures <= 1) {
+        nextLivenessProbe = SESSION_LIVENESS_CHECK_INTERVAL;
+        livenessProbeGap = SESSION_LIVENESS_CHECK_INTERVAL;
+      }
+      const failureDue = consecutiveFailures >= nextLivenessProbe;
+      const timeDue = elapsedMs >= nextTimeProbeMs;
+      if (!failureDue && !timeDue) {
+        return;
+      }
+      if (failureDue) {
+        livenessProbeGap = Math.min(livenessProbeGap * 2, 30);
+        nextLivenessProbe = consecutiveFailures + livenessProbeGap;
+      }
+      if (timeDue) {
+        timeProbeGapMs = Math.min(
+          timeProbeGapMs * 2,
+          SESSION_LIVENESS_TIME_PROBE_MAX_MS,
+        );
+      }
+      nextTimeProbeMs = elapsedMs + timeProbeGapMs;
+      await this.#checkLivenessWithDeadline(false, deadline, execId, "waiting");
+    };
+
+    try {
+      const resp = await this.#inner.execWaitWithRetryHook(
+        taskId,
+        execId,
+        deadline,
+        signal,
+        onTransientError,
+      );
+      if (
+        resp.stopReason ===
+        TaskExecStopReason.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN
+      ) {
+        await this.#checkLivenessWithDeadline(
+          true,
+          deadline,
+          execId,
+          "waiting",
+        );
+      }
+      return resp;
+    } catch (err) {
+      if (err instanceof ClientClosedError) {
+        if (!this.#isHandleClosed()) {
+          await this.#checkLivenessWithDeadline(
+            false,
+            deadline,
+            execId,
+            "waiting",
+          );
+        }
+        throw err;
+      }
+      if (
+        err instanceof ClientError &&
+        (err.code === Status.NOT_FOUND ||
+          err.code === Status.FAILED_PRECONDITION)
+      ) {
+        await this.#checkLivenessWithDeadline(
+          false,
+          deadline,
+          execId,
+          "waiting",
+        );
+      }
+      throw err;
+    }
+  }
+}
+
 /**
  * Backs a persistent Sandbox, whose object ID is its persistent Sandbox ID.
  *
@@ -292,6 +548,7 @@ export class SandboxImplPersistent implements SandboxImpl {
    * without this handle knowing.
    */
   #session: SandboxImplV2 | undefined;
+  readonly #sessionGenerations = new WeakMap<SandboxImplV2, number>();
   #sessionGeneration = 0;
   /** First generation discovered via `SxSandboxGet` before any access is adopted. */
   #discoveredGeneration = 0;
@@ -481,6 +738,68 @@ export class SandboxImplPersistent implements SandboxImpl {
     };
   }
 
+  async #probeSessionLiveness(
+    generation: number,
+    timeoutMs?: number,
+  ): Promise<boolean> {
+    const effectiveTimeoutMs =
+      timeoutMs === undefined
+        ? LIVENESS_PROBE_TIMEOUT_MS
+        : Math.min(LIVENESS_PROBE_TIMEOUT_MS, Math.max(1, timeoutMs));
+    const callOptions = { timeoutMs: effectiveTimeoutMs, retries: 0 };
+    try {
+      const resp = await this.client.cpClient.sxSandboxSessionWaitStart(
+        SxSandboxSessionWaitStartRequest.create({
+          sxId: this.sandboxId,
+          generation,
+          waitUntilReady: false,
+        }),
+        callOptions,
+      );
+      if (
+        resp.sandbox?.terminatedAt ||
+        this.#sessionGeneration === generation
+      ) {
+        if (resp.sandbox) this.#applyMetadata(resp.sandbox);
+      }
+      if (resp.waitStop || resp.stopped) {
+        if (this.#sessionGeneration === generation) {
+          this.#expired = true;
+        }
+        return true;
+      }
+      return false;
+    } catch (err) {
+      if (
+        err instanceof ClientError &&
+        err.code === Status.FAILED_PRECONDITION
+      ) {
+        if (this.#sessionGeneration === generation) {
+          this.#expired = true;
+        }
+        throw new ConflictError(err.details || err.message);
+      }
+      // Swallow transient liveness lookup errors so callers preserve their retry/error behavior.
+      return false;
+    }
+  }
+
+  #makeCheckSessionAlive(generation: number): SessionLivenessChecker {
+    return async (markExpired: boolean, timeoutMs?: number) => {
+      if (markExpired && this.#sessionGeneration === generation) {
+        this.#expired = true;
+      }
+      const sessionStopped = await this.#probeSessionLiveness(
+        generation,
+        timeoutMs,
+      );
+      this.#checkNotTerminated();
+      if (sessionStopped || markExpired) {
+        throw new SandboxPaused(PAUSED_MESSAGE);
+      }
+    };
+  }
+
   #adoptAccess(access: SxSandboxSessionAccess): boolean {
     const previous = this.#session;
     const prevGen = this.#sessionGeneration;
@@ -516,6 +835,7 @@ export class SandboxImplPersistent implements SandboxImpl {
       initCommandRouterAccess,
       fetchAccess: this.#makeFetchAccess(access.generation),
     });
+    this.#sessionGenerations.set(session, access.generation);
     this.#session = session;
     previous?.close();
     if (this.#closed) session.close();
@@ -836,31 +1156,7 @@ export class SandboxImplPersistent implements SandboxImpl {
   ): Promise<void> {
     if (this.#session === session && !this.#terminated) {
       if (sessionStopping(err)) this.#expired = true;
-      try {
-        const resp = await this.client.cpClient.sxSandboxSessionWaitStart(
-          SxSandboxSessionWaitStartRequest.create({
-            sxId: this.sandboxId,
-            generation: this.#sessionGeneration,
-            waitUntilReady: false,
-          }),
-          { timeoutMs: LONG_POLL_TIMEOUT_MS },
-        );
-        if (resp.sandbox?.terminatedAt || this.#session === session) {
-          if (resp.sandbox) this.#applyMetadata(resp.sandbox);
-          if ((resp.waitStop || resp.stopped) && this.#session === session) {
-            this.#expired = true;
-          }
-        }
-      } catch (waitErr) {
-        if (
-          waitErr instanceof ClientError &&
-          waitErr.code === Status.FAILED_PRECONDITION
-        ) {
-          if (this.#session === session) this.#expired = true;
-          throw new ConflictError(waitErr.details || waitErr.message);
-        }
-        // Preserve the operation error when the status check fails transiently.
-      }
+      await this.#probeSessionLiveness(this.#sessionGeneration);
     }
     this.#checkNotTerminated();
     if (session !== this.#session || this.#expired)
@@ -1237,12 +1533,36 @@ export class SandboxImplPersistent implements SandboxImpl {
     );
   }
 
+  #wrapExecCommandRouter(
+    session: SandboxImplV2,
+    router: TaskCommandRouterClientImpl,
+  ): ExecCommandRouterClient {
+    const generation =
+      this.#sessionGenerations.get(session) ?? this.#sessionGeneration;
+    return new PersistentCommandRouterClient(
+      router,
+      this.#makeCheckSessionAlive(generation),
+      () => this.#closed,
+    );
+  }
+
   async getCommandRouter(
     signal?: AbortSignal,
     sessionBound = false,
   ): Promise<[string, TaskCommandRouterClientImpl]> {
     this.#checkOpen();
     return await this.#run((s) => s.getCommandRouter(signal), sessionBound);
+  }
+
+  async getExecCommandRouter(
+    signal?: AbortSignal,
+    sessionBound = false,
+  ): Promise<[string, ExecCommandRouterClient]> {
+    this.#checkOpen();
+    return await this.#run(async (s) => {
+      const [taskId, router] = await s.getCommandRouter(signal);
+      return [taskId, this.#wrapExecCommandRouter(s, router)];
+    }, sessionBound);
   }
 
   async waitUntilReady(timeoutMs: number): Promise<void> {
@@ -1328,7 +1648,7 @@ export class SandboxImplPersistent implements SandboxImpl {
 
   async startExec(
     request: TaskExecStartRequest,
-  ): Promise<TaskCommandRouterClientImpl> {
+  ): Promise<ExecCommandRouterClient> {
     // A sidecar container doesn't carry over to a replacement session.
     const sessionBound = !!request.containerId;
     let routerOpened = false;
@@ -1339,7 +1659,7 @@ export class SandboxImplPersistent implements SandboxImpl {
         request.taskId = taskId;
         routerOpened = true;
         await router.execStart(request);
-        return router;
+        return this.#wrapExecCommandRouter(session, router);
       },
       sessionBound,
       (err) => {

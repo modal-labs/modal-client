@@ -24,7 +24,7 @@ from ._utils.async_utils import aclosing, synchronize_api, synchronizer
 from .client import _Client
 from .config import logger
 from .exception import ConflictError, InternalError, ServiceError
-from .sandbox._task_command_router_client import TaskCommandRouterClient
+from .sandbox._task_command_router_client import ExecCommandRouterClient, TaskCommandRouterClient
 from .stream_type import StreamType
 
 if TYPE_CHECKING:
@@ -260,7 +260,7 @@ class _StreamReaderThroughSandboxExecCommandRouterParams:
     file_descriptor: "api_pb2.FileDescriptor.ValueType"
     task_id: str
     exec_id: str
-    command_router_client: TaskCommandRouterClient
+    command_router_client: ExecCommandRouterClient
     deadline: float | None
 
 
@@ -720,7 +720,7 @@ class _StreamWriterThroughCommandRouterSandboxExecParams:
 
     task_id: str
     exec_id: str
-    command_router_client: TaskCommandRouterClient
+    command_router_client: ExecCommandRouterClient
     initial_status: sr_pb2.TaskExecStdinStatusResponse | None = None
 
 

@@ -2,13 +2,14 @@
 """Persistent Sandbox lifecycle and session operations."""
 
 import asyncio
+import builtins
 import copy
 import dataclasses
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import suppress
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
+from typing import TYPE_CHECKING, Any, BinaryIO, NoReturn, TypeVar
 
 from google.protobuf.message import Message
 from grpclib import Status
@@ -30,6 +31,8 @@ from ..exception import (
     ClientClosed,
     ConflictError,
     ConnectionError,
+    ExecTimeoutError,
+    InternalError,
     InvalidError,
     NotFoundError,
     RemoteError,
@@ -63,6 +66,7 @@ from ._impl_v2 import SandboxImplV2
 from ._snapshot import _SandboxSnapshot
 from ._task_command_router_client import (
     ROUTER_CONNECT_ERRORS,
+    ExecCommandRouterClient,
     TaskCommandRouterClient,
     request_not_started,
     task_error_detail,
@@ -194,6 +198,164 @@ def _is_deadline_exceeded(exc: Exception) -> bool:
     return isinstance(exc, TimeoutError) or (
         isinstance(exc, ServiceError) and getattr(exc, "_grpc_status", None) == Status.DEADLINE_EXCEEDED
     )
+
+
+# Check session liveness after this many consecutive transient errors during persistent exec waits.
+_SESSION_LIVENESS_CHECK_INTERVAL = 3
+# Elapsed time since the wait began before persistent exec wait probes session liveness.
+_SESSION_LIVENESS_TIME_PROBE_INITIAL_SECS = 60.0
+_SESSION_LIVENESS_TIME_PROBE_MAX_SECS = 300.0
+# Per-call timeout for advisory session liveness probes (`SxSandboxSessionWaitStart` with `wait_until_ready=False`).
+_LIVENESS_PROBE_TIMEOUT_SECS = 10.0
+
+
+class _LivenessCheckError(Exception):
+    """Carries a liveness-check error out of the transient-error retry loop."""
+
+    def __init__(self, cause: Exception) -> None:
+        self.cause = cause
+
+
+class _PersistentCommandRouterClient:
+    """Command-router wrapper for persistent Sandboxes.
+
+    Delegates transport and stdio/stdin RPCs to the underlying `TaskCommandRouterClient`,
+    while applying persistent-sandbox teardown and liveness probing to `exec_poll` and
+    `exec_wait` so session pause or termination breaks out of retries cleanly.
+    """
+
+    def __init__(
+        self,
+        inner: TaskCommandRouterClient,
+        check_session_alive: Callable[[bool], Awaitable[None]],
+        is_handle_closed: Callable[[], bool] = lambda: False,
+    ) -> None:
+        self._inner = inner
+        self._check_session_alive = check_session_alive
+        self._is_handle_closed = is_handle_closed
+
+    async def _check_liveness_with_deadline(
+        self,
+        mark_expired: bool,
+        deadline: float | None,
+        exec_id: str,
+        op_name: str,
+    ) -> None:
+        if deadline is None:
+            await self._check_session_alive(mark_expired)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ExecTimeoutError(f"Deadline exceeded while {op_name} for exec {exec_id}")
+        try:
+            await asyncio.wait_for(self._check_session_alive(mark_expired), timeout=remaining)
+        except builtins.TimeoutError:
+            raise ExecTimeoutError(f"Deadline exceeded while {op_name} for exec {exec_id}")
+
+    async def exec_start(self, request: sr_pb2.TaskExecStartRequest) -> sr_pb2.TaskExecStartResponse:
+        return await self._inner.exec_start(request)
+
+    def exec_stdio_read(
+        self,
+        task_id: str,
+        exec_id: str,
+        file_descriptor: "api_pb2.FileDescriptor.ValueType",
+        deadline: float | None = None,
+        start_offset: int = 0,
+    ) -> AsyncGenerator[sr_pb2.TaskExecStdioReadResponse, None]:
+        return self._inner.exec_stdio_read(
+            task_id, exec_id, file_descriptor, deadline=deadline, start_offset=start_offset
+        )
+
+    async def exec_stdin_write(
+        self, task_id: str, exec_id: str, offset: int, data: bytes, eof: bool
+    ) -> sr_pb2.TaskExecStdinWriteResponse:
+        return await self._inner.exec_stdin_write(task_id, exec_id, offset, data, eof)
+
+    async def exec_stdin_write_stream(self, task_id: str, exec_id: str, source: BinaryIO) -> int:
+        return await self._inner.exec_stdin_write_stream(task_id, exec_id, source)
+
+    async def exec_stdin_status(self, task_id: str, exec_id: str) -> sr_pb2.TaskExecStdinStatusResponse:
+        return await self._inner.exec_stdin_status(task_id, exec_id)
+
+    async def exec_terminate(self, task_id: str, exec_id: str) -> None:
+        try:
+            await self._inner.exec_terminate(task_id, exec_id)
+        except Exception as exc:
+            if isinstance(exc, ClientClosed):
+                if not self._is_handle_closed():
+                    await self._check_session_alive(False)
+                raise
+            if isinstance(exc, (NotFoundError, ConflictError, ServiceError, InternalError)) or _is_transport_error(exc):
+                await self._check_session_alive(False)
+            raise
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+    async def close_when_idle(self) -> None:
+        await self._inner.close_when_idle()
+
+    async def exec_poll(self, task_id: str, exec_id: str, deadline: float | None = None) -> sr_pb2.TaskExecPollResponse:
+        try:
+            resp = await self._inner.exec_poll(task_id, exec_id, deadline=deadline)
+        except Exception as exc:
+            if isinstance(exc, ClientClosed):
+                if not self._is_handle_closed():
+                    await self._check_liveness_with_deadline(False, deadline, exec_id, "polling")
+                raise
+            if isinstance(exc, (NotFoundError, ConflictError, ServiceError, InternalError)) or _is_transport_error(exc):
+                await self._check_liveness_with_deadline(False, deadline, exec_id, "polling")
+            raise
+        if resp.stop_reason == sr_pb2.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN:
+            await self._check_liveness_with_deadline(True, deadline, exec_id, "polling")
+        return resp
+
+    async def exec_wait(self, task_id: str, exec_id: str, deadline: float | None = None) -> sr_pb2.TaskExecWaitResponse:
+        next_liveness_probe = _SESSION_LIVENESS_CHECK_INTERVAL
+        liveness_probe_gap = _SESSION_LIVENESS_CHECK_INTERVAL
+        time_probe_gap = _SESSION_LIVENESS_TIME_PROBE_INITIAL_SECS
+        next_time_probe = time_probe_gap
+
+        async def _on_transient_error(consecutive_failures: int, elapsed_secs: float) -> None:
+            nonlocal next_liveness_probe, liveness_probe_gap, next_time_probe, time_probe_gap
+            if consecutive_failures <= 1:
+                next_liveness_probe = _SESSION_LIVENESS_CHECK_INTERVAL
+                liveness_probe_gap = _SESSION_LIVENESS_CHECK_INTERVAL
+            failure_due = consecutive_failures >= next_liveness_probe
+            time_due = elapsed_secs >= next_time_probe
+            if not failure_due and not time_due:
+                return
+            if failure_due:
+                liveness_probe_gap = min(liveness_probe_gap * 2, 30)
+                next_liveness_probe = consecutive_failures + liveness_probe_gap
+            if time_due:
+                time_probe_gap = min(time_probe_gap * 2, _SESSION_LIVENESS_TIME_PROBE_MAX_SECS)
+            next_time_probe = elapsed_secs + time_probe_gap
+            try:
+                await self._check_liveness_with_deadline(False, deadline, exec_id, "waiting")
+            except Exception as exc:
+                raise _LivenessCheckError(exc) from None
+
+        try:
+            resp = await self._inner.exec_wait_with_retry_hook(
+                task_id,
+                exec_id,
+                deadline=deadline,
+                on_transient_error=_on_transient_error,
+            )
+        except _LivenessCheckError as stop:
+            raise stop.cause from None
+        except ClientClosed:
+            if not self._is_handle_closed():
+                await self._check_liveness_with_deadline(False, deadline, exec_id, "waiting")
+            raise
+        except (NotFoundError, ConflictError):
+            await self._check_liveness_with_deadline(False, deadline, exec_id, "waiting")
+            raise
+        if resp.stop_reason == sr_pb2.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN:
+            await self._check_liveness_with_deadline(True, deadline, exec_id, "waiting")
+        return resp
 
 
 class SandboxImplPersistent:
@@ -397,6 +559,47 @@ class SandboxImplPersistent:
             return access.command_router_access
 
         return fetch
+
+    async def _probe_session_liveness(self, generation: int) -> bool:
+        """Probe `generation` via a single `SxSandboxSessionWaitStart`; return True if stopped."""
+        try:
+            client = await self._get_client()
+            req = api_pb2.SxSandboxSessionWaitStartRequest(
+                sx_id=self.sandbox_id, generation=generation, wait_until_ready=False
+            )
+            retry = Retry(
+                max_retries=0,
+                attempt_timeout=_LIVENESS_PROBE_TIMEOUT_SECS,
+                attempt_timeout_floor=0.05,
+                total_timeout=_LIVENESS_PROBE_TIMEOUT_SECS,
+            )
+            resp = await client._stub.SxSandboxSessionWaitStart(req, metadata=await auth_metadata(client), retry=retry)
+            if resp.sandbox.HasField("terminated_at") or self._session_generation == generation:
+                self._apply_metadata(resp.sandbox)
+            stopped = resp.WhichOneof("outcome") in ("wait_stop", "stopped")
+            if stopped and self._session_generation == generation:
+                self._session_expired = True
+            return stopped
+        except ConflictError:
+            if self._session_generation == generation:
+                self._session_expired = True
+            raise
+        except Exception:
+            # Swallow transient liveness lookup errors so callers preserve their retry/error behavior.
+            return False
+
+    def _make_check_session_alive(self, generation: int) -> Callable[[bool], Awaitable[None]]:
+        """Verify whether `generation` is still live; raise if stopped, terminated, or failed."""
+
+        async def check(mark_expired: bool) -> None:
+            if mark_expired and self._session_generation == generation:
+                self._session_expired = True
+            session_stopped = await self._probe_session_liveness(generation)
+            self._check_not_terminated()
+            if session_stopped or mark_expired:
+                raise SandboxPaused(_PAUSED_MESSAGE)
+
+        return check
 
     async def _adopt_access(self, access: api_pb2.SxSandboxSessionAccess) -> bool:
         """Install a live session from `SxSandboxSessionAccess`.
@@ -659,29 +862,7 @@ class SandboxImplPersistent:
         if _session_stopping(exc) and session is self._current_session:
             self._session_expired = True
         if not self._terminated and session is self._current_session:
-            # Verify liveness of this exact generation.
-            # Preserve the original error if the status check itself fails transiently.
-            try:
-                client = await self._get_client()
-                gen = self._session_generation
-                req = api_pb2.SxSandboxSessionWaitStartRequest(
-                    sx_id=self.sandbox_id, generation=gen, wait_until_ready=False
-                )
-                retry, _ = _wait_retry(None)
-                resp = await client._stub.SxSandboxSessionWaitStart(
-                    req, metadata=await auth_metadata(client), retry=retry
-                )
-                if resp.sandbox.HasField("terminated_at") or self._current_session is session:
-                    self._apply_metadata(resp.sandbox)
-                    outcome = resp.WhichOneof("outcome")
-                    if outcome in ("wait_stop", "stopped") and self._current_session is session:
-                        self._session_expired = True
-            except ConflictError:
-                if self._current_session is session:
-                    self._session_expired = True
-                raise
-            except Exception:
-                pass
+            await self._probe_session_liveness(self._session_generation)
         self._check_not_terminated()
         # A session that has been replaced never accepts work again.
         if session is not self._current_session or self._session_expired:
@@ -884,9 +1065,16 @@ class SandboxImplPersistent:
     async def snapshot_memory(self) -> _SandboxSnapshot:
         raise NotImplementedError("Memory snapshots aren't supported for persistent Sandboxes.")
 
-    async def get_command_router_client(self, task_id: str) -> TaskCommandRouterClient:
+    async def get_command_router_client(self, task_id: str) -> ExecCommandRouterClient:
         # The task ID belongs to the current session, so this can't be retried on a replacement.
-        return await (await self._session_for_work()).get_command_router_client(task_id)
+        session = await self._session_for_work()
+        gen = self._session_generation
+        router = await session.get_command_router_client(task_id)
+        return _PersistentCommandRouterClient(
+            router,
+            self._make_check_session_alive(gen),
+            is_handle_closed=lambda: self._closed,
+        )
 
     async def get_tags(self) -> dict[str, str]:
         # A persistent Sandbox's tags are set when it's created, so reading them never resumes it.
@@ -979,18 +1167,23 @@ class SandboxImplPersistent:
             session_bound=bool(container_id),
         )
 
-    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
+    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> ExecCommandRouterClient:
         # A sidecar container doesn't carry over to a replacement session.
         session_bound = bool(request.container_id)
         router_opened = False
 
-        async def run_start(session: SandboxImplV2) -> TaskCommandRouterClient:
+        async def run_start(session: SandboxImplV2) -> ExecCommandRouterClient:
             nonlocal router_opened
             router_opened = False
+            gen = self._session_generation
             request.task_id, router = await command_router(session, raise_if_task_complete=True)
             router_opened = True
             await router.exec_start(request)
-            return router
+            return _PersistentCommandRouterClient(
+                router,
+                self._make_check_session_alive(gen),
+                is_handle_closed=lambda: self._closed,
+            )
 
         def can_retry(exc: Exception) -> bool:
             # The session said that it never started this request, so another session can safely run it.

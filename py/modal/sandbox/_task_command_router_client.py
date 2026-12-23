@@ -13,7 +13,7 @@ import urllib.parse
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterable, Awaitable, Callable
 from contextlib import suppress
-from typing import Any, BinaryIO, TypeVar
+from typing import Any, BinaryIO, Protocol, TypeVar
 
 import grpclib.client
 import grpclib.events
@@ -179,6 +179,7 @@ async def call_with_retries_on_transient_errors(
     rpc_name: str = "RPC",
     exec_id: str | None = None,
     warning_message: str | None = None,
+    on_transient_error: Callable[[int, float], Awaitable[None]] | None = None,
 ):
     """Call func() with transient error retries and exponential backoff.
 
@@ -209,6 +210,7 @@ async def call_with_retries_on_transient_errors(
     num_throttled_retries = 0
     consecutive_failures = 0
     warned = False
+    started_at: float | None = None
     exclude_status_codes = exclude_status_codes or []
     called_for = f" for exec {exec_id}" if exec_id is not None else ""
     throttle_wait_total = 0.0
@@ -240,7 +242,8 @@ async def call_with_retries_on_transient_errors(
         sleep_for = delay_secs if throttle_delay is None else throttle_delay
         if timeout_deadline is not None:
             sleep_for = min(sleep_for, max(0.0, timeout_deadline - time.monotonic()))
-        elapsed = time.monotonic() - attempt_started_at
+        now = time.monotonic()
+        elapsed = now - attempt_started_at
         logger.debug(
             f"{rpc_name}{called_for} attempt {num_retries + num_throttled_retries + 1} failed after {elapsed:.3f}s, "
             f"retrying in {sleep_for}s: {e!r}"
@@ -255,6 +258,8 @@ async def call_with_retries_on_transient_errors(
                 warned = True
         else:
             consecutive_failures = 0
+        if on_transient_error is not None and throttle_delay is None:
+            await on_transient_error(consecutive_failures, now - (started_at if started_at is not None else now))
         await asyncio.sleep(sleep_for)
         if throttle_delay is None:
             delay_secs *= delay_factor
@@ -268,6 +273,8 @@ async def call_with_retries_on_transient_errors(
     try:
         while True:
             attempt_started_at = time.monotonic()
+            if started_at is None:
+                started_at = attempt_started_at
             try:
                 return await func()
             except GRPCError as e:
@@ -330,6 +337,43 @@ def _finalize_channel(loop, channel):
         # is_closed. This is safe to ignore.
         with suppress(Exception):
             loop.call_soon_threadsafe(channel.close)
+
+
+class ExecCommandRouterClient(Protocol):
+    """Command router interface used by ContainerProcess and exec I/O streams."""
+
+    async def exec_start(self, request: sr_pb2.TaskExecStartRequest) -> sr_pb2.TaskExecStartResponse: ...
+
+    async def exec_poll(
+        self, task_id: str, exec_id: str, deadline: float | None = None
+    ) -> sr_pb2.TaskExecPollResponse: ...
+
+    async def exec_wait(
+        self, task_id: str, exec_id: str, deadline: float | None = None
+    ) -> sr_pb2.TaskExecWaitResponse: ...
+
+    async def exec_terminate(self, task_id: str, exec_id: str) -> None: ...
+
+    def exec_stdio_read(
+        self,
+        task_id: str,
+        exec_id: str,
+        file_descriptor: "api_pb2.FileDescriptor.ValueType",
+        deadline: float | None = None,
+        start_offset: int = 0,
+    ) -> AsyncGenerator[sr_pb2.TaskExecStdioReadResponse, None]: ...
+
+    async def exec_stdin_write(
+        self, task_id: str, exec_id: str, offset: int, data: bytes, eof: bool
+    ) -> sr_pb2.TaskExecStdinWriteResponse: ...
+
+    async def exec_stdin_write_stream(self, task_id: str, exec_id: str, source: BinaryIO) -> int: ...
+
+    async def exec_stdin_status(self, task_id: str, exec_id: str) -> sr_pb2.TaskExecStdinStatusResponse: ...
+
+    async def close(self) -> None: ...
+
+    async def close_when_idle(self) -> None: ...
 
 
 class TaskCommandRouterClient:
@@ -927,23 +971,15 @@ class TaskCommandRouterClient:
                 lambda: self._call_with_auth_retry(self._stub.TaskExecTerminate, request)
             )
 
-    async def exec_wait(
+    async def exec_wait_with_retry_hook(
         self,
         task_id: str,
         exec_id: str,
         deadline: float | None = None,
+        *,
+        on_transient_error: Callable[[int, float], Awaitable[None]] | None = None,
     ) -> sr_pb2.TaskExecWaitResponse:
-        """Wait for an exec'd command to exit and return the exit code, properly retrying on transient errors.
-
-        Args:
-            task_id: The task ID of the task running the exec'd command.
-            exec_id: The execution ID of the command to wait on.
-        Returns:
-            Optional[sr_pb2.TaskExecWaitResponse]: The exit code of the command.
-        Raises:
-            ExecTimeoutError: If the deadline is exceeded.
-            Other errors: If there's an error from the RPC itself.
-        """
+        """Wait for an exec'd command to exit, invoking `on_transient_error` on retryable failures."""
         request = sr_pb2.TaskExecWaitRequest(task_id=task_id, exec_id=exec_id)
         timeout = deadline - time.monotonic() if deadline is not None else None
         if timeout is not None and timeout <= 0:
@@ -973,11 +1009,31 @@ class TaskCommandRouterClient:
                         base_delay_secs=1,  # Retry after 1s since total time is expected to be long.
                         delay_factor=1,  # Fixed delay.
                         max_retries=None,  # Retry forever.
+                        on_transient_error=on_transient_error,
                     ),
                     timeout=timeout,
                 )
             except TimeoutError:
                 raise ExecTimeoutError(f"Deadline exceeded while waiting for exec {exec_id}")
+
+    async def exec_wait(
+        self,
+        task_id: str,
+        exec_id: str,
+        deadline: float | None = None,
+    ) -> sr_pb2.TaskExecWaitResponse:
+        """Wait for an exec'd command to exit and return the exit code, properly retrying on transient errors.
+
+        Args:
+            task_id: The task ID of the task running the exec'd command.
+            exec_id: The execution ID of the command to wait on.
+        Returns:
+            Optional[sr_pb2.TaskExecWaitResponse]: The exit code of the command.
+        Raises:
+            ExecTimeoutError: If the deadline is exceeded.
+            Other errors: If there's an error from the RPC itself.
+        """
+        return await self.exec_wait_with_retry_hook(task_id, exec_id, deadline)
 
     async def _refresh_jwt(self) -> None:
         """Refresh JWT from the server and update internal state."""

@@ -1329,7 +1329,7 @@ func (s *processServiceImpl) Get(ctx context.Context, idOrName string, _ *Proces
 	if execID == "" {
 		return nil, InvalidError{Exception: "invalid container process ID"}
 	}
-	taskID, router, err := s.sandbox.getCommandRouter(ctx, true)
+	taskID, router, err := s.sandbox.getExecCommandRouter(ctx, true)
 	if err != nil {
 		return nil, processLookupError(err)
 	}
@@ -1408,6 +1408,16 @@ func (sb *Sandbox) getCommandRouter(ctx context.Context, sessionBound bool) (str
 	}
 	if persistent, ok := sb.impl.(*sandboxImplPersistent); ok && sessionBound {
 		return persistent.commandRouter(ctx, true)
+	}
+	return sb.impl.getCommandRouter(ctx)
+}
+
+func (sb *Sandbox) getExecCommandRouter(ctx context.Context, sessionBound bool) (string, execCommandRouter, error) {
+	if err := sb.ensureAttached(); err != nil {
+		return "", nil, err
+	}
+	if persistent, ok := sb.impl.(*sandboxImplPersistent); ok {
+		return persistent.execCommandRouter(ctx, sessionBound)
 	}
 	return sb.impl.getCommandRouter(ctx)
 }
@@ -2044,7 +2054,7 @@ type ContainerProcess struct {
 
 	taskID              string
 	execID              string
-	commandRouterClient *taskCommandRouterClient
+	commandRouterClient execCommandRouter
 	deadline            *time.Time
 }
 
@@ -2146,7 +2156,7 @@ func (cp *ContainerProcess) outputReader(fd pb.FileDescriptor) *execOutputReader
 	}}
 }
 
-func newContainerProcess(commandRouterClient *taskCommandRouterClient, logger *slog.Logger, taskID, execID string, params SandboxExecParams, deadline *time.Time, stdin *pb.TaskExecStdinStatusResponse) *ContainerProcess {
+func newContainerProcess(commandRouterClient execCommandRouter, logger *slog.Logger, taskID, execID string, params SandboxExecParams, deadline *time.Time, stdin *pb.TaskExecStdinStatusResponse) *ContainerProcess {
 	stdoutBehavior := Pipe
 	stderrBehavior := Pipe
 	if params.Stdout != "" {
@@ -2260,7 +2270,7 @@ func (sbs *sbStdin) Close() error {
 type cpStdin struct {
 	taskID              string
 	execID              string
-	commandRouterClient *taskCommandRouterClient
+	commandRouterClient execCommandRouter
 	offset              uint64
 	closed              bool
 }

@@ -227,6 +227,138 @@ func canReportPaused(err error) bool {
 	return sessionStopping(err) || !isNonRecoverableError(err)
 }
 
+type sessionLivenessChecker func(ctx context.Context, markExpired bool) error
+
+// Liveness probe cadence for persistent Sandbox ExecWait calls.
+// Package vars so unit tests can shorten the elapsed-time probe window.
+var (
+	livenessTimeProbeInitial = 60 * time.Second
+	livenessTimeProbeMax     = 300 * time.Second
+)
+
+// Per-call timeout for advisory session liveness probes (WaitStart with wait_until_ready=false).
+const persistentLivenessProbeTimeout = 10 * time.Second
+
+// persistentCommandRouterClient wraps a taskCommandRouterClient to surface
+// persistent Sandbox session pause or termination during in-flight ExecWait
+// and ExecTerminate calls.
+type persistentCommandRouterClient struct {
+	*taskCommandRouterClient
+	checkSessionAlive sessionLivenessChecker
+	isHandleClosed    func() bool
+}
+
+func (c *persistentCommandRouterClient) ExecTerminate(ctx context.Context, taskID, execID string) error {
+	err := c.taskCommandRouterClient.ExecTerminate(ctx, taskID, execID)
+	if err == nil {
+		return nil
+	}
+	var closedErr ClientClosedError
+	if errors.As(err, &closedErr) {
+		if c.isHandleClosed == nil || !c.isHandleClosed() {
+			if checkErr := c.checkSessionAlive(ctx, false); checkErr != nil {
+				return checkErr
+			}
+		}
+		return err
+	}
+	st, ok := status.FromError(err)
+	if ok && ctx.Err() == nil && (st.Code() == codes.NotFound ||
+		st.Code() == codes.FailedPrecondition ||
+		st.Code() == codes.Unavailable ||
+		st.Code() == codes.Internal ||
+		st.Code() == codes.Unknown ||
+		st.Code() == codes.Canceled ||
+		st.Code() == codes.DeadlineExceeded) {
+		if checkErr := c.checkSessionAlive(ctx, false); checkErr != nil {
+			return checkErr
+		}
+	}
+	return err
+}
+
+func (c *persistentCommandRouterClient) ExecWait(ctx context.Context, taskID, execID string, deadline *time.Time) (*pb.TaskExecWaitResponse, error) {
+	checkAlive := func(probeParent context.Context, markExpired bool) error {
+		probeCtx := probeParent
+		var cancel context.CancelFunc
+		if deadline != nil {
+			if time.Now().After(*deadline) {
+				return ExecTimeoutError{Exception: fmt.Sprintf("deadline exceeded while waiting for exec %s", execID)}
+			}
+			probeCtx, cancel = context.WithDeadline(probeParent, *deadline)
+			defer cancel()
+		}
+		checkErr := c.checkSessionAlive(probeCtx, markExpired)
+		if checkErr == nil && deadline != nil && probeCtx.Err() == context.DeadlineExceeded && probeParent.Err() == nil {
+			return ExecTimeoutError{Exception: fmt.Sprintf("deadline exceeded while waiting for exec %s", execID)}
+		}
+		return checkErr
+	}
+
+	consecutiveTransient := 0
+	nextLivenessProbe := 3
+	livenessProbeGap := 3
+	waitStarted := time.Now()
+	timeProbeGap := livenessTimeProbeInitial
+	nextTimeProbe := timeProbeGap
+	onTransientError := func(ctx context.Context, code codes.Code) error {
+		if code == codes.DeadlineExceeded {
+			consecutiveTransient = 0
+			nextLivenessProbe = 3
+			livenessProbeGap = 3
+		} else {
+			consecutiveTransient++
+		}
+		elapsed := time.Since(waitStarted)
+		failureDue := consecutiveTransient >= nextLivenessProbe
+		timeDue := elapsed >= nextTimeProbe
+		if !failureDue && !timeDue {
+			return nil
+		}
+		if failureDue {
+			livenessProbeGap = min(livenessProbeGap*2, 30)
+			nextLivenessProbe = consecutiveTransient + livenessProbeGap
+		}
+		if timeDue {
+			timeProbeGap = min(timeProbeGap*2, livenessTimeProbeMax)
+		}
+		nextTimeProbe = elapsed + timeProbeGap
+		return checkAlive(ctx, false)
+	}
+
+	resp, err := c.execWaitWithHook(ctx, taskID, execID, deadline, onTransientError)
+	if err != nil {
+		var closedErr ClientClosedError
+		if errors.As(err, &closedErr) {
+			if c.isHandleClosed == nil || !c.isHandleClosed() {
+				if checkErr := checkAlive(ctx, false); checkErr != nil {
+					return nil, checkErr
+				}
+			}
+			return nil, err
+		}
+		st, ok := status.FromError(err)
+		if ok && (st.Code() == codes.NotFound || st.Code() == codes.FailedPrecondition) {
+			if checkErr := checkAlive(ctx, false); checkErr != nil {
+				return nil, checkErr
+			}
+		}
+		return nil, err
+	}
+	if resp != nil && resp.GetStopReason() == pb.TaskExecStopReason_TASK_EXEC_STOP_REASON_TASK_SHUTDOWN {
+		if checkErr := checkAlive(ctx, true); checkErr != nil {
+			return nil, checkErr
+		}
+	}
+	return resp, nil
+}
+
+// persistentSession pairs a session's V2 backend with its immutable generation.
+type persistentSession struct {
+	*sandboxImplV2
+	generation int64
+}
+
 // sandboxImplPersistent backs a persistent Sandbox, whose object ID is the ID
 // of the persistent Sandbox.
 //
@@ -245,7 +377,7 @@ type sandboxImplPersistent struct {
 	// session is the current session, which this handle sends work to, keyed by
 	// sessionGeneration. It may reject work at any time, since it can expire
 	// without this handle knowing.
-	session              *sandboxImplV2
+	session              *persistentSession
 	sessionGeneration    int64
 	discoveredGeneration int64
 	// expired is set once this handle knows that the current session has
@@ -265,7 +397,7 @@ func newSandboxImplPersistent(client *Client, id string, info *pb.SxSandboxInfo)
 
 // acquireLiveSession returns the current live session, discovering live access
 // on cold attach. Returns SandboxPaused if the session is stopped or expired.
-func (p *sandboxImplPersistent) acquireLiveSession(ctx context.Context) (*sandboxImplV2, error) {
+func (p *sandboxImplPersistent) acquireLiveSession(ctx context.Context) (*persistentSession, error) {
 	if err := p.checkOpen(); err != nil {
 		return nil, err
 	}
@@ -320,7 +452,7 @@ func (p *sandboxImplPersistent) acquireLiveSession(ctx context.Context) (*sandbo
 
 // resumeImplicitly returns a session that replaces stopped, resuming unless a
 // concurrent operation already has.
-func (p *sandboxImplPersistent) resumeImplicitly(ctx context.Context, stopped *sandboxImplV2) (*sandboxImplV2, error) {
+func (p *sandboxImplPersistent) resumeImplicitly(ctx context.Context, stopped *persistentSession) (*persistentSession, error) {
 	p.implicitResumeMu.Lock()
 	defer p.implicitResumeMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -347,7 +479,7 @@ func (p *sandboxImplPersistent) resumeImplicitly(ctx context.Context, stopped *s
 }
 
 // knownSession returns the current session without looking anything up.
-func (p *sandboxImplPersistent) knownSession() (*sandboxImplV2, error) {
+func (p *sandboxImplPersistent) knownSession() (*persistentSession, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -473,7 +605,7 @@ func (p *sandboxImplPersistent) sandboxID() string    { return p.id }
 func (p *sandboxImplPersistent) modalClient() *Client { return p.client }
 
 // currentSession returns the session operations are currently forwarded to.
-func (p *sandboxImplPersistent) currentSession() *sandboxImplV2 {
+func (p *sandboxImplPersistent) currentSession() *persistentSession {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.session
@@ -504,9 +636,9 @@ func run[T any](
 	ctx context.Context,
 	p *sandboxImplPersistent,
 	sessionBound bool,
-	op func(session *sandboxImplV2) (T, error),
+	op func(session *persistentSession) (T, error),
 ) (T, error) {
-	return runWithRetry(ctx, p, sessionBound, func(session *sandboxImplV2) (T, bool, error) {
+	return runWithRetry(ctx, p, sessionBound, func(session *persistentSession) (T, bool, error) {
 		result, err := op(session)
 		return result, err != nil && canReportPaused(err), err
 	})
@@ -516,11 +648,11 @@ func runWithRetry[T any](
 	ctx context.Context,
 	p *sandboxImplPersistent,
 	sessionBound bool,
-	op func(session *sandboxImplV2) (T, bool, error),
+	op func(session *persistentSession) (T, bool, error),
 ) (T, error) {
 	var zero T
 	resumesLeft := maxResumesPerOperation
-	tryResume := func(stopped *sandboxImplV2) error {
+	tryResume := func(stopped *persistentSession) error {
 		resumesLeft--
 		if _, resumeErr := p.resumeImplicitly(ctx, stopped); resumeErr != nil {
 			var resumePaused SandboxPaused
@@ -572,6 +704,63 @@ func (p *sandboxImplPersistent) makeFetchAccess(generation int64) func(ctx conte
 	}
 }
 
+func (p *sandboxImplPersistent) probeSessionLiveness(ctx context.Context, generation int64) (bool, error) {
+	callCtx, cancel := context.WithTimeout(ctx, persistentLivenessProbeTimeout)
+	resp, err := p.client.cpClient.SxSandboxSessionWaitStart(callCtx, pb.SxSandboxSessionWaitStartRequest_builder{
+		SxId:           p.id,
+		Generation:     generation,
+		WaitUntilReady: false,
+	}.Build(), noCallRetries())
+	cancel()
+	if err != nil {
+		if status.Code(err) == codes.FailedPrecondition {
+			p.mu.Lock()
+			if p.sessionGeneration == generation {
+				p.expired = true
+			}
+			p.mu.Unlock()
+			return false, ConflictError{Exception: status.Convert(err).Message()}
+		}
+		// Swallow transient liveness lookup errors so callers preserve their retry/error behavior.
+		return false, nil
+	}
+	outcome := resp.WhichOutcome()
+	stopped := outcome == pb.SxSandboxSessionWaitStartResponse_WaitStop_case || outcome == pb.SxSandboxSessionWaitStartResponse_Stopped_case
+	p.mu.Lock()
+	sameGen := p.sessionGeneration == generation
+	if sameGen && stopped {
+		p.expired = true
+	}
+	p.mu.Unlock()
+	if resp.GetSandbox() != nil && (sameGen || resp.GetSandbox().HasTerminatedAt()) {
+		p.applyMetadata(resp.GetSandbox(), nil, false)
+	}
+	return stopped, nil
+}
+
+func (p *sandboxImplPersistent) makeCheckSessionAlive(generation int64) sessionLivenessChecker {
+	return func(ctx context.Context, markExpired bool) error {
+		if markExpired {
+			p.mu.Lock()
+			if p.sessionGeneration == generation {
+				p.expired = true
+			}
+			p.mu.Unlock()
+		}
+		sessionStopped, err := p.probeSessionLiveness(ctx, generation)
+		if err != nil {
+			return err
+		}
+		if err := p.checkNotTerminated(); err != nil {
+			return err
+		}
+		if sessionStopped || markExpired {
+			return persistentSessionPaused()
+		}
+		return nil
+	}
+}
+
 func (p *sandboxImplPersistent) adoptAccess(access *pb.SxSandboxSessionAccess) bool {
 	var initAccess *commandRouterAccess
 	if cra := access.GetCommandRouterAccess(); cra != nil {
@@ -601,7 +790,10 @@ func (p *sandboxImplPersistent) adoptAccess(access *pb.SxSandboxSessionAccess) b
 		initCommandRouterAccess: initAccess,
 		fetchAccess:             p.makeFetchAccess(gen),
 	}
-	session := newSandboxImplV2(p.client, access.GetSbId(), params)
+	session := &persistentSession{
+		sandboxImplV2: newSandboxImplV2(p.client, access.GetSbId(), params),
+		generation:    gen,
+	}
 	p.session = session
 	closed := p.closed
 	p.mu.Unlock()
@@ -762,7 +954,7 @@ func (p *sandboxImplPersistent) waitStop(ctx context.Context, generation int64, 
 	})
 }
 
-func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *sandboxImplV2, err error) error {
+func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *persistentSession, err error) error {
 	if ctx.Err() != nil {
 		return err
 	}
@@ -774,34 +966,8 @@ func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *sandb
 	}
 	p.mu.Unlock()
 	if current {
-		callCtx, cancel, _, opts := persistentWaitContext(ctx, false, time.Time{}, true)
-		resp, checkErr := p.client.cpClient.SxSandboxSessionWaitStart(callCtx, pb.SxSandboxSessionWaitStartRequest_builder{
-			SxId:           p.id,
-			Generation:     gen,
-			WaitUntilReady: false,
-		}.Build(), opts...)
-		cancel()
-		if checkErr != nil {
-			if status.Code(checkErr) == codes.FailedPrecondition {
-				p.mu.Lock()
-				if p.session == session {
-					p.expired = true
-				}
-				p.mu.Unlock()
-				return ConflictError{Exception: status.Convert(checkErr).Message()}
-			}
-		} else {
-			if resp.GetSandbox() != nil {
-				p.applyMetadata(resp.GetSandbox(), session, false)
-			}
-			outcome := resp.WhichOutcome()
-			if outcome == pb.SxSandboxSessionWaitStartResponse_WaitStop_case || outcome == pb.SxSandboxSessionWaitStartResponse_Stopped_case {
-				p.mu.Lock()
-				if p.session == session {
-					p.expired = true
-				}
-				p.mu.Unlock()
-			}
+		if _, checkErr := p.probeSessionLiveness(ctx, gen); checkErr != nil {
+			return checkErr
 		}
 	}
 	p.mu.Lock()
@@ -815,8 +981,8 @@ func (p *sandboxImplPersistent) sessionError(ctx context.Context, session *sandb
 	return err
 }
 
-func runErr(ctx context.Context, p *sandboxImplPersistent, sessionBound bool, op func(session *sandboxImplV2) error) error {
-	_, err := run(ctx, p, sessionBound, func(session *sandboxImplV2) (struct{}, error) {
+func runErr(ctx context.Context, p *sandboxImplPersistent, sessionBound bool, op func(session *persistentSession) error) error {
+	_, err := run(ctx, p, sessionBound, func(session *persistentSession) (struct{}, error) {
 		return struct{}{}, op(session)
 	})
 	return err
@@ -824,7 +990,7 @@ func runErr(ctx context.Context, p *sandboxImplPersistent, sessionBound bool, op
 
 // A status read may expire the session it observed. Only adopting access can
 // choose a session.
-func (p *sandboxImplPersistent) refreshMetadata(ctx context.Context, observed *sandboxImplV2) error {
+func (p *sandboxImplPersistent) refreshMetadata(ctx context.Context, observed *persistentSession) error {
 	resp, err := p.client.cpClient.SxSandboxGet(ctx, pb.SxSandboxGetRequest_builder{SxId: p.id}.Build())
 	if err == nil {
 		p.applyMetadata(resp.GetSandbox(), observed, false)
@@ -832,7 +998,7 @@ func (p *sandboxImplPersistent) refreshMetadata(ctx context.Context, observed *s
 	return err
 }
 
-func (p *sandboxImplPersistent) applyMetadata(info *pb.SxSandboxInfo, observed *sandboxImplV2, resume bool) {
+func (p *sandboxImplPersistent) applyMetadata(info *pb.SxSandboxInfo, observed *persistentSession, resume bool) {
 	if info == nil {
 		return
 	}
@@ -1139,7 +1305,7 @@ func (p *sandboxImplPersistent) status(ctx context.Context) (*SandboxStatus, err
 }
 
 func (p *sandboxImplPersistent) waitForScheduling(ctx context.Context, timeout time.Duration) error {
-	return runErr(ctx, p, false, func(s *sandboxImplV2) error { return s.waitForScheduling(ctx, timeout) })
+	return runErr(ctx, p, false, func(s *persistentSession) error { return s.waitForScheduling(ctx, timeout) })
 }
 
 // tunnels are addressed by the persistent Sandbox, not a session, so they are
@@ -1210,6 +1376,18 @@ func (p *sandboxImplPersistent) snapshotMemory(ctx context.Context) (*SandboxSna
 	return nil, InvalidError{Exception: "Memory snapshots aren't supported for persistent Sandboxes."}
 }
 
+func (p *sandboxImplPersistent) wrapExecCommandRouter(router *taskCommandRouterClient, generation int64) execCommandRouter {
+	return &persistentCommandRouterClient{
+		taskCommandRouterClient: router,
+		checkSessionAlive:       p.makeCheckSessionAlive(generation),
+		isHandleClosed: func() bool {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.closed
+		},
+	}
+}
+
 func (p *sandboxImplPersistent) getCommandRouter(ctx context.Context) (string, *taskCommandRouterClient, error) {
 	return p.commandRouter(ctx, false)
 }
@@ -1222,9 +1400,30 @@ func (p *sandboxImplPersistent) commandRouter(ctx context.Context, sessionBound 
 		taskID string
 		client *taskCommandRouterClient
 	}
-	r, err := run(ctx, p, sessionBound, func(s *sandboxImplV2) (router, error) {
+	r, err := run(ctx, p, sessionBound, func(s *persistentSession) (router, error) {
 		taskID, client, err := s.getCommandRouter(ctx)
-		return router{taskID, client}, err
+		if err != nil {
+			return router{}, err
+		}
+		return router{taskID, client}, nil
+	})
+	return r.taskID, r.client, err
+}
+
+func (p *sandboxImplPersistent) execCommandRouter(ctx context.Context, sessionBound bool) (string, execCommandRouter, error) {
+	if err := p.checkOpen(); err != nil {
+		return "", nil, err
+	}
+	type router struct {
+		taskID string
+		client execCommandRouter
+	}
+	r, err := run(ctx, p, sessionBound, func(s *persistentSession) (router, error) {
+		taskID, client, err := s.getCommandRouter(ctx)
+		if err != nil {
+			return router{}, err
+		}
+		return router{taskID, p.wrapExecCommandRouter(client, s.generation)}, nil
 	})
 	return r.taskID, r.client, err
 }
@@ -1237,7 +1436,7 @@ func (p *sandboxImplPersistent) waitUntilReady(ctx context.Context, timeout time
 		waitCtx, cancel = context.WithDeadline(ctx, deadline)
 		defer cancel()
 	}
-	err := runErr(waitCtx, p, false, func(_ *sandboxImplV2) error {
+	err := runErr(waitCtx, p, false, func(_ *persistentSession) error {
 		for {
 			p.mu.Lock()
 			gen := p.sessionGeneration
@@ -1270,13 +1469,13 @@ func (p *sandboxImplPersistent) setOutboundPolicy(ctx context.Context, req *pb.S
 }
 
 func (p *sandboxImplPersistent) snapshotFilesystem(ctx context.Context, timeout, ttl time.Duration, containerID string) (*Image, error) {
-	return run(ctx, p, containerID != "", func(s *sandboxImplV2) (*Image, error) {
+	return run(ctx, p, containerID != "", func(s *persistentSession) (*Image, error) {
 		return s.snapshotFilesystem(ctx, timeout, ttl, containerID)
 	})
 }
 
 func (p *sandboxImplPersistent) snapshotDirectory(ctx context.Context, path string, timeout, ttl time.Duration, params *SandboxSnapshotDirectoryParams) (*Image, error) {
-	return run(ctx, p, false, func(s *sandboxImplV2) (*Image, error) {
+	return run(ctx, p, false, func(s *persistentSession) (*Image, error) {
 		return s.snapshotDirectory(ctx, path, timeout, ttl, params)
 	})
 }
@@ -1290,15 +1489,19 @@ func (p *sandboxImplPersistent) unmountImage(ctx context.Context, path string) e
 }
 
 func (p *sandboxImplPersistent) reloadVolumes(ctx context.Context, containerID string, timeout time.Duration) error {
-	return runErr(ctx, p, containerID != "", func(s *sandboxImplV2) error {
+	return runErr(ctx, p, containerID != "", func(s *persistentSession) error {
 		return s.reloadVolumes(ctx, containerID, timeout)
 	})
 }
 
-func (p *sandboxImplPersistent) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
+func (p *sandboxImplPersistent) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (execCommandRouter, error) {
 	// A sidecar container doesn't carry over to a replacement session.
-	return runWithRetry(ctx, p, req.GetContainerId() != "", func(session *sandboxImplV2) (*taskCommandRouterClient, bool, error) {
-		return startExecOn(ctx, session, req)
+	return runWithRetry(ctx, p, req.GetContainerId() != "", func(session *persistentSession) (execCommandRouter, bool, error) {
+		router, neverStarted, err := startExecOn(ctx, session.sandboxImplV2, req)
+		if err != nil {
+			return nil, neverStarted, err
+		}
+		return p.wrapExecCommandRouter(router, session.generation), false, nil
 	})
 }
 
@@ -1318,5 +1521,5 @@ func startExecOn(ctx context.Context, session *sandboxImplV2, req *pb.TaskExecSt
 }
 
 func (p *sandboxImplPersistent) createSidecar(ctx context.Context, in sidecarCreateInputs) (sidecarCreateResult, error) {
-	return run(ctx, p, false, func(s *sandboxImplV2) (sidecarCreateResult, error) { return s.createSidecar(ctx, in) })
+	return run(ctx, p, false, func(s *persistentSession) (sidecarCreateResult, error) { return s.createSidecar(ctx, in) })
 }

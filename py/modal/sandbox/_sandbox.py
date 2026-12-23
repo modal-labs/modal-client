@@ -70,7 +70,7 @@ from ._impl_v2 import (
 )
 from ._sidecar import _SidecarManager
 from ._snapshot import _SandboxSnapshot
-from ._task_command_router_client import TaskCommandRouterClient, _is_v2_task_id
+from ._task_command_router_client import ExecCommandRouterClient, TaskCommandRouterClient, _is_v2_task_id
 
 if TYPE_CHECKING:
     import modal.app
@@ -1224,7 +1224,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             raise_if_task_complete=raise_if_task_complete, timeout=timeout, retry_transient=retry_transient
         )
 
-    async def _get_command_router_client(self, task_id: str) -> TaskCommandRouterClient:
+    async def _get_command_router_client(self, task_id: str) -> ExecCommandRouterClient:
         self._ensure_attached()
         return await self._impl.get_command_router_client(task_id)
 

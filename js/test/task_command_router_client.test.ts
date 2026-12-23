@@ -20,18 +20,27 @@ import {
   SandboxStdioFileDescriptor,
   SandboxStdioReadV2Request,
   SandboxStdioReadV2Response,
+  TaskExecPollResponse,
   TaskExecStdinStatusResponse,
   TaskExecStdinWriteStreamRequest,
+  TaskExecStopReason,
   TaskErrorDetail,
   TaskErrorDetail_RequestProgress,
   TaskErrorDetail_TaskState,
   TaskExecStartRequest,
   TaskExecTerminateResponse,
+  TaskExecWaitResponse,
   TaskShuttingDown,
   TaskSnapshotFilesystemRequest,
 } from "../proto/modal_proto/task_command_router";
 import { FileDescriptor } from "../proto/modal_proto/api";
-import { ClientClosedError, TimeoutError } from "../src/errors";
+import {
+  ClientClosedError,
+  SandboxPaused,
+  SandboxTerminatedError,
+  TimeoutError,
+} from "../src/errors";
+import { PersistentCommandRouterClient } from "../src/sandbox_impl_persistent";
 
 const mockLogger = {
   debug: vi.fn(),
@@ -1374,4 +1383,291 @@ test("an unused command router client releases its connection", async () => {
     await new Promise((resolve) => globalThis.setTimeout(resolve, 10));
   }
   expect(closed).toBe(true);
+});
+
+function makePersistentTestClient(
+  stub: unknown,
+  checkSessionAlive: (markExpired: boolean) => Promise<void>,
+): PersistentCommandRouterClient {
+  return new PersistentCommandRouterClient(
+    makeTestClient(stub),
+    checkSessionAlive,
+  );
+}
+
+test("execWait translates TASK_SHUTDOWN stopReason via checkSessionAlive", async () => {
+  const check = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(true);
+    throw new SandboxPaused("paused");
+  });
+  const client = makePersistentTestClient(
+    {
+      taskExecWait: vi.fn(async () =>
+        TaskExecWaitResponse.create({
+          signal: 9,
+          stopReason: TaskExecStopReason.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN,
+        }),
+      ),
+    },
+    check,
+  );
+  await expect(client.execWait("ta-1", "ex-1")).rejects.toThrow(SandboxPaused);
+  expect(check).toHaveBeenCalledTimes(1);
+});
+
+test("execPoll translates TASK_SHUTDOWN stopReason via checkSessionAlive", async () => {
+  const check = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(true);
+    throw new SandboxTerminatedError("terminated");
+  });
+  const client = makePersistentTestClient(
+    {
+      taskExecPoll: vi.fn(async () =>
+        TaskExecPollResponse.create({
+          signal: 15,
+          stopReason: TaskExecStopReason.TASK_EXEC_STOP_REASON_TASK_SHUTDOWN,
+        }),
+      ),
+    },
+    check,
+  );
+  await expect(client.execPoll("ta-1", "ex-1")).rejects.toThrow(
+    SandboxTerminatedError,
+  );
+  expect(check).toHaveBeenCalledTimes(1);
+});
+
+test("execWait checks session liveness on NotFound and FailedPrecondition", async () => {
+  for (const status of [Status.NOT_FOUND, Status.FAILED_PRECONDITION]) {
+    const check = vi.fn(async (markExpired: boolean) => {
+      expect(markExpired).toBe(false);
+      throw new SandboxPaused("paused");
+    });
+    const client = makePersistentTestClient(
+      {
+        taskExecWait: vi.fn(async () => {
+          throw new ClientError("/TaskExecWait", status, "gone");
+        }),
+      },
+      check,
+    );
+    await expect(client.execWait("ta-1", "ex-1")).rejects.toThrow(
+      SandboxPaused,
+    );
+    expect(check).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("execWait checks session liveness after 3 consecutive non-deadline transient errors", async () => {
+  const check = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(false);
+    throw new SandboxPaused("worker lost");
+  });
+  let calls = 0;
+  const client = makePersistentTestClient(
+    {
+      taskExecWait: vi.fn(async () => {
+        calls++;
+        throw new ClientError(
+          "/TaskExecWait",
+          Status.UNAVAILABLE,
+          "worker gone",
+        );
+      }),
+    },
+    check,
+  );
+  await expect(client.execWait("ta-1", "ex-1")).rejects.toThrow(SandboxPaused);
+  expect(calls).toBe(3);
+  expect(check).toHaveBeenCalledTimes(1);
+});
+
+test("execWait checks session liveness after elapsed time on DEADLINE_EXCEEDED retries", async () => {
+  const check = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(false);
+    throw new SandboxPaused("worker hung");
+  });
+  let now = 1_000_000;
+  const perfNowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+  try {
+    let calls = 0;
+    const client = makePersistentTestClient(
+      {
+        taskExecWait: vi.fn(async () => {
+          calls++;
+          now += 60_000;
+          throw new ClientError(
+            "/TaskExecWait",
+            Status.DEADLINE_EXCEEDED,
+            "60s attempt timed out",
+          );
+        }),
+      },
+      check,
+    );
+    await expect(client.execWait("ta-1", "ex-1")).rejects.toThrow(
+      SandboxPaused,
+    );
+    expect(calls).toBe(1);
+    expect(check).toHaveBeenCalledTimes(1);
+  } finally {
+    perfNowSpy.mockRestore();
+  }
+});
+
+test("execWait and execPoll check session liveness on closed router unless handle is closed", async () => {
+  const checkOpen = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(false);
+    throw new SandboxPaused("session replaced");
+  });
+  const inner1 = makeTestClient({});
+  inner1.closeWhenIdle();
+  const openHandleClient = new PersistentCommandRouterClient(
+    inner1,
+    checkOpen,
+    () => false,
+  );
+  await expect(openHandleClient.execWait("ta-1", "ex-1")).rejects.toThrow(
+    SandboxPaused,
+  );
+  await expect(openHandleClient.execPoll("ta-1", "ex-1")).rejects.toThrow(
+    SandboxPaused,
+  );
+  expect(checkOpen).toHaveBeenCalledTimes(2);
+
+  const checkClosed = vi.fn(async () => {
+    throw new SandboxPaused("should not probe");
+  });
+  const inner2 = makeTestClient({});
+  inner2.closeWhenIdle();
+  const closedHandleClient = new PersistentCommandRouterClient(
+    inner2,
+    checkClosed,
+    () => true,
+  );
+  await expect(closedHandleClient.execWait("ta-1", "ex-1")).rejects.toThrow(
+    ClientClosedError,
+  );
+  await expect(closedHandleClient.execPoll("ta-1", "ex-1")).rejects.toThrow(
+    ClientClosedError,
+  );
+  expect(checkClosed).not.toHaveBeenCalled();
+});
+
+test("execPoll checks session liveness on every retryable status once retries exhaust", async () => {
+  for (const status of [
+    Status.NOT_FOUND,
+    Status.FAILED_PRECONDITION,
+    Status.UNAVAILABLE,
+    Status.INTERNAL,
+    Status.UNKNOWN,
+    Status.CANCELLED,
+  ]) {
+    const check = vi.fn(async (markExpired: boolean) => {
+      expect(markExpired).toBe(false);
+      throw new SandboxPaused("paused");
+    });
+    const inner = makeTestClient({
+      taskExecPoll: vi.fn(async () => {
+        throw new ClientError("/TaskExecPoll", status, "router failure");
+      }),
+    });
+    const origRetry = inner.callWithRetries.bind(inner);
+    inner.callWithRetries = (
+      fn: () => Promise<unknown>,
+      _baseDelayMs: number,
+      _delayFactor: number,
+      _maxRetries: number,
+      ...rest: unknown[]
+    ) => origRetry(fn, 0, 1, 1, ...rest);
+    const client = new PersistentCommandRouterClient(inner, check);
+    await expect(client.execPoll("ta-1", "ex-1")).rejects.toThrow(
+      SandboxPaused,
+    );
+    expect(check).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("execTerminate checks session liveness on errors and closed router unless handle is closed", async () => {
+  // Closed router with open handle -> probes liveness and surfaces SandboxPaused.
+  const innerClosed = makeTestClient({});
+  await innerClosed.closeWhenIdle();
+  const checkOpen = vi.fn(async (markExpired: boolean) => {
+    expect(markExpired).toBe(false);
+    throw new SandboxPaused("paused");
+  });
+  const openHandleClient = new PersistentCommandRouterClient(
+    innerClosed,
+    checkOpen,
+    () => false,
+  );
+  await expect(openHandleClient.execTerminate("ta-1", "ex-1")).rejects.toThrow(
+    SandboxPaused,
+  );
+  expect(checkOpen).toHaveBeenCalledTimes(1);
+
+  // Closed handle (detached) -> propagates ClientClosedError without probing.
+  const checkClosed = vi.fn(async () => {
+    throw new SandboxPaused("paused");
+  });
+  const closedHandleClient = new PersistentCommandRouterClient(
+    innerClosed,
+    checkClosed,
+    () => true,
+  );
+  await expect(
+    closedHandleClient.execTerminate("ta-1", "ex-1"),
+  ).rejects.toThrow(ClientClosedError);
+  expect(checkClosed).not.toHaveBeenCalled();
+
+  // Status errors -> probes liveness and surfaces SandboxPaused.
+  for (const status of [
+    Status.NOT_FOUND,
+    Status.FAILED_PRECONDITION,
+    Status.UNAVAILABLE,
+    Status.INTERNAL,
+    Status.UNKNOWN,
+    Status.CANCELLED,
+    Status.DEADLINE_EXCEEDED,
+  ]) {
+    const check = vi.fn(async (markExpired: boolean) => {
+      expect(markExpired).toBe(false);
+      throw new SandboxPaused("paused");
+    });
+    const inner = makeTestClient({
+      taskExecTerminate: vi.fn(async () => {
+        throw new ClientError("/TaskExecTerminate", status, "router failure");
+      }),
+    });
+    const origRetry = inner.callWithRetries.bind(inner);
+    inner.callWithRetries = (
+      fn: () => Promise<unknown>,
+      _baseDelayMs: number,
+      _delayFactor: number,
+      _maxRetries: number,
+      ...rest: unknown[]
+    ) => origRetry(fn, 0, 1, 1, ...rest);
+    const client = new PersistentCommandRouterClient(inner, check);
+    await expect(client.execTerminate("ta-1", "ex-1")).rejects.toThrow(
+      SandboxPaused,
+    );
+    expect(check).toHaveBeenCalledTimes(1);
+  }
+
+  // Live session -> re-throws original router error.
+  const checkAlive = vi.fn(async () => {});
+  const innerAlive = makeTestClient({
+    taskExecTerminate: vi.fn(async () => {
+      throw new ClientError(
+        "/TaskExecTerminate",
+        Status.NOT_FOUND,
+        "exec gone",
+      );
+    }),
+  });
+  const aliveClient = new PersistentCommandRouterClient(innerAlive, checkAlive);
+  await expect(aliveClient.execTerminate("ta-1", "ex-1")).rejects.toThrow(
+    ClientError,
+  );
+  expect(checkAlive).toHaveBeenCalledTimes(1);
 });

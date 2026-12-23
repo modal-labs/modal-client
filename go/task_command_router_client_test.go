@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // newStubClient builds a client through the constructor and swaps its stub for
@@ -842,6 +843,237 @@ func TestExecWaitThrottleBeyondDeadlineReturnsExecTimeoutError(t *testing.T) {
 	_, err := client.ExecWait(context.Background(), "ta-123", "ex-123", &deadline)
 	g.Expect(err).To(gomega.BeAssignableToTypeOf(ExecTimeoutError{}))
 	g.Expect(calls).To(gomega.Equal(1))
+}
+
+func TestExecWaitTaskShutdownCallsCheckSessionAlive(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	checked := false
+	stub := &mockExecWaitStub{
+		fn: func(_ context.Context, _ *pb.TaskExecWaitRequest, _ ...grpc.CallOption) (*pb.TaskExecWaitResponse, error) {
+			return pb.TaskExecWaitResponse_builder{
+				Signal:     proto.Int32(9),
+				StopReason: pb.TaskExecStopReason_TASK_EXEC_STOP_REASON_TASK_SHUTDOWN,
+			}.Build(), nil
+		},
+	}
+	client := &persistentCommandRouterClient{
+		taskCommandRouterClient: newStubClient(t, stub),
+		checkSessionAlive: func(_ context.Context, markExpired bool) error {
+			checked = true
+			g.Expect(markExpired).To(gomega.BeTrue())
+			return persistentSessionPaused()
+		},
+	}
+
+	_, err := client.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+	g.Expect(checked).To(gomega.BeTrue())
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+}
+
+func TestExecWaitNotFoundAndFailedPreconditionCheckSessionAlive(t *testing.T) {
+	t.Parallel()
+	for _, code := range []codes.Code{codes.NotFound, codes.FailedPrecondition} {
+		g := gomega.NewWithT(t)
+		checked := false
+		stub := &mockExecWaitStub{
+			fn: func(_ context.Context, _ *pb.TaskExecWaitRequest, _ ...grpc.CallOption) (*pb.TaskExecWaitResponse, error) {
+				return nil, status.Error(code, "gone")
+			},
+		}
+		client := &persistentCommandRouterClient{
+			taskCommandRouterClient: newStubClient(t, stub),
+			checkSessionAlive: func(_ context.Context, markExpired bool) error {
+				checked = true
+				g.Expect(markExpired).To(gomega.BeFalse())
+				return persistentSessionPaused()
+			},
+		}
+
+		_, err := client.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+		g.Expect(checked).To(gomega.BeTrue())
+		g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+	}
+}
+
+func TestExecWaitChecksSessionAliveAfterThreeTransientErrors(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	calls := 0
+	checks := 0
+	stub := &mockExecWaitStub{
+		fn: func(_ context.Context, _ *pb.TaskExecWaitRequest, _ ...grpc.CallOption) (*pb.TaskExecWaitResponse, error) {
+			calls++
+			return nil, status.Error(codes.Unavailable, "worker lost")
+		},
+	}
+	client := &persistentCommandRouterClient{
+		taskCommandRouterClient: newStubClient(t, stub),
+		checkSessionAlive: func(_ context.Context, markExpired bool) error {
+			checks++
+			g.Expect(markExpired).To(gomega.BeFalse())
+			return persistentSessionPaused()
+		},
+	}
+
+	_, err := client.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+	g.Expect(calls).To(gomega.Equal(3))
+	g.Expect(checks).To(gomega.Equal(1))
+}
+
+func TestExecWaitChecksSessionAliveAfterElapsedTimeOnDeadlineExceeded(t *testing.T) {
+	g := gomega.NewWithT(t)
+
+	prevInitial := livenessTimeProbeInitial
+	livenessTimeProbeInitial = 20 * time.Millisecond
+	t.Cleanup(func() { livenessTimeProbeInitial = prevInitial })
+
+	calls := 0
+	checks := 0
+	stub := &mockExecWaitStub{
+		fn: func(_ context.Context, _ *pb.TaskExecWaitRequest, _ ...grpc.CallOption) (*pb.TaskExecWaitResponse, error) {
+			calls++
+			time.Sleep(25 * time.Millisecond)
+			return nil, status.Error(codes.DeadlineExceeded, "60s attempt timed out")
+		},
+	}
+	client := &persistentCommandRouterClient{
+		taskCommandRouterClient: newStubClient(t, stub),
+		checkSessionAlive: func(_ context.Context, markExpired bool) error {
+			checks++
+			g.Expect(markExpired).To(gomega.BeFalse())
+			return persistentSessionPaused()
+		},
+	}
+
+	_, err := client.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+	g.Expect(calls).To(gomega.Equal(1))
+	g.Expect(checks).To(gomega.Equal(1))
+}
+
+func TestExecWaitClosedRouterChecksSessionAliveUnlessHandleClosed(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	// Session replaced (router closed, handle still open) -> probes liveness and surfaces SandboxPaused.
+	checks := 0
+	inner1 := newStubClient(t, &mockExecWaitStub{})
+	inner1.closeWhenIdle()
+	client1 := &persistentCommandRouterClient{
+		taskCommandRouterClient: inner1,
+		checkSessionAlive: func(_ context.Context, markExpired bool) error {
+			checks++
+			g.Expect(markExpired).To(gomega.BeFalse())
+			return persistentSessionPaused()
+		},
+		isHandleClosed: func() bool { return false },
+	}
+	_, err := client1.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+	g.Expect(checks).To(gomega.Equal(1))
+
+	// Handle itself closed (detached) -> propagates ClientClosedError without probing.
+	checks2 := 0
+	inner2 := newStubClient(t, &mockExecWaitStub{})
+	inner2.closeWhenIdle()
+	client2 := &persistentCommandRouterClient{
+		taskCommandRouterClient: inner2,
+		checkSessionAlive: func(_ context.Context, _ bool) error {
+			checks2++
+			return persistentSessionPaused()
+		},
+		isHandleClosed: func() bool { return true },
+	}
+	_, err = client2.ExecWait(context.Background(), "ta-123", "ex-123", nil)
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(ClientClosedError{}))
+	g.Expect(checks2).To(gomega.Equal(0))
+}
+
+type mockExecTerminateErrStub struct {
+	pb.TaskCommandRouterClient
+	err error
+}
+
+func (m *mockExecTerminateErrStub) TaskExecTerminate(_ context.Context, _ *pb.TaskExecTerminateRequest, _ ...grpc.CallOption) (*pb.TaskExecTerminateResponse, error) {
+	return nil, m.err
+}
+
+func TestExecTerminateChecksSessionAliveOnErrorsAndClosedRouter(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+
+	// Session replaced (router closed, handle still open) -> probes liveness and surfaces SandboxPaused.
+	checks := 0
+	inner1 := newStubClient(t, &mockExecTerminateErrStub{})
+	inner1.closeWhenIdle()
+	client1 := &persistentCommandRouterClient{
+		taskCommandRouterClient: inner1,
+		checkSessionAlive: func(_ context.Context, markExpired bool) error {
+			checks++
+			g.Expect(markExpired).To(gomega.BeFalse())
+			return persistentSessionPaused()
+		},
+		isHandleClosed: func() bool { return false },
+	}
+	err := client1.ExecTerminate(context.Background(), "ta-123", "ex-123")
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+	g.Expect(checks).To(gomega.Equal(1))
+
+	// Handle itself closed (detached) -> propagates ClientClosedError without probing.
+	checks2 := 0
+	inner2 := newStubClient(t, &mockExecTerminateErrStub{})
+	inner2.closeWhenIdle()
+	client2 := &persistentCommandRouterClient{
+		taskCommandRouterClient: inner2,
+		checkSessionAlive: func(_ context.Context, _ bool) error {
+			checks2++
+			return persistentSessionPaused()
+		},
+		isHandleClosed: func() bool { return true },
+	}
+	err = client2.ExecTerminate(context.Background(), "ta-123", "ex-123")
+	g.Expect(err).To(gomega.BeAssignableToTypeOf(ClientClosedError{}))
+	g.Expect(checks2).To(gomega.Equal(0))
+
+	// Status errors -> probes liveness and surfaces SandboxPaused.
+	for _, code := range []codes.Code{
+		codes.NotFound,
+		codes.FailedPrecondition,
+	} {
+		statusChecks := 0
+		client := &persistentCommandRouterClient{
+			taskCommandRouterClient: newStubClient(t, &mockExecTerminateErrStub{
+				err: status.Error(code, "router error"),
+			}),
+			checkSessionAlive: func(_ context.Context, markExpired bool) error {
+				statusChecks++
+				g.Expect(markExpired).To(gomega.BeFalse())
+				return persistentSessionPaused()
+			},
+		}
+		err = client.ExecTerminate(context.Background(), "ta-123", "ex-123")
+		g.Expect(err).To(gomega.BeAssignableToTypeOf(SandboxPaused{}))
+		g.Expect(statusChecks).To(gomega.Equal(1))
+	}
+
+	// Live session -> returns original router error.
+	aliveChecks := 0
+	aliveClient := &persistentCommandRouterClient{
+		taskCommandRouterClient: newStubClient(t, &mockExecTerminateErrStub{
+			err: status.Error(codes.NotFound, "exec gone"),
+		}),
+		checkSessionAlive: func(_ context.Context, _ bool) error {
+			aliveChecks++
+			return nil
+		},
+	}
+	err = aliveClient.ExecTerminate(context.Background(), "ta-123", "ex-123")
+	g.Expect(status.Code(err)).To(gomega.Equal(codes.NotFound))
+	g.Expect(aliveChecks).To(gomega.Equal(1))
 }
 
 // fakeStdinRouterServer is a minimal in-process TaskCommandRouter

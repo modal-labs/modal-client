@@ -60,7 +60,7 @@ from ..secret import _Secret
 from ..types import SandboxRuntime, SandboxStatus
 from ..volume import _Volume, _volume_to_mount_proto
 from ._snapshot import _SandboxSnapshot
-from ._task_command_router_client import TaskCommandRouterClient
+from ._task_command_router_client import ExecCommandRouterClient, TaskCommandRouterClient
 
 if TYPE_CHECKING:
     import modal.app
@@ -864,7 +864,7 @@ class SandboxImpl(Protocol):
 
     async def snapshot_memory(self) -> _SandboxSnapshot: ...
 
-    async def get_command_router_client(self, task_id: str) -> TaskCommandRouterClient: ...
+    async def get_command_router_client(self, task_id: str) -> ExecCommandRouterClient: ...
 
     async def wait_until_ready(self, timeout: int) -> None: ...
 
@@ -901,7 +901,7 @@ class SandboxImpl(Protocol):
         # Reload one container's Volumes; empty `container_id` targets the main container.
         ...
 
-    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> TaskCommandRouterClient:
+    async def start_exec(self, request: sr_pb2.TaskExecStartRequest) -> ExecCommandRouterClient:
         """Bind the request to a task, start it, and return the router for the resulting process."""
         ...
 
@@ -1004,8 +1004,14 @@ def new_snapshot_handle(
     return obj
 
 
+class _DirectTcrImpl(Protocol):
+    def ensure_attached(self) -> None: ...
+    async def get_task_id(self, *, raise_if_task_complete: bool = False) -> str: ...
+    async def get_command_router_client(self, task_id: str) -> TaskCommandRouterClient: ...
+
+
 async def command_router(
-    impl: SandboxImpl, *, raise_if_task_complete: bool = False
+    impl: _DirectTcrImpl, *, raise_if_task_complete: bool = False
 ) -> tuple[str, TaskCommandRouterClient]:
     # Checked before waiting for the task ID, so a closed Sandbox fails fast instead of polling
     # for a task that may not be scheduled yet.
@@ -1014,7 +1020,7 @@ async def command_router(
     return task_id, await impl.get_command_router_client(task_id)
 
 
-async def wait_until_ready_via_tcr(impl: SandboxImpl, timeout: int) -> None:
+async def wait_until_ready_via_tcr(impl: _DirectTcrImpl, timeout: int) -> None:
     task_id = await impl.get_task_id(raise_if_task_complete=True)
     try:
         command_router_client = await impl.get_command_router_client(task_id)
@@ -1026,14 +1032,14 @@ async def wait_until_ready_via_tcr(impl: SandboxImpl, timeout: int) -> None:
     await command_router_client.sandbox_wait_until_ready(task_id, timeout=timeout)
 
 
-async def set_network_access_via_tcr(impl: SandboxImpl, network_access: api_pb2.NetworkAccess) -> None:
+async def set_network_access_via_tcr(impl: _DirectTcrImpl, network_access: api_pb2.NetworkAccess) -> None:
     task_id, command_router_client = await command_router(impl)
     req = sr_pb2.TaskSetNetworkAccessRequest(task_id=task_id, network_access=network_access)
     await command_router_client.set_network_access(req)
 
 
 async def update_experimental_outbound_policy_via_tcr(
-    impl: SandboxImpl, client: _Client, outbound_policy: _ExperimentalOutboundPolicy
+    impl: _DirectTcrImpl, client: _Client, outbound_policy: _ExperimentalOutboundPolicy
 ) -> None:
     async def hydrate_policy_secrets() -> None:
         await TaskContext.gather(*(secret.hydrate(client=client) for secret in outbound_policy._secrets()))
@@ -1103,7 +1109,7 @@ async def set_outbound_policy_request(
 
 
 async def snapshot_filesystem_via_tcr(
-    impl: SandboxImpl, client: _Client, timeout: int, *, ttl: int | None, container_id: str = ""
+    impl: _DirectTcrImpl, client: _Client, timeout: int, *, ttl: int | None, container_id: str = ""
 ) -> _Image:
     wire_ttl_seconds = _ttl_to_wire_ttl(ttl)
     task_id, command_router_client = await command_router(impl)
@@ -1121,7 +1127,7 @@ _PERSISTENT_ONLY_MESSAGE = "`{}` requires a persistent Sandbox, created with `_e
 
 
 async def mount_image_via_tcr(
-    impl: SandboxImpl,
+    impl: _DirectTcrImpl,
     path: PurePosixPath | str,
     image_id: str,
     *,
@@ -1140,7 +1146,7 @@ async def mount_image_via_tcr(
     await command_router_client.mount_image(req)
 
 
-async def unmount_image_via_tcr(impl: SandboxImpl, path: PurePosixPath | str, *, container_id: str = "") -> None:
+async def unmount_image_via_tcr(impl: _DirectTcrImpl, path: PurePosixPath | str, *, container_id: str = "") -> None:
     path_bytes = absolute_path_bytes(path, "Unmount")
     task_id, command_router_client = await command_router(impl)
     req = sr_pb2.TaskUnmountDirectoryRequest(task_id=task_id, path=path_bytes, container_id=container_id)
@@ -1148,7 +1154,7 @@ async def unmount_image_via_tcr(impl: SandboxImpl, path: PurePosixPath | str, *,
 
 
 async def snapshot_directory_via_tcr(
-    impl: SandboxImpl,
+    impl: _DirectTcrImpl,
     client: _Client,
     path: PurePosixPath | str,
     *,
@@ -1172,7 +1178,7 @@ async def snapshot_directory_via_tcr(
     return _Image._new_hydrated(res.image_id, client, None)
 
 
-async def reload_volumes_via_tcr(impl: SandboxImpl, *, timeout: int, container_id: str = "") -> None:
+async def reload_volumes_via_tcr(impl: _DirectTcrImpl, *, timeout: int, container_id: str = "") -> None:
     # Reload one container's Volumes; empty `container_id` targets the main container.
     if timeout <= 0:
         raise InvalidError("The `timeout` argument to `reload_volumes` must be positive.")
@@ -1180,7 +1186,7 @@ async def reload_volumes_via_tcr(impl: SandboxImpl, *, timeout: int, container_i
     await command_router_client.reload_volumes(task_id, timeout=float(timeout), container_id=container_id)
 
 
-async def get_sidecar_via_tcr(impl: SandboxImpl, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:
+async def get_sidecar_via_tcr(impl: _DirectTcrImpl, name: str, include_terminated: bool) -> sr_pb2.TaskContainerInfo:
     task_id, command_router_client = await command_router(impl)
     resp = await command_router_client.container_get(
         sr_pb2.TaskContainerGetRequest(task_id=task_id, container_name=name, include_terminated=include_terminated)
@@ -1188,7 +1194,7 @@ async def get_sidecar_via_tcr(impl: SandboxImpl, name: str, include_terminated: 
     return resp.container
 
 
-async def list_sidecars_via_tcr(impl: SandboxImpl, include_terminated: bool) -> list[sr_pb2.TaskContainerInfo]:
+async def list_sidecars_via_tcr(impl: _DirectTcrImpl, include_terminated: bool) -> list[sr_pb2.TaskContainerInfo]:
     task_id, command_router_client = await command_router(impl)
     resp = await command_router_client.container_list(
         sr_pb2.TaskContainerListRequest(task_id=task_id, include_terminated=include_terminated)
@@ -1196,7 +1202,7 @@ async def list_sidecars_via_tcr(impl: SandboxImpl, include_terminated: bool) -> 
     return list(resp.containers)
 
 
-async def wait_sidecar_via_tcr(impl: SandboxImpl, container_id: str, timeout: float) -> api_pb2.GenericResult | None:
+async def wait_sidecar_via_tcr(impl: _DirectTcrImpl, container_id: str, timeout: float) -> api_pb2.GenericResult | None:
     """Wait up to `timeout` seconds for a sidecar to exit, returning its result if it has."""
     task_id, command_router_client = await command_router(impl)
     resp = await command_router_client.container_wait(
@@ -1205,7 +1211,7 @@ async def wait_sidecar_via_tcr(impl: SandboxImpl, container_id: str, timeout: fl
     return resp.result if resp.result.status else None
 
 
-async def terminate_sidecar_via_tcr(impl: SandboxImpl, container_id: str) -> None:
+async def terminate_sidecar_via_tcr(impl: _DirectTcrImpl, container_id: str) -> None:
     task_id, command_router_client = await command_router(impl)
     await command_router_client.container_terminate(
         sr_pb2.TaskContainerTerminateRequest(task_id=task_id, container_id=container_id)

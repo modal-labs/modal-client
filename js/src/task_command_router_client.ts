@@ -364,9 +364,15 @@ export async function callWithRetriesOnTransientErrors<T>(
   excludeStatusCodes: Status[] = [],
   maxThrottleWaitSecs: number | null = null,
   logger?: Logger,
+  onTransientError?: (
+    consecutiveFailures: number,
+    elapsedMs: number,
+  ) => Promise<void>,
 ): Promise<T> {
   let delayMs = baseDelayMs;
   let numRetries = 0;
+  let consecutiveFailures = 0;
+  const startedAt = performance.now();
   let throttleWaitMs = 0;
   const throttleDisabled = maxThrottleWaitSecs === 0;
   const throttleState = { attempt: 0 };
@@ -425,6 +431,17 @@ export async function callWithRetriesOnTransientErrors<T>(
           !excluded.has(err.code) &&
           (maxRetries === null || numRetries < maxRetries)
         ) {
+          if (err.code !== Status.DEADLINE_EXCEEDED) {
+            consecutiveFailures++;
+          } else {
+            consecutiveFailures = 0;
+          }
+          if (onTransientError) {
+            await onTransientError(
+              consecutiveFailures,
+              performance.now() - startedAt,
+            );
+          }
           // Clamp the backoff to the remaining deadline budget so we don't
           // sleep past it. If the budget is already exhausted, the next
           // iteration's top-of-loop check throws RetryDeadlineExceededError
@@ -445,6 +462,26 @@ export async function callWithRetriesOnTransientErrors<T>(
     }
   });
 }
+
+/**
+ * Command-router interface used by {@link ContainerProcess}, {@link ProcessService},
+ * and exec I/O streams. Implemented by {@link TaskCommandRouterClientImpl} and
+ * persistent-sandbox wrappers around it.
+ *
+ * @internal
+ * @hidden
+ */
+export type ExecCommandRouterClient = Pick<
+  TaskCommandRouterClientImpl,
+  | "execPoll"
+  | "execStart"
+  | "execStdinStatus"
+  | "execStdinWrite"
+  | "execStdinWriteStream"
+  | "execStdioRead"
+  | "execTerminate"
+  | "execWait"
+>;
 
 /** @ignore */
 export class TaskCommandRouterClientImpl {
@@ -734,6 +771,10 @@ export class TaskCommandRouterClientImpl {
     deadlineMs?: number | null,
     isClosed?: () => boolean,
     excludeStatusCodes?: Status[],
+    onTransientError?: (
+      consecutiveFailures: number,
+      elapsedMs: number,
+    ) => Promise<void>,
   ): Promise<T> {
     this.beginOp();
     try {
@@ -747,6 +788,7 @@ export class TaskCommandRouterClientImpl {
         excludeStatusCodes,
         this.maxThrottleWaitSecs,
         this.logger,
+        onTransientError,
       );
     } finally {
       this.endOp();
@@ -1070,11 +1112,21 @@ export class TaskCommandRouterClientImpl {
     await this.callUnary(() => this.stub.taskExecTerminate(request));
   }
 
-  async execWait(
+  /**
+   * Wait for an exec to exit, invoking `onTransientError` on retryable failures.
+   *
+   * @internal
+   * @hidden
+   */
+  async execWaitWithRetryHook(
     taskId: string,
     execId: string,
     deadline: number | null = null,
     signal?: AbortSignal,
+    onTransientError?: (
+      consecutiveFailures: number,
+      elapsedMs: number,
+    ) => Promise<void>,
   ): Promise<TaskExecWaitResponse> {
     const request = TaskExecWaitRequest.create({ taskId, execId });
 
@@ -1100,6 +1152,8 @@ export class TaskCommandRouterClientImpl {
         null, // Retry forever.
         deadline, // Enforce overall deadline.
         () => this.closed,
+        undefined,
+        onTransientError,
       );
     } catch (err) {
       if (
@@ -1110,6 +1164,15 @@ export class TaskCommandRouterClientImpl {
       }
       throw err;
     }
+  }
+
+  async execWait(
+    taskId: string,
+    execId: string,
+    deadline: number | null = null,
+    signal?: AbortSignal,
+  ): Promise<TaskExecWaitResponse> {
+    return await this.execWaitWithRetryHook(taskId, execId, deadline, signal);
   }
 
   async mountDirectory(request: TaskMountDirectoryRequest): Promise<void> {

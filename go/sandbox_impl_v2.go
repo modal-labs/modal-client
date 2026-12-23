@@ -429,7 +429,7 @@ func (s *sandboxImplV2) reloadVolumes(ctx context.Context, containerID string, t
 	return reloadVolumesViaTcr(ctx, s, containerID, timeout)
 }
 
-func (s *sandboxImplV2) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (*taskCommandRouterClient, error) {
+func (s *sandboxImplV2) startExec(ctx context.Context, req *pb.TaskExecStartRequest) (execCommandRouter, error) {
 	return startExecViaTcr(ctx, s, req)
 }
 

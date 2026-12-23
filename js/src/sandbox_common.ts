@@ -92,6 +92,7 @@ import type { ModalReadStream, ModalWriteStream } from "./streams";
 import {
   TaskCommandRouterClientImpl,
   type CommandRouterAccess,
+  type ExecCommandRouterClient,
 } from "./task_command_router_client";
 import type { SandboxLogFilters } from "./logs";
 
@@ -396,6 +397,10 @@ export interface SandboxImpl {
     signal?: AbortSignal,
     sessionBound?: boolean,
   ): Promise<[string, TaskCommandRouterClientImpl]>;
+  getExecCommandRouter(
+    signal?: AbortSignal,
+    sessionBound?: boolean,
+  ): Promise<[string, ExecCommandRouterClient]>;
   waitUntilReady(timeoutMs: number): Promise<void>;
   updateNetworkPolicy(params: SandboxUpdateNetworkPolicyParams): Promise<void>;
   updateOutboundPolicy(
@@ -423,9 +428,7 @@ export interface SandboxImpl {
     containerId: string,
     params: SandboxReloadVolumesParams | undefined,
   ): Promise<void>;
-  startExec(
-    request: TaskExecStartRequest,
-  ): Promise<TaskCommandRouterClientImpl>;
+  startExec(request: TaskExecStartRequest): Promise<ExecCommandRouterClient>;
 
   createSidecar(request: SidecarCreateRequest): Promise<SidecarCreateResult>;
 }
@@ -1150,7 +1153,7 @@ export async function reloadVolumesViaTcr(
 export async function startExecViaTcr(
   impl: SandboxImpl,
   request: TaskExecStartRequest,
-): Promise<TaskCommandRouterClientImpl> {
+): Promise<ExecCommandRouterClient> {
   const [taskId, router] = await impl.getCommandRouter();
   request.taskId = taskId;
   await router.execStart(request);
