@@ -100,6 +100,7 @@ class FakeStreamsService:
         # Set when a waited read finds no entry and starts waiting for one.
         self.read_waiting = asyncio.Event()
         self.wait_timeout_s: float | None = None
+        self.event_chunk_delay_s = 0.0
         # Per follow request in order: an error status to send, or 0 to end the response with no entries.
         self.follow_script: list[int] = []
         # Follows past `follow_script` set `follow_arrived`, then wait while `hold_follows` is set.
@@ -519,6 +520,14 @@ class FakeStreamsService:
             stop = start - 1 + int(q["limit"])
             page = events[start - 1 : stop if "to_seq" not in q else min(stop, int(q["to_seq"]))]
             headers = {"x-dlog-head-seq": str(len(events)), "x-dlog-next-seq": str(start + len(page))}
+            if self.event_chunk_delay_s:
+                resp = aiohttp.web.StreamResponse(headers=headers)
+                await resp.prepare(request)
+                for e in page:
+                    await asyncio.sleep(self.event_chunk_delay_s)
+                    await resp.write((json.dumps(e) + "\n").encode())
+                await resp.write_eof()
+                return resp
             return aiohttp.web.Response(text="".join(json.dumps(e) + "\n" for e in page), headers=headers)
         headers = {"content-type": "text/event-stream"}
         if self.send_first_seq_header:
@@ -899,7 +908,7 @@ async def test_read_and_info(client, service):
 
 
 @pytest.mark.asyncio
-async def test_bounded_and_waited_reads(client, service):
+async def test_bounded_and_waited_reads(client, service, monkeypatch):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     await stream.append_many.aio(["a", "b", "c"])
 
@@ -941,7 +950,8 @@ async def test_bounded_and_waited_reads(client, service):
         await stream.append.aio("d")
         assert await reader == ["d"]
     # Some event loops use a clock independent of time.monotonic for HTTP deadlines.
-    assert request.call_args.kwargs["timeout"].total > elapsed
+    timeout = request.call_args.kwargs["timeout"]
+    assert timeout.total is None and timeout.connect == _stream.REQUEST_TIMEOUT_S and timeout.sock_read > elapsed
     assert reads() == [{"from_seq": "4", "limit": "1000", "to_seq": "19", "wait": "true"}]
     service.wait_timeout_s = 0
     del service.requests[:]
@@ -951,6 +961,15 @@ async def test_bounded_and_waited_reads(client, service):
     await stream.seal.aio()
     assert [e.kind async for e in stream.read.aio(5, wait=True)] == ["seal"]
     assert [e async for e in stream.read.aio(6, wait=True)] == []
+
+    # A slow read page that keeps delivering chunks past REQUEST_TIMEOUT_S finishes; one silent past it times out.
+    monkeypatch.setattr("modal._stream.REQUEST_TIMEOUT_S", 0.5)
+    monkeypatch.setattr("modal._stream.RETRY_DEADLINE_S", 0.0)
+    service.event_chunk_delay_s = 0.15
+    assert [e.value async for e in stream.read.aio(1, limit=4)] == ["a", "b", "c", "d"]
+    service.event_chunk_delay_s = 0.65
+    with pytest.raises(ServiceError, match="TimeoutError"):
+        [e async for e in stream.read.aio(1, limit=4)]
 
 
 @pytest.mark.asyncio

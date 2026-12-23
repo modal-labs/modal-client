@@ -68,8 +68,8 @@ MAX_REQUEST_KEY_BYTES = 256
 MIN_RETENTION = timedelta(hours=1)
 # Tokens cannot be revoked, so the service caps their lifetime to bound what a leaked one exposes.
 MAX_TOKEN_TTL = timedelta(hours=1)
-# Generous for one append or one page of reads; a request that takes longer is retried.
-REQUEST_TIMEOUT_S = 30.0
+# Generous for one append, or for a gap in a page of reads; a request that exceeds it is retried.
+REQUEST_TIMEOUT_S: float = 30.0
 # Moves the largest value at about 2 MiB/s, and matches the 10 minutes an upload or download URL is valid.
 BLOB_TIMEOUT_S = 600.0
 # Followed reads receive a keep-alive every 15 s, so only a dead connection goes this long without data.
@@ -754,12 +754,18 @@ class _Stream:
         headers: Mapping[str, str] | None = None,
         content: bytes | None = None,
         timeout: float = REQUEST_TIMEOUT_S,
+        read_idle_timeout: float | None = None,
     ) -> tuple[bytes, Mapping[str, str]]:
         """One request to the streams service, or to an absolute `path`, retried on transient failures until
         `RETRY_DEADLINE_S` passes, if `retry`, and once with a refreshed token if its token has expired.
         `headers` replaces the handle's credentials."""
         import aiohttp
 
+        client_timeout = (
+            aiohttp.ClientTimeout(total=None, connect=REQUEST_TIMEOUT_S, sock_read=read_idle_timeout)
+            if read_idle_timeout is not None
+            else aiohttp.ClientTimeout(total=timeout)
+        )
         deadline = time.monotonic() + RETRY_DEADLINE_S
         attempt, renewed = 0, False
         while True:
@@ -774,7 +780,7 @@ class _Stream:
                     data=content,
                     params=params,
                     headers=sent,
-                    timeout=aiohttp.ClientTimeout(total=timeout),
+                    timeout=client_timeout,
                 ) as resp:
                     data = await resp.read()
                     if resp.status < 400:
@@ -1261,7 +1267,7 @@ class _Stream:
                 "GET",
                 f"{self._path}/events",
                 params=params,
-                timeout=WAITED_READ_TIMEOUT_S if wait else REQUEST_TIMEOUT_S,
+                read_idle_timeout=WAITED_READ_TIMEOUT_S if wait else REQUEST_TIMEOUT_S,
             )
             events = [json.loads(line) for line in data.splitlines() if line.strip()]
             for event in events:
