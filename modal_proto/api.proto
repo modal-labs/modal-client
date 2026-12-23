@@ -1982,6 +1982,7 @@ message EndpointGetInfoResponse {
     string model_path = 12;
     // Model name to send in requests to the endpoint.
     string model_name = 13;
+    string active_deployment_id = 14;
   }
 
   message EndpointHandleMetadata {

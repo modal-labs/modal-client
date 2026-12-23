@@ -726,6 +726,7 @@ async def info(
                 {
                     "name": endpoint_info.name,
                     "endpoint_id": endpoint_id,
+                    "deployment_id": endpoint_info.active_deployment_id or None,
                     "model_name": endpoint_info.model_name or None,
                     "repo_id": endpoint_info.repo_id,
                     "revision": endpoint_info.revision or None,
@@ -756,6 +757,8 @@ async def info(
     endpoint_text.append(f" · {serving_mode.capitalize()}", style=None)
     header.add_row(Text("Endpoint:"), endpoint_text)
     header.add_row(Text("Endpoint ID:"), Text(endpoint_id))
+    if endpoint_info.active_deployment_id:
+        header.add_row(Text("Deployment ID:"), Text(endpoint_info.active_deployment_id))
     header.add_row(Text("State:"), Text(status))
     if endpoint_info.model_name:
         header.add_row(Text("Model name:"), Text(endpoint_info.model_name))

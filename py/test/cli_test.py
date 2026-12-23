@@ -1875,6 +1875,7 @@ def _endpoint_info_response(
             volume_id=volume_id,
             model_path=model_path,
             model_name=model_name,
+            active_deployment_id="ed-endpoint",
             lifecycle=api_pb2.EndpointLifecycle(
                 status=(
                     api_pb2.ENDPOINT_LIFECYCLE_STATUS_STOPPED
@@ -1946,6 +1947,7 @@ def test_endpoint_info_displays_name_status_and_lifecycle(set_env_client, monkey
     assert "Endpoint:" in result.stdout
     assert "qwen-chat · Dedicated" in result.stdout
     assert _TEST_ENDPOINT_ID in result.stdout
+    assert re.search(r"Deployment ID:\s+ed-endpoint", result.stdout)
     assert "live" in result.stdout
     assert "Qwen/Qwen3.6-27B-FP8@abc1234" in result.stdout
     assert "Served From:" not in result.stdout
@@ -1964,6 +1966,7 @@ def test_endpoint_info_displays_name_status_and_lifecycle(set_env_client, monkey
     data = json.loads(result.stdout)
     assert data["name"] == "qwen-chat"
     assert data["endpoint_id"] == _TEST_ENDPOINT_ID
+    assert data["deployment_id"] == "ed-endpoint"
     assert data["serving_mode"] == "dedicated"
     assert data["status"] == "live"
     assert data["service_url"] == "https://qwen-chat.modal.run"
