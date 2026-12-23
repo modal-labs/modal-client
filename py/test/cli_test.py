@@ -185,6 +185,75 @@ def test_secret_create_list_delete(servicer, set_env_client):
     assert "foo" not in run_cli_command(["secret", "list"]).stdout
 
 
+def test_secret_info(servicer, set_env_client):
+    run_cli_command(["secret", "create", "foo", "B_KEY=hidden-b", "A_KEY=hidden-a"])
+    secret_id = servicer.deployed_secrets[("foo", "main")]
+
+    res = run_cli_command(["secret", "info", "foo"])
+    assert "foo" in res.stdout
+    assert secret_id in res.stdout
+    assert "main" in res.stdout
+    assert servicer.default_username in res.stdout
+    assert re.search(r"Last used:\s+-", res.stdout)
+    assert res.stdout.endswith("Keys:\n  A_KEY\n  B_KEY\n")
+    assert "hidden" not in res.stdout
+
+    res = run_cli_command(["secret", "info", "foo", "--json"])
+    data = json.loads(res.stdout)
+    assert data.pop("created_at")
+    assert data == {
+        "name": "foo",
+        "secret_id": secret_id,
+        "environment_name": "main",
+        "created_by": servicer.default_username,
+        "last_used_at": None,
+        "keys": ["A_KEY", "B_KEY"],
+    }
+
+
+def test_secret_info_many_keys(servicer, set_env_client):
+    keys = [f"KEY_{i:03d}" for i in range(150)]
+    run_cli_command(["secret", "create", "big", *(f"{key}=x" for key in keys)])
+
+    res = run_cli_command(["secret", "info", "big"])
+    assert [line.strip() for line in res.stdout.split("Keys:\n")[1].splitlines()] == keys
+
+
+def test_secret_info_by_id(servicer, set_env_client):
+    secret_id = "st-" + "a1" * 11
+    # Secrets that aren't deployed, e.g. from `Secret.from_dict`, have no name
+    metadata = api_pb2.SecretMetadata(
+        creation_info=api_pb2.CreationInfo(created_at=1700000000, created_by="alice"),
+        environment_name="dev",
+        last_used_at=1700000100,
+        keys=["FOO"],
+    )
+    with servicer.intercept() as ctx:
+        for _ in range(2):
+            ctx.add_response("SecretGetInfo", api_pb2.SecretGetInfoResponse(metadata=metadata))
+        res = run_cli_command(["secret", "info", secret_id])
+        data = json.loads(run_cli_command(["secret", "info", secret_id, "--json"]).stdout)
+
+    assert [request.secret_id for request in ctx.get_requests("SecretGetInfo")] == [secret_id] * 2
+    assert ctx.get_requests("SecretGetOrCreate") == []
+    assert re.search(r"Name:\s+-", res.stdout)
+    assert re.search(r"Last used:\s+2023-11-1", res.stdout)
+    assert data["name"] is None
+    assert data["last_used_at"].startswith("2023-11-1")
+
+
+def test_secret_info_environment(servicer, set_env_client):
+    from modal import Secret
+
+    Secret.objects.create("foo", {"DEV_KEY": "x"}, environment_name="dev")
+
+    run_cli_command(["secret", "info", "foo"], expected_exit_code=1, expected_error="not found")
+
+    data = json.loads(run_cli_command(["secret", "info", "foo", "--env", "dev", "--json"]).stdout)
+    assert data["environment_name"] == "dev"
+    assert data["keys"] == ["DEV_KEY"]
+
+
 def test_workspace_members_list_cli(servicer, set_env_client):
     members = json.loads(run_cli_command(["workspace", "members", "list", "--json"]).stdout)
     # The mock servicer workspace has Alice (owner, active) and Bob (user, never active)
@@ -7720,7 +7789,7 @@ _CLI_HELP_LAYOUT: dict[str, dict[str, list[str]]] = {
         "Management": ["list", "create", "clear", "delete"],
         "Inspection": ["get", "items"],
     },
-    "secret": {"Commands": ["list", "create", "delete"]},
+    "secret": {"Commands": ["list", "info", "create", "delete"]},
     "queue": {
         "Management": ["list", "create", "clear", "delete"],
         "Inspection": ["peek", "len"],

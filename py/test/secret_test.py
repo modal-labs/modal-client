@@ -353,6 +353,36 @@ def test_secret_keys(client, servicer):
     assert secret1._get_keys(refresh=True) == secret2._get_keys(refresh=True)
 
 
+def test_secret_info_keys(client, servicer):
+    Secret.objects.create("test-secret-info", {"FOO": "123", "BAR": "456"}, client=client)
+    secret = Secret.from_name("test-secret-info", client=client)
+    assert secret.info().keys == ["BAR", "FOO"]
+
+    # Updates through the same handle are visible without another RPC
+    secret.update({"BAZ": "789"})
+    with servicer.intercept() as ctx:
+        assert secret.info().keys == ["BAR", "BAZ", "FOO"]
+        assert len(ctx.calls) == 0
+
+    # Updates through another handle are only visible after a refresh
+    Secret.from_name("test-secret-info", client=client).update({"QUX": "0"})
+    assert secret.info().keys == ["BAR", "BAZ", "FOO"]
+    assert secret.info(refresh=True).keys == ["BAR", "BAZ", "FOO", "QUX"]
+    assert secret.info().keys == ["BAR", "BAZ", "FOO", "QUX"]
+
+
+def test_secret_info_keys_from_list(client, servicer):
+    Secret.objects.create("test-secret-info", {"FOO": "123", "BAR": "456"}, client=client)
+    (secret,) = Secret.objects.list(client=client)
+    assert secret.info().keys == ["BAR", "FOO"]
+
+
+def test_secret_info_keys_from_dict(client, servicer):
+    secret = Secret.from_dict({"FOO": "123", "BAR": None})
+    secret.hydrate(client)
+    assert secret.info().keys == ["FOO"]
+
+
 def test_secret_keys_respect_environment(client):
     Secret.objects.create("test-secret", {"key_in_env1": "value"}, client=client)
     Secret.objects.create("test-secret", {"key_in_env2": "value"}, environment_name="env2", client=client)

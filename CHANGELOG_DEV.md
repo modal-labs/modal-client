@@ -10,6 +10,8 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - `modal shell <image-id>` starts a PowerShell session when the Image runs Windows Server. `--add-local`, `--cloud`, and `--gpu` are not supported with such an Image.
 - The client now retries transient gRPC failures up to five times by default, with randomized delays capped at three seconds.
 - Added `ContainerProcess.terminate()` to stop an individual exec.
+- `Secret.info()` now includes the Secret's `keys`. Pass `refresh=True` to fetch the current keys from the server.
+- Added `modal secret info` to show a Secret's keys, creation details, and last usage time. Secret values are not shown.
 
 ## JS
 

@@ -239,14 +239,15 @@ class QueueInfo:
 class SecretInfo:
     """Information about a Secret object."""
 
-    # This dataclass should be limited to information that is unchanging over the lifetime of the Secret,
-    # since it is transmitted from the server when the object is hydrated and could be stale when accessed.
+    # This information is transmitted from the server when the object is hydrated. `last_used` and `keys` can
+    # change over the lifetime of the Secret, so they may be stale unless accessed via `Secret.info(refresh=True)`.
 
     name: str | None
     environment_name: str
     created_at: datetime
     created_by: str | None
     last_used: datetime | None
+    keys: list[str]
 
 
 class VolumeCreateOptions(TypedDict, total=False):

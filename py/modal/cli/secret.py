@@ -2,13 +2,17 @@
 import json
 import os
 import platform
+import re
 import subprocess
 from datetime import datetime
+from json import dumps
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import click
 from rich.syntax import Syntax
+from rich.table import Table
+from rich.text import Text
 
 from modal._environments import ensure_env
 from modal._utils.async_utils import synchronizer
@@ -71,6 +75,77 @@ async def list_(env: str | None = None, json: bool = False):
     env_part = f" in environment '{env}'" if env else ""
     column_names = ["Name", "Created at", "Created by", "Last used at"]
     display_table(column_names, rows, json, title=f"Secrets{env_part}")
+
+
+@secret_cli.command("info", no_args_is_help=True)
+@click.argument("secret_identifier", metavar="SECRET")
+@env_option
+@click.option("--json", is_flag=True, default=False)
+@synchronizer.create_blocking
+async def info(secret_identifier: str, *, env: str | None = None, json: bool = False):
+    """Show a Secret's keys, creation details, and last usage time.
+
+    SECRET can either be a Secret name or a Secret ID (`st-...`). Secret values are never shown.
+
+    Examples:
+
+    Get info for a Secret based on its name:
+
+    ```
+    modal secret info my-secret
+    ```
+
+    Get info based on a Secret ID:
+
+    ```
+    modal secret info st-0123456789abcdefghijkl
+    ```
+
+    """
+    env = ensure_env(env)
+    client = await _Client.from_env()
+    if re.match(r"^st-[a-zA-Z0-9]{22}$", secret_identifier):
+        secret = _Secret._from_id(secret_identifier, client=client)
+    else:
+        secret = _Secret.from_name(secret_identifier, environment_name=env, client=client)
+    await secret.hydrate()
+    secret_info = await secret.info()
+
+    created_at = secret_info.created_at.timestamp()
+    last_used_at = secret_info.last_used.timestamp() if secret_info.last_used else 0.0
+    output = OutputManager.get()
+
+    if json:
+        output.print_json(
+            dumps(
+                {
+                    "name": secret_info.name,
+                    "secret_id": secret.object_id,
+                    "environment_name": secret_info.environment_name,
+                    "created_at": timestamp_to_localized_str(created_at, json),
+                    "created_by": secret_info.created_by,
+                    "last_used_at": timestamp_to_localized_str(last_used_at, json),
+                    "keys": secret_info.keys,
+                }
+            )
+        )
+        return
+
+    created = [timestamp_to_localized_str(created_at, isotz=False), secret_info.created_by]
+    header = Table(show_header=False, box=None, pad_edge=False, padding=(0, 1))
+    header.add_column(no_wrap=True)
+    header.add_column(overflow="fold")
+    header.add_row(Text("Name:"), Text(secret_info.name or "-"))
+    header.add_row(Text("Secret ID:"), Text(secret.object_id))
+    header.add_row(Text("Environment:"), Text(secret_info.environment_name))
+    header.add_row(Text("Created:"), Text(" · ".join(part for part in created if part)))
+    header.add_row(Text("Last used:"), Text(timestamp_to_localized_str(last_used_at, isotz=False) or "-"))
+    output.print(header)
+
+    output.print("")
+    output.print(Text("Keys:"))
+    for key in secret_info.keys:
+        output.print(Text(f"  {key}"))
 
 
 @secret_cli.command("create", help="Create a new secret.", no_args_is_help=True)

@@ -244,6 +244,9 @@ class _Secret(_Object, type_prefixes=("st",)):
     """
 
     _metadata: api_pb2.SecretMetadata | None = None
+    # Key names as currently known to this handle; prefer this over `_metadata.keys`. It is available before
+    # hydration for `from_dict` Secrets and includes keys added through `update()`, so any method that changes
+    # the Secret's keys must also update it.
     _keys: set[str] | None = None
     _load_env_dict: Callable[[], dict[str, str]] | None = None
 
@@ -554,7 +557,23 @@ class _Secret(_Object, type_prefixes=("st",)):
 
     @live_method
     async def info(self, *, refresh: bool = False) -> SecretInfo:
-        """Return information about the Secret object."""
+        """Get an overview of a Secret's creation details, keys, and usage.
+
+        This method performs a network request to populate this information if the Secret handle is
+        a remote lookup whose information has not yet been fetched (e.g. from `Secret.from_name(...)`),
+        or if `refresh=True`.
+
+        The Secret's values are not included.
+
+        Args:
+            refresh: Always perform a network request. Pass `refresh=True` to ensure that this method
+                returns the most up to date information.
+
+        Returns:
+            This returns a [`modal.types.SecretInfo`](https://modal.com/docs/sdk/py/latest/types#secretinfo)
+            dataclass.
+        """
+
         if refresh:
             await self._refresh_metadata()
 
@@ -568,6 +587,8 @@ class _Secret(_Object, type_prefixes=("st",)):
             created_by=creation_info.created_by or None,
             environment_name=metadata.environment_name,
             last_used=last_used if last_used.timestamp() > 0 else None,
+            # `update()` changes the cached keys without changing the cached metadata
+            keys=sorted(await self._get_keys(refresh=False)),
         )
 
     @live_method
