@@ -5,9 +5,12 @@ import contextlib
 import gc
 import hashlib
 import json
+import logging
 import os
 import pickle
 import pytest
+import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -81,6 +84,8 @@ class FakeStreamsService:
         # Appends set `append_arrived`, then wait while `hold_appends` is set.
         self.append_arrived = asyncio.Event()
         self.hold_appends: asyncio.Event | None = None
+        # Seconds each append takes, as a real service does, so a write in flight at exit stays unfinished.
+        self.append_delay_s = 0.0
         self.read_arrived = asyncio.Event()
         self.hold_read: asyncio.Event | None = None
         # Set when a waited read finds no entry and starts waiting for one.
@@ -286,6 +291,8 @@ class FakeStreamsService:
 
     async def append(self, request):
         self.append_arrived.set()
+        if self.append_delay_s:
+            await asyncio.sleep(self.append_delay_s)
         if self.hold_appends is not None:
             await self.hold_appends.wait()
         if (run := self.runs.get(request.match_info["run"])) is None:
@@ -1559,6 +1566,71 @@ async def test_writer_close_rejects_waiting_append(client, service):
         service.hold_appends.set()
     await closing
     assert [e["value"] for e in service.runs["s"]["events"]] == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_exit_warning_counts_only_unconfirmed_values(client, service, caplog, monkeypatch):
+    monkeypatch.setattr(_stream, "WRITER_EXIT_TIMEOUT_S", 1.0)
+    service.append_delay_s = 0.1
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    # The service answers the first request during exit and none after it.
+    w = stream.writer(on_written=lambda key, result: setattr(service, "hold_appends", asyncio.Event()))
+    await w.append.aio("a")
+    await service.append_arrived.wait()
+    await w.append.aio("b")
+    await w.append.aio("c")
+    with caplog.at_level(logging.WARNING, logger="modal-client"):
+        # Off the test's loop, which must stay free to answer the writer's requests while it drains.
+        await asyncio.to_thread(_stream._close_writers_at_exit)
+    assert "Stream 's' writer left open at exit with 2 values not confirmed written." in caplog.text
+    assert "Use `with stream.writer() as w:`" in caplog.text
+    assert [e.value async for e in stream.read.aio()] == ["a"]
+    service.hold_appends.set()
+
+
+EXIT_MAIN_THREAD = """
+from modal._stream import Stream
+writer = Stream.from_token(TOKEN, name="s").writer()
+for i in range(20):
+    writer.append_nowait(i)
+"""
+# The worker's first append comes once the main thread has ended and the values it queued are written.
+EXIT_WORKER = """
+import concurrent.futures.thread, threading
+main_ended = threading.Event()
+threading._register_atexit(main_ended.set)
+from modal._stream import Stream
+writer = Stream.from_token(TOKEN, name="s").writer()
+writer.append_nowait(0)
+def work():
+    main_ended.wait()
+    for i in range(1, 20):
+        writer.append(i)
+"""
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        pytest.param(EXIT_MAIN_THREAD, id="main"),
+        pytest.param(EXIT_WORKER + "threading.Thread(target=work).start()", id="thread"),
+        pytest.param(EXIT_WORKER + "concurrent.futures.ThreadPoolExecutor().submit(work)", id="pool"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_exit_writes_values_from_every_thread(client, service, program):
+    token = (await Stream.from_name("s", create_if_missing=True, client=client).create_token.aio()).token
+    service.append_delay_s = 0.1
+    # Without `aiodns`, resolving `localhost` needs a thread pool that CPython shuts down at exit.
+    script = f"import sys\nsys.modules['aiodns'] = None\nTOKEN = {token!r}\n{program}"
+    url = os.environ["MODAL_STREAMS_URL"].replace("127.0.0.1", "localhost")
+    env = {**os.environ, "MODAL_STREAMS_URL": url}
+    # Off the loop thread so the fake service, on this test's loop, answers the child while it runs.
+    child = await asyncio.to_thread(
+        subprocess.run, [sys.executable, "-c", script], capture_output=True, text=True, env=env
+    )
+    assert (child.returncode, child.stderr) == (0, "")
+    assert [e["value"] for e in service.runs["s"]["events"]] == list(range(20))
 
 
 @pytest.mark.asyncio

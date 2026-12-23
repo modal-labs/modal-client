@@ -1,6 +1,8 @@
 # Copyright Modal Labs 2026
 import asyncio
+import atexit
 import builtins
+import concurrent.futures.thread
 import hashlib
 import inspect
 import json
@@ -10,7 +12,8 @@ import threading
 import time
 import urllib.parse
 import uuid
-from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
+import weakref
+from collections.abc import AsyncGenerator, Callable, Coroutine, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -97,6 +100,8 @@ READ_PAGE_SIZE = 1000
 LIST_PAGE_SIZE = 100
 # Values per write request, which keeps a request to a few MiB at the largest values.
 WRITER_MAX_BATCH = 100
+# Exit waits at most this long in total for open writers to write what they still hold.
+WRITER_EXIT_TIMEOUT_S = 10.0
 
 
 @dataclass(frozen=True)
@@ -1257,6 +1262,48 @@ class _Queued:
         self.too_large_rejected = False
 
 
+def _finish_open_writers(
+    finish: Callable[..., Coroutine[Any, Any, int]],
+) -> list[tuple["_StreamWriter", concurrent.futures.Future]]:
+    """Run `finish` on every writer this process has open. Exit does this twice, each for half of its timeout."""
+    timeout = WRITER_EXIT_TIMEOUT_S / 2
+    for _ in range(3):
+        try:
+            open_writers = list(_open_writers)
+            break
+        except RuntimeError:
+            # Another thread created a writer while the registry was being read.
+            continue
+    else:
+        open_writers = []
+    finishing = [
+        (writer, asyncio.run_coroutine_threadsafe(finish(writer, timeout=timeout), writer._loop))
+        for writer in open_writers
+        # A forked child inherits the registry, but the loop that runs these writers stayed in the parent.
+        if writer._pid == os.getpid()
+    ]
+    # One deadline for every writer, so a stalled stream cannot use up the time of the others. The extra second lets
+    # a writer that times out return its own count of what is left.
+    concurrent.futures.wait([future for _, future in finishing], timeout=timeout + 1)
+    return finishing
+
+
+def _flush_writers_at_exit() -> None:
+    """Write what open writers hold, leaving them open for threads that outlive the main thread."""
+    _finish_open_writers(_StreamWriter.flush)
+
+
+def _close_writers_at_exit() -> None:
+    """Close the writers a program leaves open, and name the values that could not be confirmed written."""
+    for writer, closing in _finish_open_writers(_StreamWriter.close):
+        try:
+            unconfirmed = closing.result(timeout=0)
+        except Exception:
+            unconfirmed = len(writer._queue)
+        if unconfirmed:
+            logger.warning(writer._exit_warning(unconfirmed))
+
+
 class _StreamWriter:
     """Appends to a Stream from a background task, in order and in batches.
 
@@ -1305,12 +1352,22 @@ class _StreamWriter:
         self._progress = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._closed = False
+        self._pid = os.getpid()
+        _open_writers.add(self)
 
     @property
     def dropped(self) -> int:
         """Values dropped under `overflow="drop"` for want of room."""
         with self._lock:
             return self._dropped
+
+    def _exit_warning(self, unconfirmed: int) -> str:
+        """Name the values a writer left open could not confirm written, and how to write them."""
+        values = "value" if unconfirmed == 1 else "values"
+        return (
+            f"Stream '{self._stream.name}' writer left open at exit with {unconfirmed} {values} not confirmed written."
+            " Use `with stream.writer() as w:` to write them before the program ends."
+        )
 
     async def append(self, value: Any, *, idempotency_key: str | None = None) -> bool:
         """Queue a value for background writing. Return False only when dropped for lack of space."""
@@ -1452,6 +1509,7 @@ class _StreamWriter:
                 await asyncio.gather(self._task, return_exceptions=True)
         # A cancelled close leaves the queue intact for the next close.
         self._discard()
+        _open_writers.discard(self)
         return self._unwritten
 
     def _discard(self) -> None:
@@ -1578,6 +1636,17 @@ class _StreamWriter:
             callback(*args)
         except Exception:
             logger.exception(f"Stream '{self._stream.name}' writer callback raised")
+
+
+# Writers that were never closed, held weakly so an abandoned one can still be collected.
+_open_writers: weakref.WeakSet[_StreamWriter] = weakref.WeakSet()
+
+# CPython runs these hooks last to first, before joining threads. Importing `concurrent.futures.thread` registers its
+# hook, so doing that above lets this one run while the thread pool that resolves hostnames still accepts work.
+if hasattr(threading, "_register_atexit"):
+    threading._register_atexit(_flush_writers_at_exit)  # pyright: ignore[reportAttributeAccessIssue]
+# Runs after threads are joined, when only daemon threads can still append.
+atexit.register(_close_writers_at_exit)
 
 
 Stream = synchronize_api(_Stream, target_module=__name__)
