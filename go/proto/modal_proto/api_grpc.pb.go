@@ -273,6 +273,7 @@ const (
 	ModalClient_SxSandboxResume_FullMethodName                        = "/modal.client.ModalClient/SxSandboxResume"
 	ModalClient_SxSandboxSessionWaitStart_FullMethodName              = "/modal.client.ModalClient/SxSandboxSessionWaitStart"
 	ModalClient_SxSandboxSessionWaitStop_FullMethodName               = "/modal.client.ModalClient/SxSandboxSessionWaitStop"
+	ModalClient_SxSandboxTagsGet_FullMethodName                       = "/modal.client.ModalClient/SxSandboxTagsGet"
 	ModalClient_SxSandboxTerminate_FullMethodName                     = "/modal.client.ModalClient/SxSandboxTerminate"
 	ModalClient_SxSandboxTunnelsList_FullMethodName                   = "/modal.client.ModalClient/SxSandboxTunnelsList"
 	ModalClient_TaskClusterHello_FullMethodName                       = "/modal.client.ModalClient/TaskClusterHello"
@@ -617,6 +618,7 @@ type ModalClientClient interface {
 	SxSandboxResume(ctx context.Context, in *SxSandboxResumeRequest, opts ...grpc.CallOption) (*SxSandboxResumeResponse, error)
 	SxSandboxSessionWaitStart(ctx context.Context, in *SxSandboxSessionWaitStartRequest, opts ...grpc.CallOption) (*SxSandboxSessionWaitStartResponse, error)
 	SxSandboxSessionWaitStop(ctx context.Context, in *SxSandboxSessionWaitStopRequest, opts ...grpc.CallOption) (*SxSandboxSessionWaitStopResponse, error)
+	SxSandboxTagsGet(ctx context.Context, in *SxSandboxTagsGetRequest, opts ...grpc.CallOption) (*SxSandboxTagsGetResponse, error)
 	SxSandboxTerminate(ctx context.Context, in *SxSandboxTerminateRequest, opts ...grpc.CallOption) (*SxSandboxTerminateResponse, error)
 	SxSandboxTunnelsList(ctx context.Context, in *SxSandboxTunnelsListRequest, opts ...grpc.CallOption) (*SxSandboxTunnelsListResponse, error)
 	// Tasks
@@ -3232,6 +3234,16 @@ func (c *modalClientClient) SxSandboxSessionWaitStop(ctx context.Context, in *Sx
 	return out, nil
 }
 
+func (c *modalClientClient) SxSandboxTagsGet(ctx context.Context, in *SxSandboxTagsGetRequest, opts ...grpc.CallOption) (*SxSandboxTagsGetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SxSandboxTagsGetResponse)
+	err := c.cc.Invoke(ctx, ModalClient_SxSandboxTagsGet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *modalClientClient) SxSandboxTerminate(ctx context.Context, in *SxSandboxTerminateRequest, opts ...grpc.CallOption) (*SxSandboxTerminateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SxSandboxTerminateResponse)
@@ -4096,6 +4108,7 @@ type ModalClientServer interface {
 	SxSandboxResume(context.Context, *SxSandboxResumeRequest) (*SxSandboxResumeResponse, error)
 	SxSandboxSessionWaitStart(context.Context, *SxSandboxSessionWaitStartRequest) (*SxSandboxSessionWaitStartResponse, error)
 	SxSandboxSessionWaitStop(context.Context, *SxSandboxSessionWaitStopRequest) (*SxSandboxSessionWaitStopResponse, error)
+	SxSandboxTagsGet(context.Context, *SxSandboxTagsGetRequest) (*SxSandboxTagsGetResponse, error)
 	SxSandboxTerminate(context.Context, *SxSandboxTerminateRequest) (*SxSandboxTerminateResponse, error)
 	SxSandboxTunnelsList(context.Context, *SxSandboxTunnelsListRequest) (*SxSandboxTunnelsListResponse, error)
 	// Tasks
@@ -4909,6 +4922,9 @@ func (UnimplementedModalClientServer) SxSandboxSessionWaitStart(context.Context,
 }
 func (UnimplementedModalClientServer) SxSandboxSessionWaitStop(context.Context, *SxSandboxSessionWaitStopRequest) (*SxSandboxSessionWaitStopResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SxSandboxSessionWaitStop not implemented")
+}
+func (UnimplementedModalClientServer) SxSandboxTagsGet(context.Context, *SxSandboxTagsGetRequest) (*SxSandboxTagsGetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SxSandboxTagsGet not implemented")
 }
 func (UnimplementedModalClientServer) SxSandboxTerminate(context.Context, *SxSandboxTerminateRequest) (*SxSandboxTerminateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SxSandboxTerminate not implemented")
@@ -9486,6 +9502,24 @@ func _ModalClient_SxSandboxSessionWaitStop_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ModalClient_SxSandboxTagsGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SxSandboxTagsGetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SxSandboxTagsGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SxSandboxTagsGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SxSandboxTagsGet(ctx, req.(*SxSandboxTagsGetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ModalClient_SxSandboxTerminate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SxSandboxTerminateRequest)
 	if err := dec(in); err != nil {
@@ -11417,6 +11451,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SxSandboxSessionWaitStop",
 			Handler:    _ModalClient_SxSandboxSessionWaitStop_Handler,
+		},
+		{
+			MethodName: "SxSandboxTagsGet",
+			Handler:    _ModalClient_SxSandboxTagsGet_Handler,
 		},
 		{
 			MethodName: "SxSandboxTerminate",

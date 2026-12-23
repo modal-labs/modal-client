@@ -5704,8 +5704,9 @@ message SxSandboxInfo {
   // should not be sent new work. Legacy: newer clients use response outcomes
   // and session generations instead.
   bool current_session_expired = 9;
-  // The tags the SX Sandbox was created with. Only SxSandboxGet returns them;
-  // empty in every other response.
+  // The tags the SX Sandbox was created with. Legacy: newer clients call
+  // SxSandboxTagsGet instead. Only SxSandboxGet returns them; empty in every
+  // other response.
   repeated SandboxTag tags = 10;
   google.protobuf.Timestamp created_at = 11;
   // Empty if the SX Sandbox has no name.
@@ -5827,6 +5828,15 @@ message SxSandboxSessionWaitStopResponse {
     // Target generation is still running or draining; poll WaitStop again.
     SxSandboxSessionWait wait_stop = 3;
   }
+}
+
+message SxSandboxTagsGetRequest {
+  string sx_id = 1;
+}
+
+message SxSandboxTagsGetResponse {
+  // The tags the SX Sandbox was created with, ordered by name.
+  repeated SandboxTag tags = 1;
 }
 
 message SxSandboxTerminateRequest {
@@ -6893,6 +6903,7 @@ service ModalClient {
   rpc SxSandboxResume(SxSandboxResumeRequest) returns (SxSandboxResumeResponse);
   rpc SxSandboxSessionWaitStart(SxSandboxSessionWaitStartRequest) returns (SxSandboxSessionWaitStartResponse);
   rpc SxSandboxSessionWaitStop(SxSandboxSessionWaitStopRequest) returns (SxSandboxSessionWaitStopResponse);
+  rpc SxSandboxTagsGet(SxSandboxTagsGetRequest) returns (SxSandboxTagsGetResponse);
   rpc SxSandboxTerminate(SxSandboxTerminateRequest) returns (SxSandboxTerminateResponse);
   rpc SxSandboxTunnelsList(SxSandboxTunnelsListRequest) returns (SxSandboxTunnelsListResponse);
 
