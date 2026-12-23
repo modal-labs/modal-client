@@ -68,6 +68,7 @@ class FakeStreamsService:
         # Identity tokens the service accepts, by the sandbox each proves.
         self.identities: dict[str, str] = {}
         self.refreshes: list[dict] = []
+        self.patches: list[dict] = []
         self.failures: dict[str, list[int]] = {}
         self.expired_rejections = 0
         # Refreshes wait while `hold_refreshes` is set.
@@ -122,6 +123,7 @@ class FakeStreamsService:
                 aiohttp.web.post("/v1/runs/{run}/seal", self.seal),
                 aiohttp.web.post("/v1/runs/{run}/trim", self.trim),
                 aiohttp.web.get("/v1/runs/{run}/events", self.events),
+                aiohttp.web.patch("/v1/runs/{run}/metadata", self.update_metadata),
                 aiohttp.web.post("/v1/runs/{run}/tokens", self.mint_token),
                 aiohttp.web.post("/v1/tokens/refresh", self.refresh_token),
                 aiohttp.web.post("/v1/runs/{run}/blobs", self.presign_put),
@@ -151,6 +153,9 @@ class FakeStreamsService:
             if request.match_info.get("run") != grant["run"] or request.path.endswith("/tokens"):
                 return _error(403, "permission_denied")
             if grant["access"] == "read" and request.method != "GET":
+                return _error(403, "permission_denied")
+            patches_metadata = request.method == "PATCH" and request.path.endswith("/metadata")
+            if patches_metadata != (grant["access"] == "write_metadata"):
                 return _error(403, "permission_denied")
         # On a fork the header identifies the parent, which `create` checks.
         bound, name = request.headers.get("x-streams-incarnation"), request.match_info.get("run")
@@ -287,7 +292,24 @@ class FakeStreamsService:
             "meta": run.get("meta", {}),
             "parent_run_id": run.get("parent_run_id"),
             "fork_seq": run.get("fork_seq"),
+            **({"meta_version": run["meta_version"]} if "meta_version" in run else {}),
         }
+
+    async def update_metadata(self, request):
+        run, body = self.runs.get(request.match_info["run"]), await request.json()
+        if run is None:
+            return _error(404, "not_found")
+        self.patches.append(body)
+        if body["op_id"] != run.get("meta_op_id"):
+            if body.get("expected_version", run.get("meta_version", 0)) != run.get("meta_version", 0):
+                return _error(409, "version_conflict")
+            meta = {k: v for k, v in {**run["meta"], **body["meta"]}.items() if v is not None}
+            version = run.get("meta_version", 0) + (meta != run["meta"])
+            run.update(meta=meta, meta_version=version, meta_op_id=body["op_id"])
+        record = self._record_of(run)
+        if request.headers["Authorization"].removeprefix("Bearer ") in self.tokens:
+            del record["meta"]
+        return self._maybe_lose(aiohttp.web.json_response(record))
 
     async def append(self, request):
         self.append_arrived.set()
@@ -708,8 +730,10 @@ async def test_delete(client, service):
     service.drop_follow_after = 1
     await followed.read.aio(start=1, follow=True).__anext__()
     await trimmed.trim.aio(until=2)
+    patched = Stream.from_name("u", client=client)
+    await patched.update_metadata.aio({"k": "v"})
     await replace()
-    for stale in (created, written, inspected, replayed, indexed, followed, trimmed):
+    for stale in (created, written, inspected, replayed, indexed, followed, trimmed, patched):
         with pytest.raises(NotFoundError):
             await stale.append.aio("late")
     assert [e["value"] for e in service.runs["u"]["events"]] == ["replacement"]
@@ -984,7 +1008,7 @@ async def test_metadata(client, service):
     at_limit = {"k": "x" * (4096 - len('{"k":""}'))}
     at_limit_stream = Stream.from_name("at-limit", create_if_missing=True, metadata=at_limit, client=client)
     assert (await at_limit_stream.info.aio()).metadata == at_limit
-    invalid_metadata: list[Any] = [{"chat": 1}, {"": "1"}, {"k": at_limit["k"] + "x"}, {"k": "\ud800"}]
+    invalid_metadata: list[Any] = [{"chat": 1}, {"chat": None}, {"": "1"}, {"k": at_limit["k"] + "x"}, {"k": "\ud800"}]
     sent = len(service.requests)
     for invalid in invalid_metadata:
         with pytest.raises(InvalidError, match="metadata"):
@@ -997,6 +1021,41 @@ async def test_metadata(client, service):
     assert [(i.name, i.metadata) for i in listed] == [("chat-1-history", history), ("chat-1-turns", turns)]
     assert [i.name for i in await Stream.objects.list.aio(metadata=turns, client=client)] == ["chat-1-turns"]
     assert dict(service.requests[-1].query) == {"limit": "100", "meta.chat": "1", "meta.kind": "turns"}
+
+
+@pytest.mark.asyncio
+async def test_update_metadata(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, metadata={"a": "1", "b": "2"}, client=client)
+    await stream.append.aio("created")
+    info = await stream.update_metadata.aio({"b": None, "c": "3"})
+    assert (info.metadata, info.meta_version) == ({"a": "1", "c": "3"}, 1)
+    with pytest.raises(ConflictError) as stale:
+        await stream.update_metadata.aio({"a": "x"}, expected_version=0)
+    assert type(stale.value) is ConflictError
+    service.lose_write_responses = 1
+    del service.patches[:]
+    info = await stream.update_metadata.aio({"a": "x"}, expected_version=1)
+    assert (info.metadata, info.meta_version) == ({"a": "x", "c": "3"}, 2)
+    # Resending an unconditional change after its op_id expires could overwrite a later change.
+    service.lose_write_responses = 1
+    with pytest.raises(ServiceError):
+        await stream.update_metadata.aio({"a": "y"})
+    assert [p.get("expected_version") for p in service.patches] == [1, 1, None]
+    info = await stream.update_metadata.aio({"a": None, "c": None, "k": "x" * 4088}, expected_version=3)
+    assert info.metadata == {"k": "x" * 4088}
+    for invalid in [None, {"": None}, {"a": 1}]:
+        with pytest.raises(InvalidError, match="or None"):
+            await stream.update_metadata.aio(cast(Any, invalid))
+
+    late = Stream.from_name("late", create_if_missing=True, client=client)
+    with pytest.raises(NotFoundError):
+        await late.update_metadata.aio({"k": "v"})
+    assert "late" not in service.runs
+    await Stream.from_name("late", create_if_missing=True, client=client).create_token.aio(access="write_metadata")
+    sent = len(service.requests)
+    assert (await late.update_metadata.aio({"k": "v"})).metadata == {"k": "v"}
+    assert (await late.info.aio()).meta_version == 1
+    assert not any(r.method == "POST" and r.path == "/v1/runs" for r in service.requests[sent:])
 
 
 @pytest.mark.asyncio
@@ -1691,6 +1750,12 @@ async def test_access_tokens(client, service, monkeypatch):
     assert await writer.seal.aio() == 3
     assert [e.seq async for e in reader.read.aio(follow=True)] == [1, 2, 3]
 
+    await stream.trim.aio(until=2)
+    tagger = Stream.from_token((await stream.create_token.aio(access="write_metadata")).token, name="s")
+    patched = await tagger.update_metadata.aio({"k": "v"})
+    assert (patched.meta_version, patched.metadata, patched.first_seq) == (1, {}, 2)
+    assert (await stream.info.aio()).metadata == {"k": "v"}
+
     service.tokens[read_token]["expires_at"] = 0
     with pytest.raises(AuthError, match="token_expired"):
         async for _ in reader.read.aio(follow=True):
@@ -1699,6 +1764,8 @@ async def test_access_tokens(client, service, monkeypatch):
         await writer.create_token.aio()
     with pytest.raises(InvalidError, match="create_if_missing"):
         await stream.create_token.aio(retention=timedelta(hours=1))
+    with pytest.raises(InvalidError):
+        await stream.create_token.aio(access=cast(Any, "admin"))
 
 
 @pytest_asyncio.fixture

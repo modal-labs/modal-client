@@ -111,7 +111,9 @@ WRITER_EXIT_TIMEOUT_S = 10.0
 class StreamInfo:
     """A Stream's state: `last_seq` is the sequence number of its latest entry, or 0 while it is empty, and
     `first_seq` is where a read without `start` begins, which `trim` moves forward.
-    `metadata` is what the Stream was created with. It is empty if you only have write access to a sensitive Stream."""
+    `metadata` is the current metadata. It is empty for `write` tokens and for callers with only write
+    access to a sensitive Stream.
+    `meta_version` counts the changes made by `update_metadata`."""
 
     name: str
     last_seq: int
@@ -121,6 +123,7 @@ class StreamInfo:
     expires_at: datetime | None
     metadata: Mapping[str, str] = field(default_factory=dict, hash=False)
     first_seq: int = 1
+    meta_version: int = 0
 
 
 # Synchronicity emits the dataclass default as `<factory>`, which is invalid Python in a generated stub.
@@ -248,18 +251,21 @@ def _check_name(name: str) -> None:
         )
 
 
-def _check_metadata(metadata: Mapping[str, str] | None) -> None:
-    if metadata is None:
+def _check_metadata(metadata: Mapping[str, str | None] | None, *, deletes: bool = False) -> None:
+    """With `deletes`, `metadata` is a patch: None values remove keys, and the service sizes the merged result."""
+    if metadata is None and not deletes:
         return
     if not isinstance(metadata, Mapping) or not all(
-        isinstance(key, str) and key and isinstance(value, str) for key, value in metadata.items()
+        isinstance(key, str) and key and (isinstance(value, str) or (deletes and value is None))
+        for key, value in metadata.items()
     ):
-        raise InvalidError("`metadata` must map non-empty string keys to string values.")
+        values = "string values or None" if deletes else "string values"
+        raise InvalidError(f"`metadata` must map non-empty string keys to {values}.")
     try:
         size = len(json.dumps(dict(metadata), separators=(",", ":"), ensure_ascii=False).encode())
     except UnicodeEncodeError:
         raise InvalidError("`metadata` keys and values must be valid UTF-8 strings.") from None
-    if size > MAX_METADATA_BYTES:
+    if not deletes and size > MAX_METADATA_BYTES:
         raise InvalidError(f"`metadata` is limited to {MAX_METADATA_BYTES} bytes as JSON; this is {size} bytes.")
 
 
@@ -376,6 +382,7 @@ def _info(name: str, run: dict[str, Any]) -> StreamInfo:
         if isinstance(raw_meta, Mapping)
         else {},
         first_seq=int(run.get("first_seq", 1)),
+        meta_version=int(run.get("meta_version", 0)),
     )
 
 
@@ -420,7 +427,7 @@ class _StreamManager:
         Args:
             max_objects: Maximum number of Streams to return.
             prefix: Only include Streams whose names start with this prefix.
-            metadata: Only include Streams created with every one of these metadata keys set to its value.
+            metadata: Only include Streams with every one of these metadata keys set to its value.
             created_after: Only include Streams created at or after this time.
             created_before: Only include Streams created before this time.
             environment_name: Environment to list from; defaults to the active environment.
@@ -595,9 +602,9 @@ class _Stream:
 
         `retention` sets how long a stream this call creates is kept after its last write, from one hour
         up to the service's maximum; without it the service's default applies. `metadata`, string keys to
-        string values of at most 4 KiB as JSON, is recorded on a stream this call creates and cannot be
-        changed; `StreamInfo.metadata` returns it and `Stream.objects.list` filters on it. Neither has an
-        effect on a stream that already exists.
+        string values of at most 4 KiB as JSON, is recorded on a stream this call creates and changed only by
+        `update_metadata`; `StreamInfo.metadata` returns it and `Stream.objects.list` filters on it. Neither
+        has an effect on a stream that already exists. `update_metadata` never creates a stream.
 
         Once this handle reaches a Stream, it stays with that Stream. If the Stream is deleted or expires,
         open a new handle to use another Stream with the same name.
@@ -627,7 +634,7 @@ class _Stream:
     async def create_token(
         self,
         *,
-        access: Literal["read", "write"] = "write",
+        access: Literal["read", "write", "write_metadata"] = "write",
         ttl: timedelta = timedelta(hours=1),
         create_if_missing: bool = False,
         retention: timedelta | None = None,
@@ -642,14 +649,16 @@ class _Stream:
         `create_if_missing` and `retention` create the stream as `Stream.from_name` does, with this handle's
         `metadata`. Once the handle has reached a Stream, `create_if_missing` cannot recreate it.
 
-        A token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
+        A `write_metadata` token can only call `update_metadata` and cannot be bound to a Sandbox.
+
+        A `read` or `write` token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
         `Stream.from_token` there replaces it when it expires, proving it runs in the Sandbox with the
         Sandbox's identity token. The Sandbox must be created with `include_oidc_identity_token=True`.
         """
         if self._token is not None:
             raise InvalidError("Access tokens can only be created with Modal credentials.")
-        if access not in ("read", "write"):
-            raise InvalidError("`access` must be 'read' or 'write'.")
+        if access not in ("read", "write", "write_metadata"):
+            raise InvalidError("`access` must be 'read', 'write' or 'write_metadata'.")
         if not timedelta(seconds=1) <= ttl <= MAX_TOKEN_TTL:
             raise InvalidError("`ttl` must be between one second and one hour.")
         body: dict[str, Any] = {"access": access, "ttl_s": int(ttl.total_seconds())}
@@ -838,7 +847,7 @@ class _Stream:
         data, _ = await self._call("GET", self._path, retry=retry)
         return json.loads(data)
 
-    async def _ensure_bound(self, *, retry: bool = True) -> dict[str, Any] | None:
+    async def _ensure_bound(self, *, retry: bool = True, existing_only: bool = False) -> dict[str, Any] | None:
         """Bind once, returning the record if the caller can reuse the initial lookup."""
         # An access token is already scoped to one incarnation.
         if self._token is not None or self._incarnation is not None:
@@ -846,7 +855,7 @@ class _Stream:
         async with self._lock:
             if self._incarnation is not None:
                 return None
-            if self._create_if_missing:
+            if self._create_if_missing and not existing_only:
                 body = {"run_id": self.name, **self._creation_options(self._retention)}
                 try:
                     data, headers = await self._call("POST", "/v1/runs", body, retry=retry)
@@ -1023,6 +1032,32 @@ class _Stream:
         and is due to expire."""
         run = await self._ensure_bound() or await self._get_run()
         return _info(self.name, run)
+
+    async def update_metadata(
+        self, metadata: Mapping[str, str | None], *, expected_version: int | None = None
+    ) -> StreamInfo:
+        """Update metadata on an existing stream and return the stream's state.
+
+        Set a key to `None` to remove it. Omitted keys keep their values. The resulting metadata must
+        fit in 4 KiB of JSON. Updates work on sealed streams and do not extend retention.
+
+        Callers without read access, including holders of a `write_metadata` token, receive empty `metadata`.
+
+        With `expected_version`, the patch raises `ConflictError` if `StreamInfo.meta_version` differs.
+        Even without a version, a patch that changes nothing can raise `ConflictError` if a concurrent
+        patch changes the stream's metadata while it waits.
+
+        Without `expected_version`, the SDK does not retry the patch because it could overwrite a later
+        edit. With or without a version, a `ServiceError` can mean the patch already applied.
+        """
+        _check_metadata(metadata, deletes=True)
+        # One key for every attempt, so a retried request that already applied is answered, not refused.
+        body: dict[str, Any] = {"op_id": uuid.uuid4().hex, "meta": dict(metadata)}
+        if expected_version is not None:
+            body["expected_version"] = expected_version
+        await self._ensure_bound(existing_only=True)
+        data, _ = await self._call("PATCH", f"{self._path}/metadata", body, retry=expected_version is not None)
+        return _info(self.name, json.loads(data))
 
     async def __getitem__(self, seq: int) -> Entry:
         """The entry at sequence number `seq`; raises `IndexError` past the end of the stream and
