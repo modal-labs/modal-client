@@ -68544,7 +68544,8 @@ type SxSandboxInfo_builder struct {
 	// should not be sent new work. Legacy: newer clients use response outcomes
 	// and session generations instead.
 	CurrentSessionExpired bool
-	// The tags the SX Sandbox was created with.
+	// The tags the SX Sandbox was created with. Only SxSandboxGet returns them;
+	// empty in every other response.
 	Tags      []*SandboxTag
 	CreatedAt *timestamppb.Timestamp
 	// Empty if the SX Sandbox has no name.

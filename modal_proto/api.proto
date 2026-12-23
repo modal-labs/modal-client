@@ -5704,7 +5704,8 @@ message SxSandboxInfo {
   // should not be sent new work. Legacy: newer clients use response outcomes
   // and session generations instead.
   bool current_session_expired = 9;
-  // The tags the SX Sandbox was created with.
+  // The tags the SX Sandbox was created with. Only SxSandboxGet returns them;
+  // empty in every other response.
   repeated SandboxTag tags = 10;
   google.protobuf.Timestamp created_at = 11;
   // Empty if the SX Sandbox has no name.
