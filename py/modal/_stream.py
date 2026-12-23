@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequenc
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 from grpclib.exceptions import StreamTerminatedError
 from synchronicity import classproperty
@@ -955,6 +955,12 @@ class _Stream:
         if line is None:
             raise IndexError(f"Stream '{self.name}' has no entry {seq}.")
         return await self._resolve(json.loads(line))
+
+    def __aiter__(self) -> NoReturn:
+        raise TypeError("Streams are not directly iterable. Use `stream.read()` or `stream.read.aio()`.")
+
+    def __contains__(self, value: object) -> NoReturn:
+        raise TypeError("Streams do not support membership tests. Use `stream.read()` to iterate over entries.")
 
     async def read(
         self,

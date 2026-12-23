@@ -727,6 +727,20 @@ async def test_read_and_info(client, service):
     with pytest.raises(TypeError):
         await asyncio.to_thread(stream.__getitem__, slice(1, 2))  # type: ignore[arg-type]
 
+    read_hint = r"stream\.read\(\)"
+
+    def check_sync_iteration():
+        with pytest.raises(TypeError, match=read_hint):
+            for _ in stream:
+                pass
+        with pytest.raises(TypeError, match=read_hint):
+            _ = "x" in stream
+
+    await asyncio.to_thread(check_sync_iteration)
+    with pytest.raises(TypeError, match=read_hint):
+        async for _ in stream:
+            pass
+
     epoch = datetime.fromtimestamp(0, tz=UTC)
     assert await stream.info.aio() == StreamInfo("s", 3, False, epoch, epoch + timedelta(seconds=3), None)
     kept = Stream.from_name("kept", create_if_missing=True, retention=timedelta(hours=1), client=client)
