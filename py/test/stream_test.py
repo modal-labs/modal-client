@@ -526,6 +526,15 @@ async def test_from_name_and_append(client, servicer, service, monkeypatch):
     monkeypatch.setenv("MODAL_STREAMS_URL", "")
     assert await Stream.from_name("s", client=client).append.aio("e") == AppendResult(seq=5, deduped=False)
 
+    # An inline value holds 64-bit numbers, so one outside that reads back as a float and is refused instead.
+    for value in (2**64, -(2**63) - 1, [1, {"n": 2**64}]):
+        with pytest.raises(InvalidError, match="64-bit range"):
+            await stream.append.aio(value)
+    await stream.append_many.aio([-(2**63), 2**64 - 1, True, {2**64: [{"n": -(2**63)}]}])
+    read_back = [e.value async for e in stream.read.aio(6)]
+    assert read_back == [-(2**63), 2**64 - 1, True, {str(2**64): [{"n": -(2**63)}]}]
+    assert type(read_back[0]) is int and type(read_back[2]) is bool
+
     sent = len(service.requests)
     for url in ("https://streams.example.com", "https://localhost.example.com", "https://127.0.0.1.nip.io"):
         monkeypatch.setenv("MODAL_STREAMS_URL", url)
@@ -1435,7 +1444,7 @@ async def test_writer_drops_when_full(client, service):
     async with stream.writer(on_reject=replace) as w:
         cycle: OrderedDict[str, Any] = OrderedDict()
         cycle["self"] = cycle
-        for invalid in (object(), big, cycle, InvalidRecord(n=1)):
+        for invalid in (object(), big, cycle, InvalidRecord(n=1), {1: 2**64}):
             with pytest.raises(InvalidError):
                 w.append_nowait(invalid)
         assert await w.append.aio(InvalidRecord(n=1), idempotency_key="invalid")
@@ -1806,10 +1815,14 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
     assert await handle.append.aio(big) == AppendResult(3, False)
     assert [e.value async for e in handle.read.aio()] == [inline, large, big]
     assert (await asyncio.to_thread(lambda: handle[2])).value == large
+    # A value over 64 KiB travels whole, so an integer too large to inline comes back exactly.
+    exact = {"body": "w" * MAX_VALUE_BYTES, "id": 10**30}
+    assert await stream.append.aio(exact) == AppendResult(4, False)
+    assert [e.value async for e in stream.read.aio(4)] == [exact]
     # Refs other than uploads are left as they are.
-    service.runs["s"]["events"].append({"op_id": "k", "kind": "value", "ref": "sha256:" + "0" * 64, "seq": 4})
+    service.runs["s"]["events"].append({"op_id": "k", "kind": "value", "ref": "sha256:" + "0" * 64, "seq": 5})
     await stream.seal.aio()
-    assert [e.value async for e in stream.read.aio(follow=True)] == [inline, large, big, None, {"gen": 1}]
+    assert [e.value async for e in stream.read.aio(follow=True)] == [inline, large, big, exact, None, {"gen": 1}]
 
     monkeypatch.setattr("modal._stream.MAX_BLOB_BYTES", MAX_VALUE_BYTES * 2)
     with pytest.raises(InvalidError, match=f"limited to {MAX_VALUE_BYTES * 2} bytes"):

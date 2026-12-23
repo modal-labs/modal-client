@@ -327,6 +327,19 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
         ("trace_end", None),
     ]
 
+    with tracer.trace(name="checkout", session_id="s1", attrs={"user": "u1", "wei": 25 * 10**18}) as wide:
+        wide.log_event("pay", {"wei": 25 * 10**18})
+    assert await tracer.flush.aio(timeout=10)
+    pay_ev, wide_end = _records(service, wide.ref)
+    assert pay_ev["attrs"] == {"wei": str(25 * 10**18)}
+    assert (wide_end["complete"], wide_end["name"], wide_end["session_id"], wide_end["attrs"]) == (
+        True,
+        "checkout",
+        "s1",
+        {"user": "u1", "wei": str(25 * 10**18)},
+    )
+    assert [t.trace_ref for t in await tracer.list.aio(attrs={"wei": 25 * 10**18})] == [wide.ref]
+
     monkeypatch.setattr("modal._tracer.TRACE_CLOSE_TIMEOUT_S", 0.2)
     monkeypatch.setattr("modal._stream.WRITER_RETRY_MAX_DELAY_S", 0.01)
     with tracer.trace() as lost:

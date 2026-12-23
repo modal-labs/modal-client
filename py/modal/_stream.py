@@ -50,6 +50,9 @@ STREAM_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 STREAM_NAME_PREFIX = re.compile(r"[A-Za-z0-9_-]{0,64}")
 # The service's limit on a value stored in its entry; a larger one is uploaded separately and its entry refers to it.
 MAX_VALUE_BYTES: int = 64 * 1024
+# An inline value holds 64-bit numbers only, so an integer outside this range reads back as a float.
+MIN_INTEGER: int = -(1 << 63)
+MAX_INTEGER: int = (1 << 64) - 1
 # The service's limit on an uploaded value, checked here so an oversized value fails before it is uploaded.
 MAX_BLOB_BYTES = 1 << 30
 # Reject metadata larger than the service's 4 KiB JSON limit before sending it.
@@ -302,6 +305,20 @@ def _read_stop(first: int, end: int | None, limit: int | None) -> int | None:
     return first + limit if end is None else min(end, first + limit)
 
 
+class _WideIntegerError(InvalidError):
+    pass
+
+
+def _stream_integer(text: str) -> int:
+    value = int(text)
+    if not MIN_INTEGER <= value <= MAX_INTEGER:
+        raise _WideIntegerError(
+            "Stream values up to 64 KiB cannot contain integers outside the 64-bit range (-2^63 to 2^64 - 1);"
+            " store large integers as strings."
+        )
+    return value
+
+
 def _serialize(value: Any) -> bytes:
     try:
         data = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
@@ -310,6 +327,10 @@ def _serialize(value: Any) -> bytes:
     if len(data) > MAX_BLOB_BYTES:
         raise _TooLarge(f"Stream values are limited to {MAX_BLOB_BYTES} bytes of JSON; this one is {len(data)} bytes.")
     return data
+
+
+def _inline_value(data: bytes) -> Any:
+    return json.loads(data, parse_int=_stream_integer)
 
 
 def _identity_token() -> str | None:
@@ -742,7 +763,7 @@ class _Stream:
                 await self._upload_room.wait_for(lambda: self._upload_bytes < UPLOAD_BUDGET_BYTES)
                 data = upload.data if upload else _serialize(value)
                 if len(data) <= MAX_VALUE_BYTES:
-                    return {"value": value}
+                    return {"value": _inline_value(data)}
                 self._upload_bytes += len(data)
             try:
                 return {"ref": await self._put_blob(upload or _Upload(data), retry=retry)}
@@ -1255,7 +1276,11 @@ class _Queued:
         data = _serialize(self.value if keep_value else value)
         self.payload: dict[str, Any] | _Upload
         if len(data) <= MAX_VALUE_BYTES:
-            self.payload = {"value": self.value if keep_value else json.loads(data)}
+            if keep_value:
+                _inline_value(data)
+                self.payload = {"value": self.value}
+            else:
+                self.payload = {"value": _inline_value(data)}
         else:
             self.payload = _Upload(data)
         self.size = len(data) + WRITER_ENTRY_OVERHEAD_BYTES

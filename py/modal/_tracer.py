@@ -33,7 +33,9 @@ from typing import Any, Literal
 
 from ._object import _get_environment_name
 from ._stream import (
+    MAX_INTEGER,
     MAX_VALUE_BYTES,
+    MIN_INTEGER,
     WRITER_ENTRY_OVERHEAD_BYTES,
     AppendResult,
     Entry,
@@ -43,6 +45,7 @@ from ._stream import (
     _serialize,
     _Stream,
     _StreamWriter,
+    _WideIntegerError,
 )
 from ._utils.async_utils import synchronize_api, synchronizer
 from .client import _Client
@@ -82,6 +85,14 @@ _forks = 0
 _current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = contextvars.ContextVar(
     "modal_tracer_current", default=()
 )
+
+
+def _stringify_wide_ints(attrs: dict[str, Any]) -> dict[str, Any]:
+    def parse_int(text: str) -> int | str:
+        value = int(text)
+        return value if MIN_INTEGER <= value <= MAX_INTEGER else text
+
+    return json.loads(_serialize(attrs), parse_int=parse_int)
 
 
 @dataclass(frozen=True)
@@ -374,8 +385,8 @@ class _Tracer:
             raise InvalidError("`limit` must be positive.")
         if outcome_source is not None and (not isinstance(outcome_source, str) or not outcome_source):
             raise InvalidError("`outcome_source` must be a non-empty string.")
-        # Recorded values went through JSON, which turns dictionary keys into strings, so the filters do too.
-        attrs = None if attrs is None else json.loads(_serialize(attrs))
+        # Recorded values went through JSON, which turns dictionary keys and wide integers into strings.
+        attrs = None if attrs is None else _stringify_wide_ints(attrs)
         outcome = None if outcome is None else json.loads(_serialize(outcome))
         by_trace = await self._outcomes_by_trace() if (outcome is not None or outcome_source is not None) else None
         matched: builtins.list[tuple[dict[str, Any], _Resolved | None]] = []
@@ -775,6 +786,16 @@ class Trace:
                     snapshot := _without_current(writer._append_reserved, end, "end", TRACE_RESERVED_BYTES)
                 ) is not None:
                     return snapshot
+            except _WideIntegerError:
+                if end.get("attrs"):
+                    try:
+                        safe = {**end, "attrs": _without_current(_stringify_wide_ints, end["attrs"])}
+                        if (
+                            snapshot := _without_current(writer._append_reserved, safe, "end", TRACE_RESERVED_BYTES)
+                        ) is not None:
+                            return snapshot
+                    except Exception:
+                        pass
             except Exception:
                 pass
             end.update(complete=False, attrs={}, name=None, session_id=None)
@@ -882,7 +903,14 @@ class Trace:
                 key = f"r{self._emitted}"
                 try:
                     try:
-                        if _without_current(self._writer.append_nowait, value, idempotency_key=key):
+                        try:
+                            sent = _without_current(self._writer.append_nowait, value, idempotency_key=key)
+                        except _WideIntegerError:
+                            if not value.get("attrs"):
+                                raise
+                            safe = {**value, "attrs": _without_current(_stringify_wide_ints, value["attrs"])}
+                            sent = _without_current(self._writer.append_nowait, safe, idempotency_key=key)
+                        if sent:
                             return
                     except Exception:
                         stripped = {**value, "attrs": {"attrs_omitted": True}}
