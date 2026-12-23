@@ -68945,8 +68945,8 @@ type SxSandboxResumeRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
 	SxId string
-	// If set, opt in to wait_resume/wait_start outcomes and do not return a session
-	// whose generation is <= after_generation (0 = no generation floor).
+	// Do not return a session whose generation is <= after_generation. Unset means
+	// 0, which any session satisfies.
 	AfterGeneration *int64
 }
 
