@@ -9,12 +9,14 @@ import logging
 import os
 import pickle
 import pytest
+import signal
 import subprocess
 import sys
 import threading
 import time
 import traceback
 import uuid
+import warnings
 import weakref
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
@@ -2115,3 +2117,41 @@ async def test_uploads_hold_a_bounded_number_of_bytes(client, service, monkeypat
     large = "z" * (2 * MAX_VALUE_BYTES)
     assert await stream.append.aio(large) == AppendResult(5, False)
     assert (await asyncio.to_thread(stream.__getitem__, 5)).value == large
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+@pytest.mark.asyncio
+async def test_writer_rejects_inherited_use_after_fork(client, service):
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    writers = (stream.writer(overflow="block"), stream.writer(overflow="drop"))
+    await writers[0].append.aio("parent")
+    held, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with synchronizer._translate_in(writers[0])._lock, synchronizer._translate_in(writers[1])._lock:
+            held.set()
+            release.wait()
+
+    holder = threading.Thread(target=hold, daemon=True)
+    holder.start()
+    try:
+        assert held.wait(5)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            pid = os.fork()
+    finally:
+        release.set()
+    if pid == 0:
+        signal.alarm(5)
+        try:
+            run = asyncio.run
+            for w in writers:
+                assert w.dropped == 0 and run(w.close.aio()) == 0
+                for op in (lambda: run(w.append.aio("x")), lambda: w.append_nowait("x"), lambda: run(w.flush.aio())):
+                    pytest.raises(InvalidError, op)
+            os._exit(0)
+        except BaseException:
+            os._exit(1)
+    holder.join(timeout=5)
+    assert os.waitpid(pid, 0)[1] == 0 and [await w.close.aio() for w in writers] == [0, 0]
+    assert [e.value async for e in stream.read.aio()] == ["parent"]

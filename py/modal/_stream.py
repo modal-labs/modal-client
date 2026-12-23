@@ -1546,6 +1546,8 @@ class _StreamWriter:
     @property
     def dropped(self) -> int:
         """Values dropped under `overflow="drop"` for want of room."""
+        if os.getpid() != self._pid:
+            return self._dropped
         with self._lock:
             return self._dropped
 
@@ -1557,8 +1559,13 @@ class _StreamWriter:
             " Use `with stream.writer() as w:` to write them before the program ends."
         )
 
+    def _check_forked(self) -> None:
+        if os.getpid() != self._pid:
+            raise InvalidError("A StreamWriter belongs to the parent process and cannot be used after fork.")
+
     async def append(self, value: Any, *, idempotency_key: str | None = None) -> bool:
         """Queue a value for background writing. Return False only when dropped for lack of space."""
+        self._check_forked()
         # Only one caller may hold encoded bytes while waiting for room.
         async with self._admission:
             with self._lock:
@@ -1585,6 +1592,7 @@ class _StreamWriter:
     def append_nowait(self, value: Any, *, idempotency_key: str | None = None) -> bool:
         """Queue up to 64 KiB of JSON from any thread. Without room, drop under `overflow="drop"`
         or raise `asyncio.QueueFull` under `"block"`."""
+        self._check_forked()
         with self._lock:
             self._check()
         key = uuid.uuid4().hex if idempotency_key is None else idempotency_key
@@ -1660,6 +1668,7 @@ class _StreamWriter:
 
     async def flush(self, *, timeout: float | None = None) -> bool:
         """Wait for queued writes. Return False on timeout or if close discarded any values."""
+        self._check_forked()
         with self._lock:
             pending = self._error is None and bool(self._queue)
         if pending:
@@ -1683,6 +1692,8 @@ class _StreamWriter:
 
     async def close(self, *, timeout: float | None = None) -> int:
         """Flush and stop writing. Return the number of values discarded after a timeout."""
+        if os.getpid() != self._pid:
+            return 0
         with self._lock:
             self._closed = True
         self._progress.set()
