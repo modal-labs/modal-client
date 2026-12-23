@@ -356,7 +356,10 @@ def _entry(event: dict[str, Any]) -> Entry:
 
 
 def _utc(ts_us: int) -> datetime:
-    return datetime.fromtimestamp(ts_us / 1_000_000, tz=UTC)
+    try:
+        return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=ts_us)
+    except OverflowError:
+        return datetime.max.replace(tzinfo=UTC)
 
 
 def _info(name: str, run: dict[str, Any]) -> StreamInfo:

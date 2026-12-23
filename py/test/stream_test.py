@@ -783,6 +783,12 @@ async def test_read_and_info(client, service):
     info = await kept.info.aio()
     assert (info.last_seq, info.expires_at) == (0, epoch + timedelta(hours=1))
 
+    service.runs["kept"]["retention_s"] = 10**12
+    far_future = datetime.max.replace(tzinfo=UTC)
+    assert (await kept.info.aio()).expires_at == far_future
+    assert [i.expires_at for i in await Stream.objects.list.aio(prefix="kept", client=client)] == [far_future]
+    service.runs["kept"]["retention_s"] = 3600
+
     with patch.object(service, "_record_of", return_value={"gen": 1}):
         unbound = Stream.from_name("s", client=client)
         writer = unbound.writer()
