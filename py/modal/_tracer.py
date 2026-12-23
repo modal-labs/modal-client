@@ -19,6 +19,7 @@ import concurrent.futures
 import contextvars
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -45,6 +46,7 @@ from ._stream import (
     _serialize,
     _Stream,
     _StreamWriter,
+    _TooLarge,
     _WideIntegerError,
 )
 from ._utils.async_utils import synchronize_api, synchronizer
@@ -70,13 +72,15 @@ TRACE_RESERVED_BYTES: int = 8 * 1024
 # Bounds how long a finished trace waits on the streams service, once for its own Stream and once for its
 # completion record.
 TRACE_CLOSE_TIMEOUT_S = 5.0
+# Bounds raw byte previews in sanitized attributes so binary payloads stay compact inside inline records.
+BYTES_ATTR_PREVIEW = 64
 # Bounds concurrent shard reads when listing completion or outcome Streams.
 READ_CONCURRENCY = 8
 # Bounds outcome Stream scans per list or read call even when a tracer configures multi-year retention.
 OUTCOME_MONTHS = 3
 RESERVED_TRACE_METADATA = frozenset({"tracer", "kind", "trace_ref", "name", "session_id"})
 
-SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "custom"]
+SpanKind = Literal["turn", "llm", "tool", "subagent", "stage", "agent", "chain", "retriever", "custom"]
 OutcomeKey = tuple[str, str | None, str | None]
 
 # Counts forks of this process, so a trace can tell it was inherited from a parent.
@@ -85,6 +89,8 @@ _forks = 0
 _current: contextvars.ContextVar[tuple[tuple["Trace", str | None], ...]] = contextvars.ContextVar(
     "modal_tracer_current", default=()
 )
+# Set while the tracer's own background writes run so nested OTel spans do not re-enter the active trace.
+_suppressed: contextvars.ContextVar[bool] = contextvars.ContextVar("modal_tracer_suppressed", default=False)
 
 
 def _stringify_wide_ints(attrs: dict[str, Any]) -> dict[str, Any]:
@@ -93,6 +99,47 @@ def _stringify_wide_ints(attrs: dict[str, Any]) -> dict[str, Any]:
         return value if MIN_INTEGER <= value <= MAX_INTEGER else text
 
     return json.loads(_serialize(attrs), parse_int=parse_int)
+
+
+def _clean_key(key: Any) -> str:
+    if isinstance(key, str):
+        return str.encode(key, errors="replace").decode()
+    if key is None:
+        return "null"
+    if isinstance(key, bool):
+        return "true" if key else "false"
+    if isinstance(key, int):
+        return int.__repr__(key)
+    if isinstance(key, float):
+        return float.__repr__(key) if math.isfinite(key) else "null"
+    return f"<{type(key).__name__}>"
+
+
+def _sanitize_attrs(attrs: Any) -> dict[str, Any]:
+    """Attributes that JSON can store, keeping every valid value and replacing each value that cannot be stored."""
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, str):
+            return str.encode(value, errors="replace").decode()
+        if value is None or isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            return value if MIN_INTEGER <= value <= MAX_INTEGER else int.__repr__(value)
+        if isinstance(value, float):
+            return value if math.isfinite(value) else None
+        if isinstance(value, (bytes, bytearray)):
+            data = bytes(value[:BYTES_ATTR_PREVIEW])
+            try:
+                return data.decode()
+            except UnicodeDecodeError:
+                return data.hex()
+        if isinstance(value, dict):
+            return {_clean_key(k): clean(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return [clean(v) for v in value]
+        return f"<{type(value).__name__}>"
+
+    return clean(attrs)
 
 
 @dataclass(frozen=True)
@@ -831,6 +878,9 @@ class Trace:
         """Epoch nanoseconds that never run backwards within the trace, whatever the wall clock does."""
         return self._epoch_ns + time.monotonic_ns() - self._monotonic_ns
 
+    def _recording(self) -> bool:
+        return not self._ended and self._writer is not None
+
     def _hold_span(self, key: Any, size: int, forget: Callable[[], None]) -> bool:
         """Count a span another library opened in the trace, holding `size` bytes of the bound until it ends or the
         trace does, when `forget` is called first. False if the trace records nothing more, counting the span as
@@ -903,16 +953,19 @@ class Trace:
                 key = f"r{self._emitted}"
                 try:
                     try:
-                        try:
-                            sent = _without_current(self._writer.append_nowait, value, idempotency_key=key)
-                        except _WideIntegerError:
-                            if not value.get("attrs"):
-                                raise
-                            safe = {**value, "attrs": _without_current(_stringify_wide_ints, value["attrs"])}
-                            sent = _without_current(self._writer.append_nowait, safe, idempotency_key=key)
-                        if sent:
+                        if _without_current(self._writer.append_nowait, value, idempotency_key=key):
+                            return
+                    except _TooLarge:
+                        stripped = {**value, "attrs": {"attrs_omitted": True}}
+                        if _without_current(self._writer.append_nowait, stripped, idempotency_key=key):
                             return
                     except Exception:
+                        try:
+                            safe = {**value, "attrs": _without_current(_sanitize_attrs, value.get("attrs"))}
+                            if _without_current(self._writer.append_nowait, safe, idempotency_key=key):
+                                return
+                        except Exception:
+                            pass
                         stripped = {**value, "attrs": {"attrs_omitted": True}}
                         if _without_current(self._writer.append_nowait, stripped, idempotency_key=key):
                             return
@@ -1127,13 +1180,14 @@ def _active_trace() -> Trace | None:
 
 def _without_current(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     """Clear the active trace context so background trace writes are not treated as child work."""
-    if not _current.get():
-        return fn(*args, **kwargs)
-    token = _current.set(())
+    sup = _suppressed.set(True)
+    cur = _current.set(()) if _current.get() else None
     try:
         return fn(*args, **kwargs)
     finally:
-        _current.reset(token)
+        if cur is not None:
+            _current.reset(cur)
+        _suppressed.reset(sup)
 
 
 def _clean_error(text: str) -> str:

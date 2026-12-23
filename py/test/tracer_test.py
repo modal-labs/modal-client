@@ -26,6 +26,7 @@ from modal._tracer import (
     OutcomeConflict,
     Tracer,
     TraceSummary,
+    _current,
 )
 from modal._tracer_otel import SpanProcessor
 from modal.exception import InvalidError, NotFoundError
@@ -288,7 +289,7 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
     with tracer.trace(name="drop") as too_deep:
         too_deep.log_event("kept")
         too_deep.log_event("huge", {"x": "x" * 70_000})
-        too_deep.log_event("not json", {"x": {1, 2}})
+        too_deep.log_event("not json", {"x": {1, 2}, "nan": float("nan"), "blob": b"\xffok", "t": (1,)})
         too_deep.log_event("x" * 70_000)
         too_deep.log_event("after")
         too_deep.attrs["huge"] = "x" * 70_000
@@ -297,7 +298,7 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
     assert [(e["name"], e["attrs"]) for e in events] == [
         ("kept", {}),
         ("huge", {"attrs_omitted": True}),
-        ("not json", {"attrs_omitted": True}),
+        ("not json", {"x": [1, 2], "nan": None, "blob": "ff6f6b", "t": [1]}),
     ]
     assert (end["complete"], end["records_emitted"], end["records_dropped"], end["attrs"], end["name"]) == (
         False,
@@ -306,6 +307,36 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
         {},
         None,
     )
+
+    class Reentering:
+        def __repr__(self):
+            sanitized.log_event("deadlock")
+            return "reentered"
+
+    class ReenteringStr(str):
+        def encode(self, *args, **kwargs):
+            sanitized.log_event("deadlock")
+            return super().encode(*args, **kwargs)
+
+    with tracer.trace() as sanitized:
+        sanitized.log_event(
+            "bad",
+            {
+                "ok": 1,
+                "surr": ReenteringStr("hi \ud800"),
+                "big": b"\xaa" * 40_000,
+                "obj": Reentering(),
+                "nums": {1: "a", 2: "b"},
+            },
+        )
+    assert await tracer.flush.aio(timeout=10)
+    assert _records(service, sanitized.ref)[0]["attrs"] == {
+        "ok": 1,
+        "surr": "hi ?",
+        "big": "aa" * 64,
+        "obj": "<Reentering>",
+        "nums": {"1": "a", "2": "b"},
+    }
 
     class Lazy(dict):
         def items(self):
@@ -341,7 +372,6 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
     assert [t.trace_ref for t in await tracer.list.aio(attrs={"wei": 25 * 10**18})] == [wide.ref]
 
     monkeypatch.setattr("modal._tracer.TRACE_CLOSE_TIMEOUT_S", 0.2)
-    monkeypatch.setattr("modal._stream.WRITER_RETRY_MAX_DELAY_S", 0.01)
     with tracer.trace() as lost:
         service.failures[f"POST /v1/runs/t_{lost.ref}/append"] = [503] * 10_000
         lost.log_event("e")
@@ -800,7 +830,7 @@ async def test_opentelemetry_spans_are_recorded_on_the_trace_they_start_in(clien
     assert await tracer.flush.aio(timeout=10)
     with tracer.trace() as left_open:
         processor.on_start(_otel_span(14))
-    assert 14 not in vars(processor)["_traces"] and left_open not in vars(processor)["_parents"]
+    assert 14 not in vars(processor)["_open"] and left_open not in vars(processor)["_parents"]
     assert await tracer.flush.aio(timeout=10)
     with tracer.trace() as after:
         processor.on_start(_otel_span(15))
@@ -846,6 +876,87 @@ async def test_spans_from_an_opentelemetry_provider(client, service, monkeypatch
     assert spans["tool"]["parent_id"] == llm_id
     end = _records(service, trace.ref)[-1]
     assert (end["complete"], end["records_emitted"], end["records_dropped"]) == (True, 3, 0)
+
+    # A span given an ended parent by explicit context joins its trace from a context with no active one, keeps that
+    # parent, and carries its span kind, events and links.
+    from opentelemetry.context import Context
+    from opentelemetry.trace import Link, set_span_in_context, use_span
+
+    kinds = {"chat": "llm", "invoke_agent": "agent", "execute_tool": "tool", "RETRIEVER": "retriever"}
+    async with tracer.trace() as second:
+        with otel.start_as_current_span("parent") as parent:
+            pass
+        outside = contextvars.copy_context()
+        outside.run(_current.set, ())
+        linked = Link(parent.get_span_context(), {"reason": "retry"})
+        for op in kinds:
+
+            def run_span(op=op):
+                if op == "RETRIEVER":
+                    with use_span(parent), otel.start_as_current_span(op) as span:
+                        span.set_attribute("openinference.span.kind", op)
+                        span.add_event("cached", {"hit": True})
+                        span.add_link(linked.context, linked.attributes)
+                    return
+                span = otel.start_span(op, context=set_span_in_context(parent, Context()))
+                span.set_attribute("gen_ai.operation.name", op)
+                span.add_event("cached", {"hit": True})
+                span.add_link(linked.context, linked.attributes)
+                span.end()
+
+            outside.run(run_span)
+    assert await tracer.flush.aio(timeout=10)
+    spans = {r["name"]: r for r in _records(service, second.ref) if r["kind"] == "span"}
+    parent_id = f"{parent.get_span_context().span_id:016x}"
+    assert {name: s["span_kind"] for name, s in spans.items() if name != "parent"} == kinds
+    assert {spans[name]["parent_id"] for name in kinds} == {parent_id}
+    events = [r for r in _records(service, second.ref) if r["kind"] == "event"]
+    assert [(e["name"], e["attrs"]) for e in events] == [("cached", {"hit": True})] * len(kinds)
+    assert {e["parent_id"] for e in events} == {spans[name]["span_id"] for name in kinds}
+    link = {"trace_id": f"{linked.context.trace_id:032x}", "span_id": parent_id, "attrs": {"reason": "retry"}}
+    assert spans["chat"]["attrs"]["otel.links"] == [link]
+
+    # Unsampled traces never grow `_seen`, and unhashable GenAI attributes fall back cleanly.
+    unsampled = Tracer.from_name("u-otel", sample_rate=0, retention=timedelta(days=1), client=client)
+    isolated = SpanProcessor()
+    with unsampled.trace():
+        isolated.on_start(_otel_span(99))
+    assert not vars(isolated)["_seen"]
+    bad_span = _otel_span(100)
+    bad_span.attributes = {"gen_ai.operation.name": ["chat"]}
+    with tracer.trace() as bad_trace:
+        isolated.on_start(bad_span)
+        isolated.on_end(bad_span)
+    assert await tracer.flush.aio(timeout=10)
+    assert [r["span_kind"] for r in _records(service, bad_trace.ref) if r["kind"] == "span"] == ["custom"]
+
+    # Leaving a trace while a span is flushing its events marks the trace incomplete rather than dropping silently.
+    race_span = _otel_span(101)
+    with tracer.trace() as raced:
+        isolated.on_start(race_span)
+
+        def leave_mid_events():
+            raced._leave(None)
+            yield SimpleNamespace(name="late", timestamp=1, attributes={})
+
+        race_span.events = leave_mid_events()
+        isolated.on_end(race_span)
+    assert await tracer.flush.aio(timeout=10)
+    raced_end = _records(service, raced.ref)[-1]
+    assert raced_end["complete"] is False and raced_end["records_dropped"] >= 1
+
+    # Open parents stay resolvable even after more than MAX_SEEN_SPANS newer spans finish.
+    monkeypatch.setattr("modal._tracer_otel.MAX_SEEN_SPANS", 2)
+    with tracer.trace() as deep:
+        with otel.start_as_current_span("root-open") as root_open:
+            for i in range(4):
+                with otel.start_as_current_span(f"sib-{i}"):
+                    pass
+            with otel.start_as_current_span("late-child"):
+                pass
+    assert await tracer.flush.aio(timeout=10)
+    deep_spans = {r["name"]: r for r in _records(service, deep.ref) if r["kind"] == "span"}
+    assert deep_spans["late-child"]["parent_id"] == f"{root_open.get_span_context().span_id:016x}"
 
 
 @pytest.mark.asyncio
