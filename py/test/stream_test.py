@@ -14,6 +14,7 @@ import traceback
 import uuid
 import weakref
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
@@ -34,6 +35,7 @@ from modal.client import Client, _Client
 from modal.exception import (
     AlreadyExistsError,
     AuthError,
+    ConflictError,
     InvalidError,
     NotFoundError,
     PermissionDeniedError,
@@ -92,8 +94,10 @@ class FakeStreamsService:
         self.send_first_seq_header = True
         # Advances `first_seq` on the next follow right after it writes its first entry.
         self.trim_after_follow_entry: int | None = None
-        # Creates, deletes and appends that apply and then answer 503, as if the response were lost.
+        # Creates, acquires, deletes and appends that apply and then answer 503, as if the response were lost.
         self.lose_write_responses = 0
+        # Awaited after an acquire bumps the generation and before it answers, so another writer can act in between.
+        self.after_acquire: Callable[[], Awaitable[None]] | None = None
         # An error status every listing answers with, if set.
         self.list_status = 0
         self.malformed_path, self.presigned_status = "", 0
@@ -108,6 +112,7 @@ class FakeStreamsService:
                 aiohttp.web.get("/v1/runs/{run}", self.get_run),
                 aiohttp.web.delete("/v1/runs/{run}", self.delete),
                 aiohttp.web.post("/v1/runs/{run}/append", self.append),
+                aiohttp.web.post("/v1/runs/{run}/acquire", self.acquire),
                 aiohttp.web.post("/v1/runs/{run}/append_if_head", self.append),
                 aiohttp.web.post("/v1/runs/{run}/seal", self.seal),
                 aiohttp.web.post("/v1/runs/{run}/trim", self.trim),
@@ -374,8 +379,23 @@ class FakeStreamsService:
             return aiohttp.web.Response(status=404)
         return aiohttp.web.Response(body=self.blobs[key])
 
+    async def acquire(self, request):
+        if (run := self.runs.get(request.match_info["run"])) is None:
+            return _error(404, "not_found")
+        if run["sealed"]:
+            return _error(409, "sealed")
+        run["gen"] += 1
+        gen = run["gen"]
+        if (after := self.after_acquire) is not None:
+            self.after_acquire = None
+            await after()
+        headers = {"x-streams-incarnation": run["incarnation"]}
+        return self._maybe_lose(aiohttp.web.json_response({"gen": gen}, headers=headers))
+
     async def seal(self, request):
         run = self.runs[request.match_info["run"]]
+        if (await request.json())["gen"] != run["gen"]:
+            return _error(409, "fenced")
         if not run["sealed"]:
             seq = len(run["events"]) + 1
             seal = {"op_id": "dlog:seal", "kind": "seal", "value": {"gen": run["gen"]}}
@@ -1191,6 +1211,70 @@ async def test_writer_reports_written_and_rejected(client, service):
     await writer.append.aio("v", idempotency_key="")
     with pytest.raises(InvalidError):
         await writer.close.aio()
+
+
+@pytest.mark.asyncio
+async def test_acquire_fences_earlier_exclusive_writers(client, service):
+    shared = Stream.from_name("s", create_if_missing=True, client=client)
+    first = await shared.acquire.aio()
+    assert await first.append.aio("a", idempotency_key="k1") == AppendResult(1, False)
+    second = await Stream.from_name("s", client=client).acquire.aio()
+    assert await second.append.aio("b") == AppendResult(2, False)
+    with pytest.raises(_stream.StreamFencedError, match="stop using this handle"):
+        await first.append.aio("c")
+    assert await first.append.aio("a", idempotency_key="k1") == AppendResult(1, True)
+    writer = first.writer()
+    await writer.append.aio("d")
+    for refused in (writer.close.aio(), first.seal.aio()):
+        with pytest.raises(_stream.StreamFencedError):
+            await refused
+
+    # A handle that never acquired keeps writing alongside the latest exclusive writer.
+    assert await shared.append.aio("e") == AppendResult(3, False)
+    assert await second.append.aio("f") == AppendResult(4, False)
+    assert await second.seal.aio() == 5
+    with pytest.raises(ConflictError, match="sealed"):
+        await shared.acquire.aio()
+
+
+@pytest.mark.asyncio
+async def test_acquire_is_not_resent(client, service):
+    stream, bob = Stream.from_name("s", create_if_missing=True, client=client), []
+    await stream.info.aio()
+
+    async def bob_acquires(lose_responses: int = 0):
+        bob.append(await Stream.from_name("s", client=client).acquire.aio())
+        service.lose_write_responses = lose_responses
+
+    # Repeating the lost acquire would take the stream back from Bob.
+    service.after_acquire = lambda: bob_acquires(1)
+    with pytest.raises(ServiceError, match="unknown whether `acquire` took the stream") as exc:
+        await stream.acquire.aio()
+    assert "unavailable" not in str(exc.value)
+    assert "unavailable" in str(exc.value.__cause__)
+    assert await bob[0].append.aio("a") == AppendResult(1, False)
+
+    sandbox_writer = await Stream.from_token((await stream.create_token.aio()).token, name="s").acquire.aio()
+    assert await sandbox_writer.append.aio("b") == AppendResult(2, False)
+    # An acquire whose response arrives after a second acquire returns its own earlier generation and is fenced.
+    service.after_acquire = bob_acquires
+    earlier = await stream.acquire.aio()
+    assert await bob[1].append.aio("d") == AppendResult(3, False)
+    for fenced in (bob[0], earlier):
+        with pytest.raises(_stream.StreamFencedError):
+            await fenced.append.aio("e")
+
+    async def replace():
+        del service.runs["s"]
+        await Stream.from_name("s", create_if_missing=True, client=client).append.aio("f")
+
+    service.after_acquire = replace
+    source = Stream.from_name("s", client=client)
+    delayed = await source.acquire.aio()
+    for stale in (source, delayed):
+        with pytest.raises(NotFoundError):
+            await stale.append.aio("h")
+    assert [e["value"] for e in service.runs["s"]["events"]] == ["f"]
 
 
 @pytest.mark.asyncio

@@ -89,7 +89,7 @@ _MODAL_TRANSIENT_ERRORS = (
     exception.ResourceExhaustedError,
     StreamTerminatedError,
 )
-# Writes rejected because another writer took over the stream are resent under its lease at most this many times.
+# Only shared handles retry a rejected write under the new writer's generation.
 FENCED_RETRIES = 10
 # The most entries the service returns per read request.
 READ_PAGE_SIZE = 1000
@@ -173,6 +173,11 @@ class HeadMismatch(ConflictError):
         super().__init__(message)
         self.expected_last_seq = expected_last_seq
         self.last_seq = last_seq
+
+
+class StreamFencedError(ConflictError):
+    """The stream refused this write attempt because the handle's generation was stale.
+    Stop writing with this handle. An earlier append may have succeeded."""
 
 
 class StreamTrimmedError(Error):
@@ -497,7 +502,8 @@ class _Stream:
 
     Each value gets a dense sequence number starting at 1. Readers can replay a stream from any point
     and follow it for new values until it is sealed. Any number of handles, in any
-    process, may append to the same stream.
+    process, may append to the same stream. Writers can use `acquire` to prevent earlier acquired
+    handles from adding new values or sealing the stream.
 
     Streams are internal to Modal and not available to customers: other workspaces get a `PermissionDeniedError`.
 
@@ -538,6 +544,7 @@ class _Stream:
         self._upload_bytes = 0
         self._upload_room = asyncio.Condition()
         self._gen: int | None = None
+        self._exclusive = False
         self._lock = asyncio.Lock()
 
     @classproperty
@@ -600,10 +607,11 @@ class _Stream:
         """Create an access token for this Stream, for code without Modal credentials such as a Sandbox
         or a browser; see `Stream.from_token`.
 
-        A `read` token can read the stream, and a `write` token can also append to and seal it. The token
-        is valid for `ttl`, at most one hour. `create_if_missing` and `retention` create the stream as
-        `Stream.from_name` does, with this handle's `metadata`. Once the handle has reached a Stream,
-        `create_if_missing` cannot recreate it.
+        A `read` token can read the stream. A `write` token can append and acquire the stream, even from
+        the writer that created the token. Outside sensitive environments it can also read entries and
+        seal the stream. The token is valid for `ttl`, at most one hour.
+        `create_if_missing` and `retention` create the stream as `Stream.from_name` does, with this handle's
+        `metadata`. Once the handle has reached a Stream, `create_if_missing` cannot recreate it.
 
         A token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
         `Stream.from_token` there replaces it when it expires, proving it runs in the Sandbox with the
@@ -824,8 +832,7 @@ class _Stream:
             return run
 
     async def _lease(self, *, retry: bool = True) -> int:
-        """The lease number this client attaches to its writes. The service rejects a stale one, and since
-        this client never takes a new lease, all handles share the current one."""
+        """An acquired handle keeps its own generation. Shared handles follow the current one."""
         await self._ensure_bound(retry=retry)
         async with self._lock:
             if self._gen is None:
@@ -834,13 +841,19 @@ class _Stream:
             return self._gen
 
     async def _write(self, path: str, body: dict[str, Any], retry: bool = True) -> dict[str, Any]:
-        """A write under the stream's current generation, resent under the new one if it changes."""
+        """A write under the stream's current generation, resent under the new one if it changes, or under the
+        generation an exclusive handle acquired, which is never replaced."""
         for attempt in range(1, FENCED_RETRIES + 1):
             gen = await self._lease(retry=retry)
             try:
                 data, _ = await self._call("POST", self._path + path, {**body, "gen": gen}, retry=retry)
                 return json.loads(data)
             except _Fenced as exc:
+                if self._exclusive:
+                    raise StreamFencedError(
+                        f"Stream '{self.name}' refused this write attempt because the writer generation changed. "
+                        "Please stop using this handle for writes. An earlier append may have succeeded."
+                    ) from None
                 async with self._lock:
                     if self._gen == gen:
                         self._gen = None
@@ -849,18 +862,58 @@ class _Stream:
                 await asyncio.sleep(_backoff(attempt))
         raise AssertionError("unreachable")
 
+    async def acquire(self) -> "_Stream":
+        """Take over writing to this stream from any handle that acquired it before, and return a handle
+        for the new writer.
+
+        An acquired handle can append new values until another writer acquires the stream.
+        It can seal the stream only if the caller already has permission to do so.
+        A write with a stale generation raises `StreamFencedError`. Without `expected_last_seq`, repeating
+        only values already stored under their original idempotency keys can still succeed.
+
+        Handles that never acquired the stream continue to share it with the latest acquired handle.
+        Every writer that needs to exclude the others should acquire. Acquisition leaves `trim` permissions
+        unchanged. Acquiring a sealed stream raises `ConflictError`.
+
+        The SDK does not retry an acquire after a transient failure because it could take the stream back
+        from a newer writer. A `ServiceError` leaves the outcome uncertain.
+
+        Examples:
+            ```python notest
+            from modal._stream import Stream
+
+            exclusive = Stream.from_name("my-stream", create_if_missing=True).acquire()
+            exclusive.append({"role": "user", "content": "hi"}, idempotency_key="turn-1")
+            ```
+        """
+        await self._ensure_bound()
+        try:
+            data, headers = await self._call("POST", f"{self._path}/acquire", {}, retry=False)
+        except ServiceError as exc:
+            raise ServiceError(
+                f"It is unknown whether `acquire` took the stream '{self.name}'. "
+                "Call `acquire` again only if this writer should take over from any writer that acquired it since."
+            ) from exc
+        handle = _Stream(self.name, self._environment_name, False, None, self._client, self._token)
+        handle._bind_writer(data, headers)
+        handle._exclusive = True
+        return handle
+
     async def append(
         self, value: Any, *, idempotency_key: str | None = None, expected_last_seq: int | None = None
     ) -> AppendResult:
         """Append a JSON-serializable value of at most 1 GiB and return its sequence number. A value over
         64 KiB is uploaded before its entry is written; reads return it like any other.
 
-        Appending again with the same `idempotency_key` and value returns the original result with
-        `deduped=True`; the same key with a different value raises `IdempotencyConflict`.
+        An unconditional retry with the same `idempotency_key` and value returns the original result with
+        `deduped=True`. The same key with a different value raises `IdempotencyConflict`.
 
         With `expected_last_seq`, the value is written only if the stream's latest entry is at that sequence
         number (0 for an empty stream), else `HeadMismatch` is raised. It needs an `idempotency_key`, since a
-        retry with the same key and value returns the original result even after the stream has moved on.
+        retry with the same key and value can return the original result even after later appends.
+
+        A `StreamFencedError` means the stream refused this attempt because the handle's generation was
+        stale. An earlier attempt may have stored the value, even when a conditional retry is refused.
         """
         keys = None if idempotency_key is None else [idempotency_key]
         return (await self.append_many([value], idempotency_keys=keys, expected_last_seq=expected_last_seq))[0]
