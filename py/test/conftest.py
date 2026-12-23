@@ -4038,7 +4038,6 @@ class MockClientServicer(api_grpc.ModalClientBase):
             current_sandbox_id=self.persistent_sandbox_session_id,
             current_session_expired=self._sandbox_terminated,
             terminated_at=self.persistent_sandbox_terminated.get(sx_id),
-            tags=self.persistent_sandbox_create_requests[int(sx_id.removeprefix("sx-")) - 1].tags,
         )
 
     def _sx_access(self):
@@ -4085,6 +4084,12 @@ class MockClientServicer(api_grpc.ModalClientBase):
                 sandbox=self._sx_info(request.sx_id),
             )
         )
+
+    async def SxSandboxTagsGet(self, stream):
+        request: api_pb2.SxSandboxTagsGetRequest = await stream.recv_message()
+        index = int(request.sx_id.removeprefix("sx-")) - 1
+        tags = self.persistent_sandbox_create_requests[index].tags
+        await stream.send_message(api_pb2.SxSandboxTagsGetResponse(tags=tags))
 
     async def SxSandboxTunnelsList(self, stream):
         request: api_pb2.SxSandboxTunnelsListRequest = await stream.recv_message()

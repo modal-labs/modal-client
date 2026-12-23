@@ -286,16 +286,9 @@ func TestPersistentSandboxTagsMock(t *testing.T) {
 	g.Expect(sent).To(gomega.Equal(map[string]string{"team": "core", "env": "prod"}))
 
 	// No resume handler is registered, so reading the tags can't resume it.
-	grpcmock.HandleUnary(mock, "SxSandboxGet", func(req *pb.SxSandboxGetRequest) (*pb.SxSandboxGetResponse, error) {
+	grpcmock.HandleUnary(mock, "SxSandboxTagsGet", func(req *pb.SxSandboxTagsGetRequest) (*pb.SxSandboxTagsGetResponse, error) {
 		g.Expect(req.GetSxId()).To(gomega.Equal(persistentSandboxID))
-		return pb.SxSandboxGetResponse_builder{
-			SxId:             persistentSandboxID,
-			CurrentSandboxId: proto.String(persistentSessionID),
-			Sandbox: pb.SxSandboxInfo_builder{
-				SxId: persistentSandboxID,
-				Tags: createReq.GetTags(),
-			}.Build(),
-		}.Build(), nil
+		return pb.SxSandboxTagsGetResponse_builder{Tags: createReq.GetTags()}.Build(), nil
 	})
 	tags, err := sb.GetTags(ctx, nil)
 	g.Expect(err).NotTo(gomega.HaveOccurred())

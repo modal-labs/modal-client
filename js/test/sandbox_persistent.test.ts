@@ -308,13 +308,9 @@ test("tags are set at create and read without resuming", async () => {
     { tagName: "env", tagValue: "prod" },
   ]);
 
-  mock.handleUnary("/SxSandboxGet", (req: any) => {
+  mock.handleUnary("/SxSandboxTagsGet", (req: any) => {
     expect(req.sxId).toBe(PERSISTENT_ID);
-    return {
-      sxId: PERSISTENT_ID,
-      currentSandboxId: SESSION_1,
-      sandbox: { sxId: PERSISTENT_ID, tags: createReq.tags },
-    };
+    return { tags: createReq.tags };
   });
   // No resume handler is registered, so reading the tags can't resume it.
   expect(await sb.getTags()).toEqual({ team: "core", env: "prod" });

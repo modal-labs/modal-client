@@ -1079,9 +1079,9 @@ class SandboxImplPersistent:
     async def get_tags(self) -> dict[str, str]:
         # A persistent Sandbox's tags are set when it's created, so reading them never resumes it.
         client = await self._get_client()
-        req = api_pb2.SxSandboxGetRequest(sx_id=self.sandbox_id)
-        resp = await client._stub.SxSandboxGet(req, metadata=await auth_metadata(client))
-        return tags_from_protos(resp.sandbox.tags)
+        req = api_pb2.SxSandboxTagsGetRequest(sx_id=self.sandbox_id)
+        resp = await client._stub.SxSandboxTagsGet(req, metadata=await auth_metadata(client))
+        return tags_from_protos(resp.tags)
 
     async def set_tags(self, tags: dict[str, str]) -> None:
         raise NotImplementedError(

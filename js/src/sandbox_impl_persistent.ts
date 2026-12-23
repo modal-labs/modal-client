@@ -16,6 +16,7 @@ import {
   type SxSandboxSessionWait,
   SxSandboxSessionWaitStartRequest,
   SxSandboxSessionWaitStopRequest,
+  SxSandboxTagsGetRequest,
   SxSandboxTerminateRequest,
   SxSandboxTunnelsListRequest,
 } from "../proto/modal_proto/api";
@@ -1277,11 +1278,11 @@ export class SandboxImplPersistent implements SandboxImpl {
   async getTags(): Promise<Record<string, string>> {
     // A persistent Sandbox's tags are set when it's created, so reading them
     // never resumes it.
-    const resp = await this.client.cpClient.sxSandboxGet(
-      SxSandboxGetRequest.create({ sxId: this.sandboxId }),
+    const resp = await this.client.cpClient.sxSandboxTagsGet(
+      SxSandboxTagsGetRequest.create({ sxId: this.sandboxId }),
     );
     const tags: Record<string, string> = {};
-    for (const tag of resp.sandbox?.tags ?? []) {
+    for (const tag of resp.tags) {
       tags[tag.tagName] = tag.tagValue;
     }
     return tags;

@@ -1102,14 +1102,14 @@ func (p *sandboxImplPersistent) outputStream(fd pb.FileDescriptor) io.ReadCloser
 // getTags reads the tags the persistent Sandbox was created with. They never
 // change, so reading them never resumes it.
 func (p *sandboxImplPersistent) getTags(ctx context.Context) (map[string]string, error) {
-	resp, err := p.client.cpClient.SxSandboxGet(ctx, pb.SxSandboxGetRequest_builder{
+	resp, err := p.client.cpClient.SxSandboxTagsGet(ctx, pb.SxSandboxTagsGetRequest_builder{
 		SxId: p.id,
 	}.Build())
 	if err != nil {
 		return nil, err
 	}
-	tags := make(map[string]string, len(resp.GetSandbox().GetTags()))
-	for _, tag := range resp.GetSandbox().GetTags() {
+	tags := make(map[string]string, len(resp.GetTags()))
+	for _, tag := range resp.GetTags() {
 		tags[tag.GetTagName()] = tag.GetTagValue()
 	}
 	return tags, nil
