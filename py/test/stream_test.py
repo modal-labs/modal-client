@@ -30,7 +30,15 @@ from grpclib import GRPCError, Status
 from grpclib.exceptions import StreamTerminatedError
 
 from modal import App, Sandbox, _stream
-from modal._stream import MAX_VALUE_BYTES, AppendResult, IdempotencyConflict, Stream, StreamInfo, StreamToken
+from modal._stream import (
+    MAX_VALUE_BYTES,
+    Annotation,
+    AppendResult,
+    IdempotencyConflict,
+    Stream,
+    StreamInfo,
+    StreamToken,
+)
 from modal._utils.async_utils import synchronizer
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
 from modal._utils.http_utils import ClientSessionRegistry, run_temporary_http_server
@@ -104,6 +112,8 @@ class FakeStreamsService:
         self.lose_write_responses = 0
         # Awaited after an acquire bumps the generation and before it answers, so another writer can act in between.
         self.after_acquire: Callable[[], Awaitable[None]] | None = None
+        self.after_lost_response: Callable[[], Awaitable[None]] | None = None
+        self.during_annotation_page: Callable[[], Awaitable[None]] | None = None
         # An error status every listing answers with, if set.
         self.list_status = 0
         self.malformed_path, self.presigned_status = "", 0
@@ -124,6 +134,8 @@ class FakeStreamsService:
                 aiohttp.web.post("/v1/runs/{run}/trim", self.trim),
                 aiohttp.web.get("/v1/runs/{run}/events", self.events),
                 aiohttp.web.patch("/v1/runs/{run}/metadata", self.update_metadata),
+                aiohttp.web.post("/v1/runs/{run}/annotations", self.annotate),
+                aiohttp.web.get("/v1/runs/{run}/annotations", self.annotations),
                 aiohttp.web.post("/v1/runs/{run}/tokens", self.mint_token),
                 aiohttp.web.post("/v1/tokens/refresh", self.refresh_token),
                 aiohttp.web.post("/v1/runs/{run}/blobs", self.presign_put),
@@ -150,12 +162,16 @@ class FakeStreamsService:
             if time.time() >= grant["expires_at"]:
                 self.expired_rejections += 1
                 return _error(401, "token_expired")
-            if request.match_info.get("run") != grant["run"] or request.path.endswith("/tokens"):
+            suffix = request.path.removeprefix(f"/v1/runs/{grant['run']}")
+            if request.match_info.get("run") != grant["run"] or suffix == "/tokens":
                 return _error(403, "permission_denied")
             if grant["access"] == "read" and request.method != "GET":
                 return _error(403, "permission_denied")
-            patches_metadata = request.method == "PATCH" and request.path.endswith("/metadata")
-            if patches_metadata != (grant["access"] == "write_metadata"):
+            if grant["access"] == "write" and suffix == "/annotations":
+                return _error(403, "permission_denied")
+            narrow = {("PATCH", "/metadata"): "write_metadata", ("POST", "/annotations"): "write_annotations"}
+            route = narrow.get((request.method, suffix))
+            if route != (grant["access"] if grant["access"] in narrow.values() else None):
                 return _error(403, "permission_denied")
         # On a fork the header identifies the parent, which `create` checks.
         bound, name = request.headers.get("x-streams-incarnation"), request.match_info.get("run")
@@ -164,7 +180,11 @@ class FakeStreamsService:
         if failures := self.failures.get(request.method + " " + request.path):
             status = failures.pop(0)
             return _error(status, {401: "token_expired", 413: "too_large"}.get(status, "unavailable"))
-        return await handler(request)
+        response = await handler(request)
+        if response.status == 503 and (after := self.after_lost_response) is not None:
+            self.after_lost_response = None
+            await after()
+        return response
 
     async def mint_token(self, request):
         body, run = await request.json(), request.match_info["run"]
@@ -292,7 +312,7 @@ class FakeStreamsService:
             "meta": run.get("meta", {}),
             "parent_run_id": run.get("parent_run_id"),
             "fork_seq": run.get("fork_seq"),
-            **({"meta_version": run["meta_version"]} if "meta_version" in run else {}),
+            **{k: run[k] for k in ("meta_version", "annotations_seq") if k in run},
         }
 
     async def update_metadata(self, request):
@@ -310,6 +330,41 @@ class FakeStreamsService:
         if request.headers["Authorization"].removeprefix("Bearer ") in self.tokens:
             del record["meta"]
         return self._maybe_lose(aiohttp.web.json_response(record))
+
+    async def annotate(self, request):
+        run, body = self.runs.get(request.match_info["run"]), await request.json()
+        if run is None:
+            return _error(404, "not_found")
+        notes = run.setdefault("annotations", [])
+        grant = self.tokens.get(request.headers["Authorization"].removeprefix("Bearer "))
+        note = next((n for n in notes if n["op_id"] == body["op_id"]), None)
+        if note is None:
+            principal = f"token:{grant['access']}" if grant else "user:us-test"
+            seq = len(notes) + 1
+            note = {**body, "seq": seq, "ts_us": seq * 1_000_000, "principal": principal}
+            notes.append(note)
+            run["annotations_seq"] = seq
+        elif {k: note[k] for k in body} != body:
+            return _error(409, "idempotency_conflict", op_id=body["op_id"], seq=note["seq"])
+        elif grant:
+            note = {k: v for k, v in note.items() if k != "principal"}
+        return self._maybe_lose(aiohttp.web.json_response({**note, "incarnation": run["incarnation"]}))
+
+    async def annotations(self, request):
+        """Scans `limit` annotations after `after_seq` and returns those matching, so a filtered page can be short."""
+        run = self.runs.get(request.match_info["run"])
+        if run is None:
+            return _error(404, "not_found")
+        q, notes = request.query, run.get("annotations", [])
+        after, limit = int(q.get("after_seq", 0)), int(q["limit"])
+        page = [
+            n for n in notes[after : after + limit] if all(n[k] == q[k] for k in ("target_kind", "target_id") if k in q)
+        ]
+        more = {"next_after_seq": after + limit} if after + limit < len(notes) else {}
+        if (during := self.during_annotation_page) is not None:
+            self.during_annotation_page = None
+            await during()
+        return aiohttp.web.json_response({"annotations": page, **more, "incarnation": run["incarnation"]})
 
     async def append(self, request):
         self.append_arrived.set()
@@ -367,7 +422,7 @@ class FakeStreamsService:
         if request.match_info["run"] not in self.runs:
             return _error(404, "not_found")
         if body["size"] > self.max_blob_bytes:
-            return _error(413, "too_large")
+            return _error(413, "too_large", message=f"blobs are limited to {self.max_blob_bytes} bytes")
         checksum = base64.b64encode(bytes.fromhex(body["sha256"])).decode()
         return aiohttp.web.json_response(
             {
@@ -732,11 +787,19 @@ async def test_delete(client, service):
     await trimmed.trim.aio(until=2)
     patched = Stream.from_name("u", client=client)
     await patched.update_metadata.aio({"k": "v"})
+    annotated = Stream.from_name("u", client=client)
+    await annotated.annotate.aio("ok", True, source="rule", author="r")
     await replace()
-    for stale in (created, written, inspected, replayed, indexed, followed, trimmed, patched):
+    for stale in (created, written, inspected, replayed, indexed, followed, trimmed, patched, annotated):
         with pytest.raises(NotFoundError):
             await stale.append.aio("late")
     assert [e["value"] for e in service.runs["u"]["events"]] == ["replacement"]
+
+    service.lose_write_responses = 1
+    service.after_lost_response = replace
+    with pytest.raises(NotFoundError):
+        await Stream.from_name("u", client=client).annotate.aio("ok", True, source="rule", author="r")
+    assert await Stream.from_name("u", client=client).annotations.aio() == []
 
     service.hold_uploads = asyncio.Event()
     uploading = asyncio.ensure_future(Stream.from_name("u", client=client).append.aio("x" * MAX_VALUE_BYTES))
@@ -1050,12 +1113,85 @@ async def test_update_metadata(client, service):
     late = Stream.from_name("late", create_if_missing=True, client=client)
     with pytest.raises(NotFoundError):
         await late.update_metadata.aio({"k": "v"})
+    with pytest.raises(NotFoundError):
+        await late.annotate.aio("ok", True, source="rule", author="r")
+    with pytest.raises(NotFoundError):
+        await late.annotations.aio()
     assert "late" not in service.runs
     await Stream.from_name("late", create_if_missing=True, client=client).create_token.aio(access="write_metadata")
     sent = len(service.requests)
     assert (await late.update_metadata.aio({"k": "v"})).metadata == {"k": "v"}
     assert (await late.info.aio()).meta_version == 1
     assert not any(r.method == "POST" and r.path == "/v1/runs" for r in service.requests[sent:])
+
+
+@pytest.mark.asyncio
+async def test_annotations(client, service, monkeypatch):
+    name = "annotations"
+    stream = Stream.from_name(name, create_if_missing=True, client=client)
+    token = await stream.create_token.aio()
+    writer = Stream.from_token(token.token, name=name)
+    await writer.seal.aio()
+    with pytest.raises(PermissionDeniedError):
+        await writer.annotations.aio()
+    judge: dict[str, Any] = {"source": "judge", "author": "judge-v1", "idempotency_key": "j1"}
+    verdict = await stream.annotate.aio("helpful", {"score": 1}, **judge)
+    at_1s = datetime.fromtimestamp(1, tz=UTC)
+    assert verdict == Annotation(
+        1, "helpful", {"score": 1}, "judge", "judge-v1", "conversation", None, "j1", at_1s, "user:us-test"
+    )
+    assert await stream.annotate.aio("helpful", {"score": 1}, **judge) == verdict
+    with pytest.raises(IdempotencyConflict):
+        await stream.annotate.aio("helpful", {"score": 0}, **judge)
+    note = OrderedDict(tags=["clear"])
+
+    async def edit_note():
+        note["tags"].append("edited")
+
+    service.lose_write_responses, service.after_lost_response = 1, edit_note
+    clear = await stream.annotate.aio("clear", note, source="human", author="a", target_kind="turn", target_id="t1")
+    assert (clear.value, note["tags"]) == ({"tags": ["clear"]}, ["clear", "edited"])
+    await stream.annotate.aio("slow", True, source="rule", author="latency", target_kind="span", target_id="s1")
+    assert (await stream.info.aio()).annotations_seq == 3
+
+    monkeypatch.setattr("modal._stream.READ_PAGE_SIZE", 2)
+    assert [a.seq for a in await stream.annotations.aio()] == [1, 2, 3]
+    assert [a.seq for a in await stream.annotations.aio(after_seq=1, limit=1)] == [2]
+    assert [a.seq for a in await stream.annotations.aio(limit=2)] == [1, 2]
+    start = len(service.requests)
+    assert [a.name for a in await stream.annotations.aio(target_kind="span", target_id="s1")] == ["slow"]
+    # The first page matches nothing, and listing still follows its cursor.
+    assert [dict(r.query) for r in service.requests[start:]] == [
+        {"limit": "2", "target_kind": "span", "target_id": "s1"},
+        {"limit": "2", "target_kind": "span", "target_id": "s1", "after_seq": "2"},
+    ]
+    # A filtered listing asks for full pages however few matches remain, so a late match is found in one
+    # request instead of one per annotation examined.
+    monkeypatch.setattr("modal._stream.READ_PAGE_SIZE", 1000)
+    await stream.annotate.aio("slow", False, source="rule", author="latency", target_kind="span", target_id="s2")
+    start = len(service.requests)
+    assert [a.seq for a in await stream.annotations.aio(target_kind="span", limit=1)] == [3]
+    assert [dict(r.query) for r in service.requests[start:]] == [{"limit": "1000", "target_kind": "span"}]
+
+    sent = len(service.requests)
+    assert await Stream.from_name("missing", client=client).annotations.aio(limit=0) == []
+    for value in (float("nan"), object()):
+        with pytest.raises(InvalidError, match="JSON"):
+            await stream.annotate.aio("score", value, source="rule", author="r")
+    with pytest.raises(InvalidError, match="target_kind"):
+        await stream.annotate.aio("n", 1, source="human", author="a", target_id="t1")
+    with pytest.raises(InvalidError, match="non-empty"):
+        await stream.annotations.aio(target_kind="turn", target_id="", limit=0)
+    assert len(service.requests) == sent
+
+    async def replace():
+        await Stream.objects.delete.aio(name, client=client)
+        await Stream.from_name(name, create_if_missing=True, client=client).seal.aio()
+
+    monkeypatch.setattr("modal._stream.READ_PAGE_SIZE", 2)
+    service.during_annotation_page = replace
+    with pytest.raises(NotFoundError):
+        await Stream.from_name(name, client=client).annotations.aio(target_kind="span")
 
 
 @pytest.mark.asyncio
@@ -1755,6 +1891,12 @@ async def test_access_tokens(client, service, monkeypatch):
     patched = await tagger.update_metadata.aio({"k": "v"})
     assert (patched.meta_version, patched.metadata, patched.first_seq) == (1, {}, 2)
     assert (await stream.info.aio()).metadata == {"k": "v"}
+    judge = Stream.from_token((await stream.create_token.aio(access="write_annotations")).token, name="s")
+    verdict = await judge.annotate.aio("ok", True, source="rule", author="r")
+    assert (verdict.seq, verdict.principal) == (1, "token:write_annotations")
+    repeat = await judge.annotate.aio("ok", True, source="rule", author="r", idempotency_key=verdict.idempotency_key)
+    assert (repeat.seq, repeat.principal) == (1, None)
+    assert await reader.annotations.aio() == [verdict]
 
     service.tokens[read_token]["expires_at"] = 0
     with pytest.raises(AuthError, match="token_expired"):
@@ -1902,7 +2044,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
         await stream.append.aio("x" * MAX_VALUE_BYTES * 2)
     sent = len(service.requests)
     service.max_blob_bytes = MAX_VALUE_BYTES
-    with pytest.raises(InvalidError, match="too large to store"):
+    with pytest.raises(InvalidError, match=f"blobs are limited to {MAX_VALUE_BYTES} bytes"):
         await stream.append.aio(large)
     assert len(service.requests) == sent + 1
 
@@ -1931,7 +2073,7 @@ async def test_writer_uploads_large_values_in_order(client, service, monkeypatch
     service.max_blob_bytes = MAX_VALUE_BYTES
     w = stream.writer(on_reject=lambda r: ("still-too-large", values[2]))
     await w.append.aio(values[1])
-    with pytest.raises(InvalidError, match="too large to store"):
+    with pytest.raises(InvalidError, match=f"blobs are limited to {MAX_VALUE_BYTES} bytes"):
         await asyncio.wait_for(w.flush.aio(), 5)
 
 

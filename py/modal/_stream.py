@@ -113,7 +113,8 @@ class StreamInfo:
     `first_seq` is where a read without `start` begins, which `trim` moves forward.
     `metadata` is the current metadata. It is empty for `write` tokens and for callers with only write
     access to a sensitive Stream.
-    `meta_version` counts the changes made by `update_metadata`."""
+    `meta_version` counts the changes made by `update_metadata`. `annotations_seq` is the sequence number
+    of the latest annotation, or 0."""
 
     name: str
     last_seq: int
@@ -124,6 +125,7 @@ class StreamInfo:
     metadata: Mapping[str, str] = field(default_factory=dict, hash=False)
     first_seq: int = 1
     meta_version: int = 0
+    annotations_seq: int = 0
 
 
 # Synchronicity emits the dataclass default as `<factory>`, which is invalid Python in a generated stub.
@@ -150,6 +152,23 @@ class Entry:
     kind: Literal["value", "seal"]
     value: Any
     ts: datetime
+
+
+@dataclass(frozen=True)
+class Annotation:
+    """A judgment attached to a Stream, turn or span. The writer supplies `author`. The service sets
+    `principal` from the writer's credentials and omits it on a replay if the caller cannot read annotations."""
+
+    seq: int
+    name: str
+    value: Any
+    source: Literal["human", "judge", "rule"]
+    author: str
+    target_kind: Literal["conversation", "turn", "span"]
+    target_id: str | None
+    idempotency_key: str
+    created_at: datetime
+    principal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -274,6 +293,15 @@ def _check_retention(retention: timedelta | None) -> None:
         raise InvalidError("`retention` must be at least one hour.")
 
 
+def _check_target(target_kind: str | None, target_id: str | None) -> None:
+    if target_kind not in (None, "conversation", "turn", "span"):
+        raise InvalidError("`target_kind` must be 'conversation', 'turn' or 'span'.")
+    if target_id is not None and (not isinstance(target_id, str) or not target_id):
+        raise InvalidError("`target_id` must be a non-empty string.")
+    if target_id is not None and target_kind in (None, "conversation"):
+        raise InvalidError("`target_id` names a turn or span, so it needs `target_kind='turn'` or `'span'`.")
+
+
 def _subject(stream_name: str) -> str:
     """How errors name the stream a request was for; requests for no one stream, such as listing, name none."""
     return f"Stream '{stream_name}'" if stream_name else "Streams"
@@ -288,7 +316,7 @@ def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
     code: str = err.get("code") or ""
     message = f"{_subject(stream_name)}: {err.get('message') or body.decode(errors='replace')[:500] or status}"
     if code == "too_large":
-        return _TooLarge(f"{_subject(stream_name)}: the value is too large to store: {err.get('message') or status}")
+        return _TooLarge(message)
     if status in (429, 500, 502, 503, 504):
         return _Transient(message)
     if status == 409:
@@ -383,6 +411,22 @@ def _info(name: str, run: dict[str, Any]) -> StreamInfo:
         else {},
         first_seq=int(run.get("first_seq", 1)),
         meta_version=int(run.get("meta_version", 0)),
+        annotations_seq=int(run.get("annotations_seq", 0)),
+    )
+
+
+def _annotation(record: dict[str, Any]) -> Annotation:
+    return Annotation(
+        seq=int(record["seq"]),
+        name=record["name"],
+        value=record.get("value"),
+        source=record["source"],
+        author=record["author"],
+        target_kind=record["target_kind"],
+        target_id=record.get("target_id"),
+        idempotency_key=record.get("op_id", ""),
+        created_at=_utc(record.get("ts_us", 0)),
+        principal=record.get("principal"),
     )
 
 
@@ -604,7 +648,8 @@ class _Stream:
         up to the service's maximum; without it the service's default applies. `metadata`, string keys to
         string values of at most 4 KiB as JSON, is recorded on a stream this call creates and changed only by
         `update_metadata`; `StreamInfo.metadata` returns it and `Stream.objects.list` filters on it. Neither
-        has an effect on a stream that already exists. `update_metadata` never creates a stream.
+        has an effect on a stream that already exists. `update_metadata`, `annotate` and
+        `annotations` never create a stream.
 
         Once this handle reaches a Stream, it stays with that Stream. If the Stream is deleted or expires,
         open a new handle to use another Stream with the same name.
@@ -634,7 +679,7 @@ class _Stream:
     async def create_token(
         self,
         *,
-        access: Literal["read", "write", "write_metadata"] = "write",
+        access: Literal["read", "write", "write_metadata", "write_annotations"] = "write",
         ttl: timedelta = timedelta(hours=1),
         create_if_missing: bool = False,
         retention: timedelta | None = None,
@@ -643,13 +688,15 @@ class _Stream:
         """Create an access token for this Stream, for code without Modal credentials such as a Sandbox
         or a browser; see `Stream.from_token`.
 
-        A `read` token can read the stream. A `write` token can append and acquire the stream, even from
-        the writer that created the token. Outside sensitive environments it can also read entries and
-        seal the stream. The token is valid for `ttl`, at most one hour.
+        A `read` token can read entries and list annotations, including their authors and principals.
+        A `write` token can append and acquire the stream, even from the writer that created the token.
+        Outside sensitive environments it can also read entries and seal the stream. It cannot list or add
+        annotations. The token is valid for `ttl`, at most one hour.
         `create_if_missing` and `retention` create the stream as `Stream.from_name` does, with this handle's
         `metadata`. Once the handle has reached a Stream, `create_if_missing` cannot recreate it.
 
-        A `write_metadata` token can only call `update_metadata` and cannot be bound to a Sandbox.
+        A `write_metadata` token can only call `update_metadata`, and a `write_annotations` token can only
+        call `annotate`. Neither can be bound to a Sandbox.
 
         A `read` or `write` token for a `sandbox` keeps working inside that Sandbox beyond `ttl`: a handle from
         `Stream.from_token` there replaces it when it expires, proving it runs in the Sandbox with the
@@ -657,8 +704,8 @@ class _Stream:
         """
         if self._token is not None:
             raise InvalidError("Access tokens can only be created with Modal credentials.")
-        if access not in ("read", "write", "write_metadata"):
-            raise InvalidError("`access` must be 'read', 'write' or 'write_metadata'.")
+        if access not in ("read", "write", "write_metadata", "write_annotations"):
+            raise InvalidError("`access` must be 'read', 'write', 'write_metadata' or 'write_annotations'.")
         if not timedelta(seconds=1) <= ttl <= MAX_TOKEN_TTL:
             raise InvalidError("`ttl` must be between one second and one hour.")
         body: dict[str, Any] = {"access": access, "ttl_s": int(ttl.total_seconds())}
@@ -1058,6 +1105,78 @@ class _Stream:
         await self._ensure_bound(existing_only=True)
         data, _ = await self._call("PATCH", f"{self._path}/metadata", body, retry=expected_version is not None)
         return _info(self.name, json.loads(data))
+
+    async def annotate(
+        self,
+        name: str,
+        value: Any,
+        *,
+        source: Literal["human", "judge", "rule"],
+        author: str,
+        target_kind: Literal["conversation", "turn", "span"] = "conversation",
+        target_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> Annotation:
+        """Attach the JSON `value` to the stream under `name`, or to one of its turns or spans by `target_kind`
+        and `target_id`, and return it as stored. `source` says what made the judgment and `author` who.
+
+        Annotations are separate from entries and can be added to a sealed stream. They expire or are
+        deleted with the stream and do not extend its retention. To annotate the stream you read, reuse
+        the same handle. If the stream has since been replaced, the annotation raises `NotFoundError`.
+
+        Repeating an annotation with the same `idempotency_key` returns the original. Reusing the key for
+        a different annotation raises `IdempotencyConflict`. The latest annotation for a target, name, source
+        and author supersedes earlier ones, and a `None` value retracts them.
+        """
+        _check_target(target_kind, target_id)
+        body = {
+            "op_id": uuid.uuid4().hex if idempotency_key is None else idempotency_key,
+            "name": name,
+            "value": value,
+            "source": source,
+            "author": author,
+            "target_kind": target_kind,
+            "target_id": target_id,
+        }
+        # Retries reuse `op_id`, so they must send the same value even if the caller changes `value` meanwhile.
+        body = json.loads(_serialize(body))
+        await self._ensure_bound(existing_only=True)
+        data, _ = await self._call("POST", f"{self._path}/annotations", body)
+        return _annotation(json.loads(data))
+
+    async def annotations(
+        self,
+        *,
+        target_kind: Literal["conversation", "turn", "span"] | None = None,
+        target_id: str | None = None,
+        after_seq: int | None = None,
+        limit: int | None = None,
+    ) -> list[Annotation]:
+        """The stream's annotations in the order they were added, superseded ones included: those after
+        sequence number `after_seq`, for `target_kind` (and `target_id`) if given, up to `limit` of them."""
+        if limit is not None and limit < 0:
+            raise InvalidError("`limit` cannot be negative.")
+        _check_target(target_kind, target_id)
+        if limit == 0:
+            return []
+        await self._ensure_bound(existing_only=True)
+        query = {k: v for k, v in (("target_kind", target_kind), ("target_id", target_id)) if v is not None}
+        found: list[Annotation] = []
+        while limit is None or len(found) < limit:
+            # The service counts annotations it examines toward `limit`, not those it returns, so a filtered
+            # listing asks for full pages and keeps only `limit` of what matches.
+            page_size = READ_PAGE_SIZE if limit is None or query else min(READ_PAGE_SIZE, limit - len(found))
+            params: dict[str, Any] = {"limit": page_size, **query}
+            if after_seq is not None:
+                params["after_seq"] = after_seq
+            data, _ = await self._call("GET", f"{self._path}/annotations", params=params)
+            page = json.loads(data)
+            found.extend(_annotation(record) for record in page["annotations"])
+            # A page can hold fewer than `limit` annotations, so only a missing cursor ends the listing.
+            after_seq = page.get("next_after_seq")
+            if after_seq is None:
+                break
+        return found[:limit]
 
     async def __getitem__(self, seq: int) -> Entry:
         """The entry at sequence number `seq`; raises `IndexError` past the end of the stream and
