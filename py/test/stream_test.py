@@ -695,6 +695,10 @@ async def test_append_many_dedupe(client, service):
     assert not service.blobs
     with pytest.raises(InvalidError, match="at least one"):
         await stream.append_many.aio([], idempotency_key="req")
+    for single in ("abc", b"abc", bytearray(b"abc"), {"role": "user", "content": "hi"}):
+        with pytest.raises(InvalidError, match="iterable of JSON values"):
+            await stream.append_many.aio(single)
+    assert len(service.runs["s"]["events"]) == 5
 
 
 @pytest.mark.asyncio

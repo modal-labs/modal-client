@@ -1056,6 +1056,8 @@ class _Stream:
 
         `expected_last_seq` applies to the call as a whole, as in `append`, and needs a key of either kind.
         """
+        if isinstance(values, (str, bytes, bytearray, Mapping)):
+            raise InvalidError("`values` must be an iterable of JSON values, not a single string, bytes or mapping.")
         if isinstance(idempotency_keys, str):
             raise InvalidError(
                 "`idempotency_keys` takes one key per value; pass one key for the call as `idempotency_key`."
