@@ -114,7 +114,7 @@ async def _new_token(
                     )
                 output.print(f"[link={web_url}]{web_url}[/link]\n")
                 if code:
-                    output.print(f"Enter this code: [yellow]{code}[/yellow]\n")
+                    output.print(f"If your browser asks for a code, enter: [yellow]{code}[/yellow]\n")
 
             with output.status("Waiting for token flow to complete...") as status:
                 for attempt in itertools.count():
