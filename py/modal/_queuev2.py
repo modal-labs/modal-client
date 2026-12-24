@@ -1,0 +1,234 @@
+# Copyright Modal Labs 2026
+import asyncio
+import base64
+import json
+import math
+import os
+import re
+import secrets
+import time
+import urllib.parse
+from typing import Any
+
+from ._environments import _Environment
+from ._object import _get_environment_name
+from ._serialization import check_pickle_allowed, deserialize, serialize
+from ._utils.async_utils import synchronize_api, synchronizer
+from ._utils.http_utils import ClientSessionRegistry
+from .client import _Client
+from .exception import (
+    AuthError,
+    ClientClosed,
+    ConflictError,
+    DeserializationError,
+    InvalidError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+)
+
+DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy.us-east.modal.run"
+ENVIRONMENT_HEADER = "x-kvq-environment"
+# Transient failures are retried for this long, which covers the KVQ service recovering from a restart.
+RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
+_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+
+
+class _Transient(ServiceError):
+    pass
+
+
+def _service_url() -> str:
+    url = os.environ.get("MODAL_KVQ_URL", "").rstrip("/")
+    if not url or url == DEFAULT_KVQ_URL:
+        return DEFAULT_KVQ_URL
+    # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
+    if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise InvalidError("`MODAL_KVQ_URL` can only point at a KVQ service on localhost.")
+    return url
+
+
+def _error_for(status: int, body: bytes, queue_name: str) -> Exception:
+    detail = None
+    try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+            detail = parsed.get("error")
+    except (ValueError, TypeError):
+        pass
+    message = f"QueueV2 '{queue_name}': {detail or body.decode(errors='replace')[:500] or status}"
+    if status in (429, 500, 502, 503, 504):
+        return _Transient(message)
+    errors = {
+        400: InvalidError,
+        401: AuthError,
+        403: PermissionDeniedError,
+        404: NotFoundError,
+        409: ConflictError,
+        413: InvalidError,
+    }
+    return errors.get(status, ServiceError)(message)
+
+
+class _QueueV2Message:
+    """A value leased from a `QueueV2`. `ack` it once processed, or it is redelivered when its lease ends."""
+
+    def __init__(
+        self,
+        queue: "_QueueV2",
+        item: int,
+        receipt_id: int,
+        consumer_op_id: int,
+        attempt: int,
+        value: Any,
+        decode_error: DeserializationError | None = None,
+    ):
+        """mdmd:hidden"""
+        self._queue = queue
+        self._item = item
+        self._receipt_id = receipt_id
+        self._consumer_op_id = consumer_op_id
+        self._attempt = attempt
+        self._value = synchronizer._translate_out(value)
+        self._decode_error = decode_error
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        args = (
+            self._queue,
+            self._item,
+            self._receipt_id,
+            self._consumer_op_id,
+            self._attempt,
+            self._value,
+            self._decode_error,
+        )
+        return QueueV2Message, args
+
+    @property
+    def item(self) -> int:
+        return self._item
+
+    @property
+    def receipt_id(self) -> int:
+        return self._receipt_id
+
+    @property
+    def attempt(self) -> int:
+        return self._attempt
+
+    @property
+    @synchronizer.no_io_translation  # Translation copies lists and dicts, so changes to them would be lost.
+    def value(self) -> Any:
+        if self._decode_error is not None:
+            raise self._decode_error
+        return self._value
+
+    async def ack(self) -> None:
+        """Remove the value from the queue. Raises `ConflictError` if its lease has ended."""
+        await self._queue._settle(self._item, self._receipt_id, self._consumer_op_id, action="ack")
+
+    async def nack(self, *, delay_ms: int = 0) -> None:
+        """Redeliver the value after `delay_ms`. Raises `ConflictError` if its lease has ended."""
+        await self._queue._settle(self._item, self._receipt_id, self._consumer_op_id, action="nack", delay_ms=delay_ms)
+
+    async def extend(self, *, lease_ms: int = 30_000) -> None:
+        """Extend the lease for `lease_ms`. Raises `ConflictError` if it has ended."""
+        await self._queue._settle(
+            self._item, self._receipt_id, self._consumer_op_id, action="extend", lease_ms=lease_ms
+        )
+
+
+class _QueueV2:
+    """Named durable queue that leases each value to one consumer at a time (internal to Modal)."""
+
+    def __init__(self, name: str, environment_name: str, client: _Client | None):
+        """mdmd:hidden"""
+        self._name = name
+        self._path = f"/v1/queues/{urllib.parse.quote(name, safe='')}"
+        self._environment_name = environment_name
+        self._client = client
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        return QueueV2, (self._name, self._environment_name, None)
+
+    @staticmethod
+    def from_name(name: str, *, environment_name: str | None = None, client: _Client | None = None) -> "_QueueV2":
+        if name in (".", "..") or not _NAME_RE.fullmatch(name):
+            raise InvalidError(
+                f"Invalid QueueV2 name: '{name}'. Names are 1-128 letters, digits, '.', '_' and '-', not '.' or '..'."
+            )
+        return _QueueV2(name, _get_environment_name(environment_name), client)
+
+    async def _headers(self) -> dict[str, str]:
+        if self._client is None:
+            self._client = await _Client.from_env()
+        if self._client.is_closed():
+            raise ClientClosed(id(self._client))
+        manager = self._client._auth_token_manager
+        assert manager, "Client is not open"
+        held, token = manager._token, await manager.get_token()
+        if token == held and manager._is_expired():
+            raise ServiceError(f"QueueV2 '{self._name}': Modal could not renew this client's expired credentials")
+        if not self._environment_name:
+            self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
+        return {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
+
+    async def _call(self, operation: str, body: dict[str, Any], *, wait_ms: int = 0) -> dict[str, Any]:
+        import aiohttp
+
+        url = f"{_service_url()}{self._path}/{operation}"
+        now, wait_s = time.monotonic(), max(wait_ms, 0) / 1000
+        wait_deadline = now + wait_s
+        deadline = now + RETRY_DEADLINE_S + wait_s
+        attempt = 0
+        while True:
+            attempt += 1
+            if attempt > 1 and "wait_ms" in body:
+                rem_ms = max(0, math.ceil((wait_deadline - time.monotonic()) * 1000))
+                req_body = {**body, "wait_ms": rem_ms}
+            else:
+                rem_ms, req_body = max(wait_ms, 0), body
+            timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S + rem_ms / 1000)
+            try:
+                async with ClientSessionRegistry.get_session().post(
+                    url, json=req_body, headers=await self._headers(), timeout=timeout
+                ) as resp:
+                    data = await resp.read()
+                    if resp.status == 200:
+                        return json.loads(data)
+                    raise _error_for(resp.status, data, self._name)
+            except (TimeoutError, aiohttp.ClientError, _Transient) as exc:
+                delay = min(RETRY_BASE_DELAY_S * 2 ** (attempt - 1), RETRY_MAX_DELAY_S)
+                if time.monotonic() + delay > deadline:
+                    if isinstance(exc, _Transient):
+                        raise
+                    # aiohttp exceptions carry the request's headers, which hold credentials.
+                    raise ServiceError(f"QueueV2 '{self._name}': service unreachable: {type(exc).__name__}") from None
+                await asyncio.sleep(delay)
+
+    async def put(self, value: Any) -> None:
+        """Add a value to the queue. A `ServiceError` leaves it unknown whether the value was added."""
+        payload = base64.b64encode(serialize(value)).decode()
+        await self._call("enqueue", {"payload_b64": payload, "op_id": secrets.randbits(63) or 1})
+
+    async def get(self, *, lease_ms: int = 30_000, wait_ms: int = 0) -> _QueueV2Message | None:
+        check_pickle_allowed("QueueV2.get")
+        op_id = secrets.randbits(63) or 1
+        out = await self._call("dequeue", {"lease_ms": lease_ms, "wait_ms": wait_ms, "op_id": op_id}, wait_ms=wait_ms)
+        if not out["delivered"]:
+            return None
+        value, decode_error = None, None
+        try:
+            value = deserialize(base64.b64decode(out["payload_b64"]), self._client)
+        except DeserializationError as exc:
+            decode_error = exc
+        return _QueueV2Message(self, out["item"], out["receipt_id"], op_id, out["attempt"], value, decode_error)
+
+    async def _settle(self, item: int, receipt_id: int, consumer_op_id: int, **how: Any) -> None:
+        await self._call("settle", {"item": item, "receipt_id": receipt_id, "op_id": consumer_op_id, **how})
+
+
+QueueV2Message = synchronize_api(_QueueV2Message, target_module=__name__)
+QueueV2 = synchronize_api(_QueueV2, target_module=__name__)
