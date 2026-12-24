@@ -158,6 +158,7 @@ from .exception import AuthError, InvalidError, NotFoundError
 DEFAULT_SERVER_URL = "https://api.modal.com,https://api.modal2.com"
 DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy.modal.run"
 DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy.us-east.modal.run"
+DEFAULT_WORKFLOWS_URL = "https://modal-labs-streams--workflows-service-api.us-east.modal.run"
 
 
 # Locate config file and read it
@@ -544,6 +545,7 @@ _SETTINGS = {
     # --- Internal configuration --------------------------------------------------
     "streams_url": _Setting(DEFAULT_STREAMS_URL, internal=True),
     "kvq_url": _Setting(DEFAULT_KVQ_URL, internal=True),
+    "workflows_url": _Setting(DEFAULT_WORKFLOWS_URL, internal=True),
     "sync_entrypoint": _Setting(internal=True),
     "heartbeat_interval": _Setting(15, float, internal=True),
     "function_runtime": _Setting(internal=True),

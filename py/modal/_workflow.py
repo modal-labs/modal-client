@@ -1,0 +1,247 @@
+# Copyright Modal Labs 2026
+import asyncio
+import json
+import time
+import urllib.parse
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from . import exception
+from ._environments import _Environment
+from ._object import _get_environment_name
+from ._utils.async_utils import synchronize_api, synchronizer
+from ._utils.http_utils import ClientSessionRegistry
+from .client import _Client
+from .config import DEFAULT_WORKFLOWS_URL, config
+
+APP_HEADER, ENVIRONMENT_HEADER = "x-workflows-app", "x-workflows-environment"
+# Transient failures are retried for this long, which covers the workflows service recovering from a restart.
+RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
+
+
+class WorkflowFailedError(exception.Error):
+    pass
+
+
+class WorkflowCancelledError(exception.Error):
+    pass
+
+
+@dataclass(frozen=True)
+class WorkflowRunInfo:
+    run_id: str
+    workflow: str
+    state: str
+    region: str
+    created_at_ms: int
+    output: Any = None
+    error: str | None = None
+    events_count: int | None = None
+
+
+class _Transient(exception.ServiceError):
+    pass
+
+
+def _service_url() -> str:
+    url = (config.get("workflows_url") or "").rstrip("/")
+    if not url or url == DEFAULT_WORKFLOWS_URL:
+        return DEFAULT_WORKFLOWS_URL
+    # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
+    if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise exception.InvalidError("`MODAL_WORKFLOWS_URL` can only point at a workflows service on localhost.")
+    return url
+
+
+def _error_for(status: int, body: bytes) -> Exception:
+    try:
+        parsed = json.loads(body)
+        msg = parsed.get("error") if isinstance(parsed, dict) else None
+    except (ValueError, TypeError):
+        msg = None
+    msg = msg if isinstance(msg, str) and msg else f"Workflow request failed with status {status}"
+    if status in (429, 500, 502, 503, 504):
+        return _Transient(msg)
+    errs = {400: exception.InvalidError, 401: exception.AuthError, 403: exception.PermissionDeniedError}
+    errs.update({404: exception.NotFoundError, 409: exception.ConflictError})
+    return errs.get(status, exception.ServiceError)(msg)
+
+
+def _info(r: dict[str, Any]) -> WorkflowRunInfo:
+    fields = (r["run_id"], r["workflow"], r["state"], r["region"], r["created_at_ms"])
+    return WorkflowRunInfo(*fields, r.get("output"), r.get("error"), r.get("events_count"))
+
+
+async def _request(
+    wf: "_Workflow",
+    method: str,
+    path: str,
+    *,
+    body: dict[str, Any] | None = None,
+    params: dict[str, Any] | None = None,
+    retry: bool = True,
+) -> Any:
+    import aiohttp
+
+    url, deadline, attempt = _service_url() + path, time.monotonic() + RETRY_DEADLINE_S, 0
+    while True:
+        attempt += 1
+        rem = REQUEST_TIMEOUT_S if not retry else min(REQUEST_TIMEOUT_S, max(deadline - time.monotonic(), 0.1))
+        try:
+            async with ClientSessionRegistry.get_session().request(
+                method,
+                url,
+                json=body,
+                params=params,
+                headers=await wf._headers(),
+                timeout=aiohttp.ClientTimeout(total=rem),
+            ) as resp:
+                data = await resp.read()
+                if resp.status >= 400:
+                    raise _error_for(resp.status, data)
+                return json.loads(data)
+        except (aiohttp.ClientError, TimeoutError, _Transient) as exc:
+            delay = min(RETRY_BASE_DELAY_S * 2 ** (attempt - 1), RETRY_MAX_DELAY_S)
+            if not retry or time.monotonic() + delay >= deadline:
+                if isinstance(exc, _Transient):
+                    raise exception.ServiceError(str(exc)) from None
+                # aiohttp exceptions carry request headers, which hold credentials.
+                raise exception.ServiceError(f"Could not reach the workflows service: {type(exc).__name__}") from None
+            await asyncio.sleep(delay)
+
+
+def _unpickle(app_name: str, environment_name: str, workflow_name: str, run_id: str | None = None) -> Any:
+    wf = _Workflow(app_name, environment_name, workflow_name, None)
+    return synchronizer._translate_out(wf if run_id is None else _WorkflowRun(wf, run_id))
+
+
+class _Workflow:
+    def __init__(self, app_name: str, environment_name: str, workflow_name: str, client: _Client | None):
+        self._app_name, self._workflow_name = app_name, workflow_name
+        self._environment_name, self._client = environment_name, client
+
+    @property
+    def app_name(self) -> str:
+        return self._app_name
+
+    @property
+    def workflow_name(self) -> str:
+        return self._workflow_name
+
+    @staticmethod
+    def from_name(
+        app_name: str, workflow_name: str, *, environment_name: str | None = None, client: _Client | None = None
+    ) -> "_Workflow":
+        return _Workflow(app_name, _get_environment_name(environment_name), workflow_name, client)
+
+    async def _headers(self) -> dict[str, str]:
+        if self._client is None:
+            self._client = await _Client.from_env()
+        if self._client.is_closed():
+            raise exception.ClientClosed(id(self._client))
+        manager = self._client._auth_token_manager
+        assert manager, "Client is not open"
+        held, token = manager._token, await manager.get_token()
+        if token == held and manager._is_expired():
+            raise exception.ServiceError(f"Workflow '{self._workflow_name}': could not renew expired credentials")
+        if not self._environment_name:
+            self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
+        return {
+            "Authorization": f"Bearer {token}",
+            APP_HEADER: self._app_name,
+            ENVIRONMENT_HEADER: self._environment_name,
+        }
+
+    async def start(
+        self, input: Any = None, *, start_key: str | None = None, region: str = "us-east"
+    ) -> "_WorkflowRun":
+        # Mint a per-call start_key so retries on transient errors cannot create duplicate runs.
+        key = start_key or str(uuid.uuid4())
+        body = {"workflow": self._workflow_name, "input": input, "region": region, "start_key": key}
+        return _WorkflowRun(self, (await _request(self, "POST", "/v1/runs", body=body))["run_id"])
+
+    def get_run(self, run_id: str) -> "_WorkflowRun":
+        if run_id in ("", ".", ".."):
+            raise exception.InvalidError("`run_id` must be a valid non-empty run ID.")
+        return _WorkflowRun(self, run_id)
+
+    async def list_runs(self, *, state: str | None = None, limit: int = 50) -> list[WorkflowRunInfo]:
+        params = {"workflow": self._workflow_name, "limit": limit, **({} if state is None else {"state": state})}
+        return [_info(r) for r in (await _request(self, "GET", "/v1/runs", params=params))["runs"]]
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _unpickle, (self._app_name, self._environment_name, self._workflow_name)
+
+
+class _WorkflowRun:
+    def __init__(self, workflow: _Workflow, run_id: str):
+        self._run_id, self._workflow = run_id, workflow
+
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
+    @property
+    def app_name(self) -> str:
+        return self._workflow._app_name
+
+    @property
+    def workflow_name(self) -> str:
+        return self._workflow._workflow_name
+
+    async def info(self) -> WorkflowRunInfo:
+        return _info(await self._call("GET"))
+
+    async def wait(self, *, timeout: float | None = None, poll_interval: float = 0.5) -> Any:
+        once = timeout is not None and timeout <= 0
+        cm = asyncio.timeout(None if once else timeout)
+        try:
+            async with cm:
+                while True:
+                    info = _info(await self._call("GET", retry=not once))
+                    if info.state == "completed":
+                        if info.error:
+                            raise exception.DeserializationError(info.error)
+                        return info.output
+                    if info.state in ("failed", "abandoned"):
+                        raise WorkflowFailedError(info.error or f"workflow {info.state}")
+                    if info.state == "cancelled":
+                        raise WorkflowCancelledError(f"Workflow run {self.run_id} was cancelled")
+                    if once:
+                        raise TimeoutError(f"Workflow run {self.run_id} did not finish within {timeout} seconds")
+                    await asyncio.sleep(poll_interval)
+        except TimeoutError:
+            if not cm.expired():
+                raise
+            raise TimeoutError(f"Workflow run {self.run_id} did not finish within {timeout} seconds") from None
+
+    async def signal(self, name: str, payload: Any = None, *, idempotency_key: str | None = None) -> str:
+        body = {"name": name, "payload": payload, "idempotency_key": idempotency_key or str(uuid.uuid4())}
+        return (await self._call("POST", "/signal", body))["command_id"]
+
+    async def cancel(self, reason: str | None = None, *, idempotency_key: str | None = None) -> str:
+        body = {"reason": reason, "idempotency_key": idempotency_key or str(uuid.uuid4())}
+        return (await self._call("POST", "/cancel", body))["command_id"]
+
+    async def events(self) -> list[dict[str, Any]]:
+        return (await self._call("GET", "/events"))["events"]
+
+    async def outbox(self) -> list[dict[str, Any]]:
+        return (await self._call("GET", "/outbox"))["entries"]
+
+    async def _call(
+        self, method: str, suffix: str = "", body: dict[str, Any] | None = None, *, retry: bool = True
+    ) -> Any:
+        run_id = urllib.parse.quote(self._run_id, safe="")
+        return await _request(self._workflow, method, f"/v1/runs/{run_id}{suffix}", body=body, retry=retry)
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        w = self._workflow
+        return _unpickle, (w._app_name, w._environment_name, w._workflow_name, self._run_id)
+
+
+Workflow = synchronize_api(_Workflow, target_module=__name__)
+WorkflowRun = synchronize_api(_WorkflowRun, target_module=__name__)
