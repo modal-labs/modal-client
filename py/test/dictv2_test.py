@@ -1,14 +1,15 @@
 # Copyright Modal Labs 2026
 import asyncio
 import base64
+import json
 import pickle
 import pytest
 
 import aiohttp.web
 import pytest_asyncio
 
-from modal._dictv2 import DictV2, Fence
-from modal._serialization import deserialize, serialize
+from modal._dictv2 import DictV2, Fence, _encode_key
+from modal._serialization import deserialize
 from modal._utils.http_utils import run_temporary_http_server
 from modal.exception import AuthError, ClientClosed, ConflictError, InvalidError, NotFoundError, PermissionDeniedError
 
@@ -89,25 +90,51 @@ async def test_put_get_cas_and_lock(client, service):
         d["a"] = 1
         del d["a"]
         assert d.get_entry((1, "k")) is None
+        u = "alice"
+        d.put((u, u), 1)
+        same = tuple(json.loads('["alice", "alice"]'))
+        assert d.get(same) == 1 and d.get_entry(same).version == 1
+        with d.lock(same):
+            with pytest.raises(ConflictError), d.lock((u, u), wait_ms=5):
+                pass
         pytest.raises(KeyError, d.__getitem__, "a")
-        key = ["k"]
+        key = ("k",)
         with d.lock(key) as grant:
             assert grant.fence == Fence(GRANT, 30_000) and grant.renew(60_000) == 60_000
-            key.append("mutated")
-            d.put(["k"], 1, lock=grant)
-            pytest.raises(ConflictError, d.put, ["k"], 2)
-            with pytest.raises(ConflictError), d.lock(["k"], wait_ms=5):
+            d.put(key, 1, lock=grant)
+            pytest.raises(ConflictError, d.put, key, 2)
+            with pytest.raises(ConflictError), d.lock(key, wait_ms=5):
                 pass
-        pytest.raises(ConflictError, d.put, ["k"], 3, lock=grant)
+        pytest.raises(ConflictError, d.put, key, 3, lock=grant)
         with pytest.raises(ValueError), d.lock("j"):
             service.locks.clear()
             raise ValueError("body error")
 
     await asyncio.to_thread(blocking, DictV2.from_name("d", client=client))
     put_body = next(b for r, b in zip(service.requests, service.bodies, strict=True) if r.match_info["tail"] == "put")
-    assert base64.b64decode(put_body["key_b64"]) == serialize((1, "k"))
+    assert base64.b64decode(put_body["key_b64"]) == b"\x05\x00\x00\x00\x02\x02\x00\x00\x00\x01\x01\x03\x00\x00\x00\x01k"
     assert deserialize(base64.b64decode(put_body["value_b64"]), client) == {"n": 1}
+    for a, b in [
+        (("ab", "c"), ("a", "bc")),
+        ((("a",), "b"), (("a", "b"),)),
+        (b"a", "a"),
+        (True, 1),
+        (False, 0),
+        (None, ()),
+        ((), (None,)),
+        (0, (0,)),
+        ((0, False), (1, None)),
+        ("\ud800", "\ud801"),
+    ]:
+        assert _encode_key(a) != _encode_key(b), (a, b)
+    for key in (1.0, ["k"], {"k": 1}, object(), (1.0,), type("S", (str,), {})("k")):
+        with pytest.raises(InvalidError, match="None, bool, int, str, bytes, or tuples of those"):
+            _encode_key(key)
+    for n in (0, 1, -1, 127, 128, -128, -129, 255, 256, 2**64, 2**64 - 1, -(2**64)):
+        assert int.from_bytes(_encode_key(n)[5:], "big", signed=True) == n
     d = DictV2.from_name("d", client=client)
+    with pytest.raises(InvalidError, match="DictV2 keys must be"):
+        await d.put.aio(1.0, 1)
     async with d.lock.aio("j", ttl_ms=10, wait_ms=50):
         with pytest.raises(ConflictError):
             async with d.lock.aio("j"):

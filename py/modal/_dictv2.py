@@ -5,6 +5,7 @@ import contextlib
 import json
 import re
 import secrets
+import struct
 import time
 import urllib.parse
 from collections.abc import AsyncGenerator
@@ -27,6 +28,26 @@ ENVIRONMENT_HEADER = "x-kvq-environment"
 # Transient failures are retried for this long, which covers the KVQ service recovering from a restart.
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_BAD_KEY_MSG = "DictV2 keys must be None, bool, int, str, bytes, or tuples of those"
+
+
+def _encode_key(key: Any) -> bytes:
+    if key is None:
+        return b"\x00"
+    if type(key) is bool:
+        return bytes([1, key])
+    if type(key) is int:
+        raw = key.to_bytes((key.bit_length() + 8) // 8, "big", signed=True)
+        return b"\x02" + struct.pack(">I", len(raw)) + raw
+    if type(key) is str:
+        raw, tag = key.encode("utf-8", "surrogatepass"), 3
+    elif type(key) is bytes:
+        raw, tag = key, 4
+    elif type(key) is tuple:
+        return b"\x05" + struct.pack(">I", len(key)) + b"".join(map(_encode_key, key))
+    else:
+        raise exception.InvalidError(f"{_BAD_KEY_MSG}; got {type(key).__name__}")
+    return bytes([tag]) + struct.pack(">I", len(raw)) + raw
 
 
 @dataclass(frozen=True)
@@ -117,7 +138,7 @@ class _DictV2:
 
     @staticmethod
     def _key_b64(key: Any) -> str:
-        return base64.b64encode(serialize(key)).decode()
+        return base64.b64encode(_encode_key(key)).decode()
 
     async def _call(
         self, route: str, body: dict[str, Any], *, timeout_s: float = REQUEST_TIMEOUT_S
@@ -197,7 +218,7 @@ class _DictV2:
 
     @asynccontextmanager
     async def lock(self, key: Any, *, ttl_ms: int = 30_000, wait_ms: int = 0) -> AsyncGenerator[_LockGrant, None]:
-        """Hold a lock on `key` (by serialized bytes) for `ttl_ms`, releasing on exit."""
+        """Hold a lock on `key` for `ttl_ms`, releasing on exit."""
         key_b64, op_id = self._key_b64(key), secrets.randbits(63) or 1
         body = {"key_b64": key_b64, "op_id": op_id, "ttl_ms": ttl_ms, "wait_ms": wait_ms}
         started = time.monotonic()
