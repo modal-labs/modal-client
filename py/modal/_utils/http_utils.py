@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2022
 import contextlib
+import os
 from typing import TYPE_CHECKING, ClassVar
 
 # Note: importing aiohttp seems to take about 100ms, and it's not really necessarily,
@@ -41,6 +42,9 @@ def _http_client_with_tls(timeout: float | None) -> "ClientSession":
     return ClientSession(connector=connector, timeout=ClientTimeout(total=timeout))
 
 
+_inherited_sessions: list["ClientSession"] = []
+
+
 class ClientSessionRegistry:
     _client_session: "ClientSession"
     _client_session_active: bool = False
@@ -49,9 +53,15 @@ class ClientSessionRegistry:
     @staticmethod
     def get_session():
         if not ClientSessionRegistry._client_session_active:
-            ClientSessionRegistry._client_session = _http_client_with_tls(timeout=None)
+            session = _http_client_with_tls(timeout=None)
+            ClientSessionRegistry._client_session = session
             ClientSessionRegistry._client_session_active = True
-            ClientSessionRegistry._shutdown_unregister = staticmethod(on_shutdown(ClientSessionRegistry.close_session))
+
+            async def _close_owned():
+                if ClientSessionRegistry._client_session_active and ClientSessionRegistry._client_session is session:
+                    await ClientSessionRegistry.close_session()
+
+            ClientSessionRegistry._shutdown_unregister = staticmethod(on_shutdown(_close_owned))
         return ClientSessionRegistry._client_session
 
     @staticmethod
@@ -64,6 +74,19 @@ class ClientSessionRegistry:
             del ClientSessionRegistry._client_session
             ClientSessionRegistry._client_session_active = False
             await session.close()
+
+
+def _after_fork_in_child() -> None:
+    if ClientSessionRegistry._client_session_active:
+        # Destroying an inherited session closes pooled transports on the parent's shared epoll fd.
+        _inherited_sessions.append(ClientSessionRegistry._client_session)
+        del ClientSessionRegistry._client_session
+        ClientSessionRegistry._client_session_active = False
+    ClientSessionRegistry._shutdown_unregister = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
 @contextlib.asynccontextmanager

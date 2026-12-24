@@ -1,9 +1,11 @@
 # Copyright Modal Labs 2026
 import asyncio
 import gc
+import os
 import pytest
 import socket
 import ssl
+import sys
 import weakref
 from contextlib import nullcontext
 
@@ -11,7 +13,7 @@ import certifi
 from aiohttp import ClientConnectorCertificateError, web
 
 from modal._utils.async_utils import _shutdown_tasks
-from modal._utils.http_utils import ClientSessionRegistry, _http_client_with_tls
+from modal._utils.http_utils import ClientSessionRegistry, _http_client_with_tls, run_temporary_http_server
 from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV, create_client_ssl_context
 
 from .supports.tls import _make_tls_server_context, make_tls_server_context
@@ -117,3 +119,40 @@ def test_session_registry_releases_loop(explicit_close, monkeypatch):
         assert all(ref() is None for ref in refs)
         assert not ClientSessionRegistry._client_session_active
         assert len(_shutdown_tasks) <= count
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="os.fork is not available on this platform")
+@pytest.mark.asyncio
+async def test_session_registry_resets_after_fork():
+    script = """import asyncio, os, sys, weakref
+from modal._utils.http_utils import ClientSessionRegistry
+async def fetch():
+    s = ClientSessionRegistry.get_session()
+    async with s.get(sys.argv[1]) as r:
+        assert await r.text() == "ok"
+    return weakref.ref(s)
+runner = asyncio.Runner()
+parent_ref = runner.run(fetch())
+if (pid := os.fork()) == 0:
+    child_runner = asyncio.Runner()
+    child_ref = child_runner.run(fetch())
+    assert child_ref() is not None and child_ref() is not parent_ref()
+    if sys.platform == "linux": runner.close()
+    assert not child_ref().closed
+    assert child_runner.run(fetch())() is child_ref()
+    child_runner.close()
+    os._exit(0)
+assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0
+assert runner.run(asyncio.wait_for(fetch(), timeout=4))() is parent_ref()
+runner.close()"""
+
+    async def ok(_):
+        return web.Response(text="ok")
+
+    app = web.Application()
+    app.router.add_get("/", ok)
+    async with run_temporary_http_server(app) as host:
+        proc = await asyncio.create_subprocess_exec(sys.executable, "-c", script, host, stderr=asyncio.subprocess.PIPE)
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+    assert proc.returncode == 0, stderr.decode()
+    assert stderr == b"", stderr.decode()
