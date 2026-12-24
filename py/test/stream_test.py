@@ -111,6 +111,8 @@ class FakeStreamsService:
         self.send_first_seq_header = True
         # Advances `first_seq` on the next follow right after it writes its first entry.
         self.trim_after_follow_entry: int | None = None
+        # Raw SSE bytes each follow writes before that sequence number's entry.
+        self.extra_sse_before: dict[int, bytes] = {}
         # Creates, acquires, deletes and appends that apply and then answer 503, as if the response were lost.
         self.lose_write_responses = 0
         # Awaited after an acquire bumps the generation and before it answers, so another writer can act in between.
@@ -551,6 +553,8 @@ class FakeStreamsService:
                     return resp
                 if sent == drop_after:
                     return resp
+                if extra := self.extra_sse_before.get(start):
+                    await resp.write(extra)
                 await resp.write(f"id: {start}\ndata: {json.dumps(events[start - 1])}\n\n".encode())
                 if self.trim_after_follow_entry is not None:
                     run["first_seq"] = max(run.get("first_seq", 1), self.trim_after_follow_entry)
@@ -1272,6 +1276,7 @@ async def test_follow_resumes_after_dropped_connection(client, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     await stream.append_many.aio(["a", "b", "c"])
     service.drop_follow_after = 1
+    service.extra_sse_before = {2: b'event: notice\ndata: {"info": "ok"}\n\n', 3: b"event: keepalive\ndata: ping\n\n"}
 
     seen = []
     async for entry in stream.read.aio(2, follow=True):

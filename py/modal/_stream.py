@@ -1415,6 +1415,8 @@ class _Stream:
                             raise _error_for(
                                 int(err.get("status", 500)), json.dumps({"error": err}).encode(), self.name
                             )
+                        if event != "message":
+                            continue
                         raw = json.loads(data)
                         if stop is not None and int(raw["seq"]) >= stop:
                             return
