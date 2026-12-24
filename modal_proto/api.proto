@@ -1244,6 +1244,8 @@ message BlobCreateRequest {
   string content_sha256_base64 = 2;
   int64 content_length = 3;
   string function_id = 4; // Only for FunctionBlobCreate, which stores the blob under the caller's workspace and this function.
+  repeated string part_sha256s_base64 = 7;
+  int64 part_length = 9;
 }
 
 message BlobCreateResponse {

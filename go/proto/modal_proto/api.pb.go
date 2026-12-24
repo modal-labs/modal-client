@@ -12757,6 +12757,8 @@ type BlobCreateRequest struct {
 	xxx_hidden_ContentSha256Base64 string                 `protobuf:"bytes,2,opt,name=content_sha256_base64,json=contentSha256Base64,proto3"`
 	xxx_hidden_ContentLength       int64                  `protobuf:"varint,3,opt,name=content_length,json=contentLength,proto3"`
 	xxx_hidden_FunctionId          string                 `protobuf:"bytes,4,opt,name=function_id,json=functionId,proto3"`
+	xxx_hidden_PartSha256SBase64   []string               `protobuf:"bytes,7,rep,name=part_sha256s_base64,json=partSha256sBase64,proto3"`
+	xxx_hidden_PartLength          int64                  `protobuf:"varint,9,opt,name=part_length,json=partLength,proto3"`
 	unknownFields                  protoimpl.UnknownFields
 	sizeCache                      protoimpl.SizeCache
 }
@@ -12814,6 +12816,20 @@ func (x *BlobCreateRequest) GetFunctionId() string {
 	return ""
 }
 
+func (x *BlobCreateRequest) GetPartSha256SBase64() []string {
+	if x != nil {
+		return x.xxx_hidden_PartSha256SBase64
+	}
+	return nil
+}
+
+func (x *BlobCreateRequest) GetPartLength() int64 {
+	if x != nil {
+		return x.xxx_hidden_PartLength
+	}
+	return 0
+}
+
 func (x *BlobCreateRequest) SetContentMd5(v string) {
 	x.xxx_hidden_ContentMd5 = v
 }
@@ -12830,6 +12846,14 @@ func (x *BlobCreateRequest) SetFunctionId(v string) {
 	x.xxx_hidden_FunctionId = v
 }
 
+func (x *BlobCreateRequest) SetPartSha256SBase64(v []string) {
+	x.xxx_hidden_PartSha256SBase64 = v
+}
+
+func (x *BlobCreateRequest) SetPartLength(v int64) {
+	x.xxx_hidden_PartLength = v
+}
+
 type BlobCreateRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -12838,6 +12862,8 @@ type BlobCreateRequest_builder struct {
 	ContentSha256Base64 string
 	ContentLength       int64
 	FunctionId          string
+	PartSha256SBase64   []string
+	PartLength          int64
 }
 
 func (b0 BlobCreateRequest_builder) Build() *BlobCreateRequest {
@@ -12848,6 +12874,8 @@ func (b0 BlobCreateRequest_builder) Build() *BlobCreateRequest {
 	x.xxx_hidden_ContentSha256Base64 = b.ContentSha256Base64
 	x.xxx_hidden_ContentLength = b.ContentLength
 	x.xxx_hidden_FunctionId = b.FunctionId
+	x.xxx_hidden_PartSha256SBase64 = b.PartSha256SBase64
+	x.xxx_hidden_PartLength = b.PartLength
 	return m0
 }
 
@@ -87949,14 +87977,17 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\tBaseImage\x12\x19\n" +
 	"\bimage_id\x18\x01 \x01(\tR\aimageId\x12\x1d\n" +
 	"\n" +
-	"docker_tag\x18\x02 \x01(\tR\tdockerTagJ\x04\b\x04\x10\x05\"\xb0\x01\n" +
+	"docker_tag\x18\x02 \x01(\tR\tdockerTagJ\x04\b\x04\x10\x05\"\x81\x02\n" +
 	"\x11BlobCreateRequest\x12\x1f\n" +
 	"\vcontent_md5\x18\x01 \x01(\tR\n" +
 	"contentMd5\x122\n" +
 	"\x15content_sha256_base64\x18\x02 \x01(\tR\x13contentSha256Base64\x12%\n" +
 	"\x0econtent_length\x18\x03 \x01(\x03R\rcontentLength\x12\x1f\n" +
 	"\vfunction_id\x18\x04 \x01(\tR\n" +
-	"functionId\"\xd8\x02\n" +
+	"functionId\x12.\n" +
+	"\x13part_sha256s_base64\x18\a \x03(\tR\x11partSha256sBase64\x12\x1f\n" +
+	"\vpart_length\x18\t \x01(\x03R\n" +
+	"partLength\"\xd8\x02\n" +
 	"\x12BlobCreateResponse\x12\x17\n" +
 	"\ablob_id\x18\x02 \x01(\tR\x06blobId\x12\x1f\n" +
 	"\n" +
