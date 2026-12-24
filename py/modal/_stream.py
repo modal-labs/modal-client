@@ -13,8 +13,8 @@ import time
 import urllib.parse
 import uuid
 import weakref
-from collections.abc import AsyncGenerator, Callable, Coroutine, Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
+from contextlib import aclosing, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NoReturn
@@ -99,6 +99,12 @@ _MODAL_TRANSIENT_ERRORS = (
 FENCED_RETRIES = 10
 # The most entries the service returns per read request.
 READ_PAGE_SIZE = 1000
+# Blob downloads that one read has started and not yet consumed, which bounds its open connections.
+READ_BLOB_CONCURRENCY = 4
+# Serialized bytes one read holds for downloads of later entries; the entry a read has reached is always
+# downloaded, so a value larger than this downloads with little else and memory stays near the budget plus
+# one value.
+READ_BLOB_BUDGET_BYTES = UPLOAD_BUDGET_BYTES
 # The most streams the service returns per listing request.
 LIST_PAGE_SIZE = 100
 # Values per write request, which keeps a request to a few MiB at the largest values.
@@ -231,6 +237,10 @@ class Rejected:
 
 
 class _Transient(ServiceError):
+    pass
+
+
+class _Deferred(Exception):
     pass
 
 
@@ -379,12 +389,17 @@ def _identity_token() -> str | None:
     return os.environ.get("MODAL_IDENTITY_TOKEN") or None
 
 
-def _entry(event: dict[str, Any]) -> Entry:
+def _blob_ref(event: dict[str, Any]) -> str | None:
+    ref = event.get("ref") or ""
+    return ref if ref.startswith("blob:") else None
+
+
+def _entry(event: dict[str, Any], blob: bytes | None) -> Entry:
     return Entry(
         seq=int(event["seq"]),
         idempotency_key=event.get("op_id", ""),
         kind=event.get("kind", "value"),
-        value=event.get("value"),
+        value=event.get("value") if blob is None else json.loads(blob),
         ts=_utc(event.get("ts_us", 0)),
     )
 
@@ -754,11 +769,13 @@ class _Stream:
         headers: Mapping[str, str] | None = None,
         content: bytes | None = None,
         timeout: float = REQUEST_TIMEOUT_S,
+        admit: Callable[[int | None], Awaitable[bool]] | None = None,
         read_idle_timeout: float | None = None,
     ) -> tuple[bytes, Mapping[str, str]]:
         """One request to the streams service, or to an absolute `path`, retried on transient failures until
         `RETRY_DEADLINE_S` passes, if `retry`, and once with a refreshed token if its token has expired.
-        `headers` replaces the handle's credentials."""
+        `headers` replaces the handle's credentials. `admit` sees the response's Content-Length before its body is
+        read; when it returns False the response is closed unread and `_Deferred` is raised."""
         import aiohttp
 
         client_timeout = (
@@ -782,10 +799,14 @@ class _Stream:
                     headers=sent,
                     timeout=client_timeout,
                 ) as resp:
+                    if admit is not None and resp.status < 400 and not await admit(resp.content_length):
+                        raise _Deferred
                     data = await resp.read()
                     if resp.status < 400:
                         return data, resp.headers
                     raise _error_for(resp.status, b"" if "://" in path else data, self.name)
+            except _Deferred:
+                raise
             except AuthError:
                 if headers is not None or token is None:
                     raise
@@ -810,15 +831,24 @@ class _Stream:
         await self._transfer("PUT", out["url"], out["headers"], upload.data, retry=retry)
         return out["ref"]
 
-    async def _get_blob(self, ref: str) -> bytes:
+    async def _get_blob(self, ref: str, *, admit: Callable[[int | None], Awaitable[bool]] | None = None) -> bytes:
         out, _ = await self._call("GET", f"{self._path}/blobs/{ref.removeprefix('blob:')}")
-        return await self._transfer("GET", json.loads(out)["url"], {})
+        return await self._transfer("GET", json.loads(out)["url"], {}, admit=admit)
 
     async def _transfer(
-        self, method: str, url: str, headers: Mapping[str, str], content: bytes | None = None, *, retry: bool = True
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        content: bytes | None = None,
+        *,
+        retry: bool = True,
+        admit: Callable[[int | None], Awaitable[bool]] | None = None,
     ) -> bytes:
         # The URL carries its own authorization, so the handle's credentials are not sent with it.
-        data, _ = await self._call(method, url, headers=headers, content=content, timeout=BLOB_TIMEOUT_S, retry=retry)
+        data, _ = await self._call(
+            method, url, headers=headers, content=content, timeout=BLOB_TIMEOUT_S, retry=retry, admit=admit
+        )
         return data
 
     async def _payload(self, value: Any, *, upload: _Upload | None = None, retry: bool = True) -> dict[str, Any]:
@@ -838,9 +868,8 @@ class _Stream:
                     self._upload_room.notify_all()
 
     async def _resolve(self, event: dict[str, Any]) -> Entry:
-        if (ref := event.get("ref") or "").startswith("blob:"):
-            event = {**event, "value": json.loads(await self._get_blob(ref))}
-        return _entry(event)
+        ref = _blob_ref(event)
+        return _entry(event, await self._get_blob(ref) if ref else None)
 
     async def _renew(self, stale: str) -> bool:
         """Whether the access token `stale` has been replaced, refreshing it if this handle can; concurrent
@@ -1247,13 +1276,14 @@ class _Stream:
         entries = (
             self._follow(first if start is None else start, stop) if follow else self._replay(start, stop, limit, wait)
         )
-        async for entry in entries:
-            yield entry
+        async with aclosing(entries):
+            async for entry in entries:
+                yield entry
 
     async def _replay(
         self, start: int | None, stop: int | None, limit: int | None, wait: bool
     ) -> AsyncGenerator[Entry, None]:
-        while True:
+        async def read_page(start: int | None, stop: int | None, wait: bool = False) -> tuple[bytes, Mapping[str, str]]:
             params: dict[str, Any] = {"limit": READ_PAGE_SIZE}
             if start is not None:
                 params["from_seq"] = start
@@ -1263,21 +1293,101 @@ class _Stream:
                 params["to_seq"] = stop - 1
             if wait:
                 params["wait"] = "true"
-            data, headers = await self._call(
+            return await self._call(
                 "GET",
                 f"{self._path}/events",
                 params=params,
                 read_idle_timeout=WAITED_READ_TIMEOUT_S if wait else REQUEST_TIMEOUT_S,
             )
-            events = [json.loads(line) for line in data.splitlines() if line.strip()]
-            for event in events:
-                yield await self._resolve(event)
-            if start is None and events:
-                stop = _read_stop(int(events[0]["seq"]), stop, limit)
-            # Only the first page waits; the rest of the range is read as far as it has been written.
-            start, wait = int(headers["x-dlog-next-seq"]), False
-            if not events or start > int(headers["x-dlog-head-seq"]) or start == stop:
-                return
+
+        # Only the first page waits; the rest of the range is read as far as it has been written.
+        data, headers = await read_page(start, stop, wait)
+        prefetch = None
+        downloads: dict[int, asyncio.Task[bytes]] = {}
+        held_bytes, current = 0, 0
+        room = asyncio.Condition()
+        charges: dict[int, int] = {}
+
+        async def release(index: int) -> None:
+            nonlocal held_bytes
+            async with room:
+                held_bytes -= charges.pop(index, 0)
+                room.notify_all()
+
+        async def download(index: int, ref: str) -> bytes:
+            size = 0
+
+            def fits() -> bool:
+                # The entry the reader has reached is always downloaded, however large; a later one needs room,
+                # and one of unknown size reserves the whole budget.
+                return index <= current or held_bytes + size <= READ_BLOB_BUDGET_BYTES
+
+            async def admit(content_length: int | None) -> bool:
+                nonlocal size, held_bytes
+                size = READ_BLOB_BUDGET_BYTES if content_length is None else content_length
+                async with room:
+                    held_bytes -= charges.pop(index, 0)
+                    if not fits():
+                        room.notify_all()
+                        return False
+                    charges[index] = size
+                    held_bytes += size
+                    return True
+
+            try:
+                while True:
+                    try:
+                        return await self._get_blob(ref, admit=admit)
+                    except _Deferred:
+                        async with room:
+                            await room.wait_for(fits)
+            except BaseException:
+                # A download that fails or is cancelled returns what it reserved, as no entry will release it.
+                await release(index)
+                raise
+
+        try:
+            while True:
+                events = [json.loads(line) for line in data.splitlines() if line.strip()]
+                del data
+                if not events:
+                    return
+                if start is None:
+                    stop = _read_stop(int(events[0]["seq"]), stop, limit)
+                start = int(headers["x-dlog-next-seq"])
+                has_more = start <= int(headers["x-dlog-head-seq"]) and (stop is None or start < stop)
+                if has_more:
+                    prefetch = asyncio.create_task(read_page(start, stop))
+
+                lookahead = 0
+                for i, event in enumerate(events):
+                    while lookahead < len(events) and len(downloads) < READ_BLOB_CONCURRENCY:
+                        if ref := _blob_ref(events[lookahead]):
+                            downloads[lookahead] = asyncio.create_task(download(lookahead, ref))
+                        lookahead += 1
+                    async with room:
+                        current = i
+                        room.notify_all()
+                    # The body is not kept in a local, so it is free once the entry has been decoded.
+                    yield _entry(event, await downloads.pop(i) if i in downloads else None)
+                    await release(i)
+
+                if not has_more:
+                    return
+                if prefetch is None:
+                    prefetch = asyncio.create_task(read_page(start, stop))
+                data, headers = await prefetch
+                prefetch = None
+        finally:
+            pending: list[asyncio.Task[Any]] = list(downloads.values())
+            if prefetch is not None:
+                pending.append(prefetch)
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            for index in list(charges):
+                await release(index)
 
     async def _follow(self, start: int, stop: int | None) -> AsyncGenerator[Entry, None]:
         import aiohttp

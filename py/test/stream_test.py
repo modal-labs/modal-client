@@ -972,6 +972,51 @@ async def test_bounded_and_waited_reads(client, service, monkeypatch):
     service.event_chunk_delay_s = 0.65
     with pytest.raises(ServiceError, match="TimeoutError"):
         [e async for e in stream.read.aio(1, limit=4)]
+    service.event_chunk_delay_s = 0.0
+
+    monkeypatch.setattr(_stream, "READ_PAGE_SIZE", 1)
+    await stream.trim.aio(until=2)
+    for wait in (False, True):
+        del service.requests[:]
+        assert [e.seq async for e in stream.read.aio(limit=2, wait=wait)] == [2, 3]
+        assert reads() == [
+            {"limit": "1", "wait": "true"} if wait else {"limit": "1"},
+            {"limit": "1", "from_seq": "3", "to_seq": "3"},
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["cancel", "unread_error", "read_error"])
+async def test_replay_prefetch(monkeypatch, outcome):
+    monkeypatch.setattr(_stream, "READ_PAGE_SIZE", 2)
+    stream = _stream._Stream.from_token("token", name="s")
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def fetch(method, path, *, params, read_idle_timeout):
+        if "from_seq" not in params:
+            return b'{"seq":1}\n{"seq":2}\n', {"x-dlog-head-seq": "3", "x-dlog-next-seq": "3"}
+        assert not started.is_set()
+        assert params == {"from_seq": 3, "limit": 2}
+        started.set()
+        if outcome == "cancel":
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        raise NotFoundError("page two")
+
+    monkeypatch.setattr(stream, "_call", fetch)
+    async with contextlib.aclosing(stream.read()) as entries:
+        async for entry in entries:
+            assert entry.seq == 1
+            await asyncio.wait_for(started.wait(), 2)
+            break
+        if outcome == "read_error":
+            assert (await anext(entries)).seq == 2
+            with pytest.raises(NotFoundError, match="page two"):
+                await anext(entries)
+    assert cancelled.is_set() == (outcome == "cancel")
 
 
 @pytest.mark.asyncio
@@ -2068,6 +2113,91 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
     with pytest.raises(InvalidError, match=f"blobs are limited to {MAX_VALUE_BYTES} bytes"):
         await stream.append.aio(large)
     assert len(service.requests) == sent + 1
+
+
+@pytest.mark.asyncio
+async def test_replay_blob_order(client, service, monkeypatch):
+    monkeypatch.setattr(_stream, "READ_PAGE_SIZE", 4)
+    monkeypatch.setattr(_stream, "READ_BLOB_CONCURRENCY", 2)
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    values = ["a" * MAX_VALUE_BYTES, "inline", "b" * MAX_VALUE_BYTES, "c" * MAX_VALUE_BYTES, "last"]
+    await stream.append_many.aio(values)
+    first, _, second, third, _ = service.runs["s"]["events"]
+    downloaded, second_done = [], asyncio.Event()
+    get_blob = _stream._Stream._get_blob
+
+    async def download(self, ref, *, admit):
+        if ref == first["ref"]:
+            await asyncio.wait_for(second_done.wait(), 2)
+        if ref == third["ref"]:
+            assert first["ref"] in downloaded
+        data = await get_blob(self, ref, admit=admit)
+        downloaded.append(ref)
+        if ref == second["ref"]:
+            second_done.set()
+        return data
+
+    with patch.object(_stream._Stream, "_get_blob", download):
+        assert [(e.seq, e.value) async for e in stream.read.aio()] == list(enumerate(values, 1))
+    assert downloaded == [second["ref"], first["ref"], third["ref"]]
+
+    # The budget holds one blob, so a second waits for the reader to take the first although both may start.
+    monkeypatch.setattr(_stream, "READ_BLOB_CONCURRENCY", 4)
+    monkeypatch.setattr(_stream, "READ_BLOB_BUDGET_BYTES", 2 * MAX_VALUE_BYTES)
+    small, large = "d" * MAX_VALUE_BYTES, "z" * (2 * MAX_VALUE_BYTES)
+    await stream.append_many.aio(["inline", small, large])
+    refs = [e["ref"] for e in service.runs["s"]["events"][6:8]]
+    # The second blob is refused when the first fills the budget, including when sizes are unknown;
+    # a retried download replaces its prior charge instead of leaking budget.
+    for first_size, second_size, retry_first in (
+        (None, None, False),
+        (MAX_VALUE_BYTES, 2 * MAX_VALUE_BYTES, False),
+        (MAX_VALUE_BYTES, MAX_VALUE_BYTES, True),
+    ):
+        admitted, refused, retried = [], asyncio.Event(), False
+
+        async def gated(self, ref, *, admit):
+            async def gate(size):
+                nonlocal retried
+                charged = first_size if ref == refs[0] else second_size
+                if retry_first and ref == refs[0] and not retried:
+                    retried = True
+                    assert await admit(charged)
+                if await admit(charged):
+                    admitted.append(ref)
+                    return True
+                refused.set()
+                return False
+
+            return await get_blob(self, ref, admit=gate)
+
+        async with contextlib.aclosing(stream.read.aio(6)) as entries:
+            with patch.object(_stream._Stream, "_get_blob", gated):
+                # The reader stops on the inline entry, so the first blob stays charged while the second asks.
+                assert (await anext(entries)).value == "inline"
+                if retry_first:
+                    async with asyncio.timeout(2):
+                        while len(admitted) < 2:
+                            await asyncio.sleep(0)
+                    assert not refused.is_set()
+                else:
+                    async with asyncio.timeout(2):
+                        while not refused.is_set():
+                            await asyncio.sleep(0)
+                    assert len(admitted) == 1
+                assert [e.value async for e in entries] == [small, large]
+        assert set(admitted) == set(refs)
+
+    # A value larger than the whole budget still downloads when it is the entry due.
+    monkeypatch.setattr(_stream, "READ_BLOB_BUDGET_BYTES", 1000)
+    assert [e.value async for e in stream.read.aio(8)] == [large]
+
+    del service.blobs[second["ref"].removeprefix("blob:")]
+    async with contextlib.aclosing(stream.read.aio()) as entries:
+        assert (await anext(entries)).value == values[0]
+        assert (await anext(entries)).value == "inline"
+        with pytest.raises(NotFoundError):
+            await anext(entries)
 
 
 @pytest.mark.asyncio
