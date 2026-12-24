@@ -14,7 +14,7 @@ from modal_proto import api_pb2
 
 from ._functions import _Function
 from ._utils.async_utils import synchronizer
-from ._utils.deprecation import deprecation_error
+from ._utils.deprecation import GENERATOR_DEPRECATION_GUIDANCE, deprecation_error, deprecation_warning
 from ._utils.function_utils import callable_has_non_self_params
 from .config import config
 from .exception import InvalidError
@@ -288,11 +288,13 @@ class _MethodDecoratorType:
 # TODO(elias): fix support for coroutine type unwrapping for methods (static typing)
 def _method(
     *,
-    # Set this to True if it's a non-generator function returning
-    # a [sync/async] generator object
     is_generator: bool | None = None,
 ) -> _MethodDecoratorType:
     """Decorator for methods that should be transformed into a Modal Function registered against this class's App.
+
+    Args:
+        is_generator:
+            Deprecated. Set this to True if it's a non-generator function returning a sync or async generator.
 
     Examples:
         ```python
@@ -312,6 +314,7 @@ def _method(
         if is_generator is None:
             callable = obj.raw_f if isinstance(obj, _PartialFunction) else obj
             is_generator = inspect.isgeneratorfunction(callable) or inspect.isasyncgenfunction(callable)
+
         params = _PartialFunctionParams(is_generator=is_generator)
 
         if isinstance(obj, _PartialFunction):
@@ -319,6 +322,12 @@ def _method(
         else:
             pf = _PartialFunction(obj, flags, params)
         pf.validate_obj_compatibility("method")
+        if is_generator:
+            deprecation_warning(
+                (2026, 12, 21),
+                "Generator methods are deprecated and will be removed in a future release."
+                f" {GENERATOR_DEPRECATION_GUIDANCE}",
+            )
         return pf
 
     # TODO(michael) verify that we still need the type: ignore

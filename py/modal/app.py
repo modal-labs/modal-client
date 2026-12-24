@@ -34,7 +34,12 @@ from ._partial_function import (
 from ._server import _DirectServerCls, _Server, validate_http_server_config
 from ._supports_logs import _LogQueryData
 from ._utils.async_utils import synchronize_api
-from ._utils.deprecation import deprecation_warning, handle_deprecated_parameters, with_deprecation_warning
+from ._utils.deprecation import (
+    GENERATOR_DEPRECATION_GUIDANCE,
+    deprecation_warning,
+    handle_deprecated_parameters,
+    with_deprecation_warning,
+)
 from ._utils.function_utils import (
     FunctionSourceInfo,
     is_flash_object,
@@ -963,7 +968,7 @@ class _App:
             startup_timeout: Maximum startup time in seconds with higher precedence than `timeout`.
             name: Sets the Modal name of the function within the app.
             is_generator:
-                Set this to True if it's a non-generator function returning a sync or async generator object.
+                Deprecated. Set this to True if it's a non-generator function returning a sync or async generator.
             cloud: Cloud provider to run the function on. Possible values are aws, gcp, oci, auto.
             region: Region or regions to run the function on.
             routing_region: Region to route inputs to the function through.
@@ -1158,6 +1163,13 @@ class _App:
                 localized=localized,
                 restrict_output=_experimental_restrict_output,
             )
+
+            if is_generator:
+                deprecation_warning(
+                    (2026, 12, 21),
+                    "Generator Functions are deprecated and will be removed in a future release."
+                    f" {GENERATOR_DEPRECATION_GUIDANCE}",
+                )
 
             self._add_function(function, webhook_config is not None)
 

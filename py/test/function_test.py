@@ -1110,7 +1110,17 @@ async def async_later_gen():
 def test_generator(client, servicer):
     app = App(include_source=False)
 
-    later_gen_modal = app.function()(later_gen)
+    with pytest.warns(DeprecationError, match="Generator Functions are deprecated.*migrate-generators"):
+        later_gen_modal = app.function()(later_gen)
+    with pytest.warns(DeprecationError, match="Generator methods are deprecated.*migrate-generators") as method_warns:
+
+        @app.cls(serialized=True)
+        class C:
+            @modal.method()
+            def method_gen(self):
+                yield 1
+
+    assert len(method_warns) == 1
 
     def dummy():
         yield "bar"
@@ -1122,14 +1132,27 @@ def test_generator(client, servicer):
     assert len(servicer.cleared_function_calls) == 0
     with app.run(client=client):
         assert later_gen_modal._is_generator_
-        res: typing.Generator = later_gen_modal.remote_gen()
+        with pytest.warns(
+            DeprecationError, match="`\\.remote_gen\\(\\)` is deprecated.*migrate-generators"
+        ) as gen_warns:
+            res: typing.Generator = later_gen_modal.remote_gen()
+            assert next(res) == "bar"
+        assert gen_warns[0].filename == "<unknown>"
         # Generators fulfil the *iterator protocol*, which requires both these methods.
         # https://docs.python.org/3/library/stdtypes.html#typeiter
         assert hasattr(res, "__iter__")  # strangely inspect.isgenerator returns false
         assert hasattr(res, "__next__")
-        assert next(res) == "bar"
         assert list(res) == ["baz", "boo"]
         assert len(servicer.cleared_function_calls) == 1
+        modal._utils.deprecation._warning_registry.clear()
+        with warnings.catch_warnings(record=True) as repeat_warns:
+            warnings.simplefilter("default", DeprecationError)
+            assert list(later_gen_modal.remote_gen()) == ["bar", "baz", "boo"]
+            assert list(later_gen_modal.remote_gen()) == ["bar", "baz", "boo"]
+        assert len(repeat_warns) == 1
+        with warnings.catch_warnings(), pytest.raises(DeprecationError):
+            warnings.simplefilter("error", DeprecationError)
+            list(later_gen_modal.remote_gen())
 
 
 def test_generator_map_invalid(client, servicer):

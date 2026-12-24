@@ -11,6 +11,7 @@ from typing_extensions import ParamSpec  # Needed for Python 3.9
 from ..exception import DeprecationError
 
 _INTERNAL_MODULES = ["modal", "synchronicity"]
+_warning_registry: dict[Any, Any] = {}
 
 
 def _is_internal_frame(frame):
@@ -20,6 +21,12 @@ def _is_internal_frame(frame):
 
 def deprecation_error(deprecated_on: tuple[int, int, int], msg: str):
     raise DeprecationError(f"Deprecated on {date(*deprecated_on)}: {msg}")
+
+
+GENERATOR_DEPRECATION_GUIDANCE = (
+    "Use Modal Servers (`@app.server()`) for HTTP streaming, or `.spawn()` with `modal.Queue` for asynchronous"
+    " background Functions. See https://modal.com/docs/guide/migrate-generators."
+)
 
 
 def deprecation_warning(deprecated_on: tuple[int, int, int], msg: str, *, show_source: bool = True) -> None:
@@ -43,7 +50,8 @@ def deprecation_warning(deprecated_on: tuple[int, int, int], msg: str, *, show_s
             pass
 
     # This is a lower-level function that warnings.warn uses
-    warnings.warn_explicit(f"{date(*deprecated_on)}: {msg}", DeprecationError, filename, lineno)
+    registry = _warning_registry if not show_source else None
+    warnings.warn_explicit(f"{date(*deprecated_on)}: {msg}", DeprecationError, filename, lineno, registry=registry)
 
 
 P = ParamSpec("P")

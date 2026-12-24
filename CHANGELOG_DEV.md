@@ -12,6 +12,7 @@ Draft releases notes should be added as part of the PR introducing the change. D
 - Added `ContainerProcess.terminate()` to stop an individual exec.
 - `Secret.info()` now includes the Secret's `keys`. Pass `refresh=True` to fetch the current keys from the server.
 - Added `modal secret info` to show a Secret's keys, creation details, and last usage time. Secret values are not shown.
+- Deprecated generator Functions. Defining a Function or method that `yield`s with `@app.function`, `@modal.method` or `is_generator=True`, and calling `.remote_gen()`, now issue a deprecation warning. Generator Functions keep working and will be removed in a future release (targeted for January 2028). Use Modal Servers (`@app.server()`) for HTTP streaming, or `.spawn()` with `modal.Queue` for asynchronous background Functions. See https://modal.com/docs/guide/migrate-generators.
 
 ## JS
 

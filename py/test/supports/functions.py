@@ -177,26 +177,27 @@ def raises_keyboardinterrupt(x):
     raise KeyboardInterrupt()
 
 
-@app.function()
-def gen_n(n):
-    for i in range(n):
-        yield i**2
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationError)
 
+    @app.function()
+    def gen_n(n):
+        for i in range(n):
+            yield i**2
 
-@app.function()
-def gen_n_fail_on_m(n, m):
-    for i in range(n):
-        if i == m:
-            raise Exception("bad")
-        yield i**2
+    @app.function()
+    def gen_n_fail_on_m(n, m):
+        for i in range(n):
+            if i == m:
+                raise Exception("bad")
+            yield i**2
 
-
-@app.function()
-async def async_gen_n_fail_on_m(n, m):
-    for i in range(n):
-        if i == m:
-            raise Exception("bad")
-        yield i**2
+    @app.function()
+    async def async_gen_n_fail_on_m(n, m):
+        for i in range(n):
+            if i == m:
+                raise Exception("bad")
+            yield i**2
 
 
 def deprecated_function(x):
@@ -253,9 +254,12 @@ def gen(n):
         yield i**2
 
 
-@app.function(is_generator=True)
-def fun_returning_gen(n):
-    return gen(n)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationError)
+
+    @app.function(is_generator=True)
+    def fun_returning_gen(n):
+        return gen(n)
 
 
 @app.function()

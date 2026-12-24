@@ -55,7 +55,7 @@ from ._utils.blob_utils import (
     MAX_OBJECT_SIZE_BYTES,
     FunctionBlobTarget,
 )
-from ._utils.deprecation import deprecation_warning
+from ._utils.deprecation import GENERATOR_DEPRECATION_GUIDANCE, deprecation_warning
 from ._utils.function_utils import (
     ATTEMPT_TIMEOUT_GRACE_PERIOD,
     OUTPUTS_TIMEOUT,
@@ -2143,7 +2143,9 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
     @synchronizer.no_io_translation
     @live_method_gen
     async def remote_gen(self, *args, **kwargs) -> AsyncGenerator[Any, None]:
-        """Calls the generator remotely, executing it with the given arguments.
+        """Deprecated; calls the generator remotely, executing it with the given arguments.
+
+        See https://modal.com/docs/guide/migrate-generators.
 
         Args:
             *args: Positional arguments forwarded to the deployed generator function.
@@ -2160,6 +2162,14 @@ class _Function(typing.Generic[P, ReturnType, OriginalReturnType], _Object, type
             raise InvalidError(
                 "A non-generator function cannot be called with `.remote_gen(...)`. Use `.remote(...)` instead."
             )
+
+        deprecation_warning(
+            (2026, 12, 21),
+            "`.remote_gen()` is deprecated and will be removed together with generator Functions in a future release."
+            f" {GENERATOR_DEPRECATION_GUIDANCE}",
+            show_source=False,
+        )
+
         async for item in self._call_generator(args, kwargs):
             yield item
 

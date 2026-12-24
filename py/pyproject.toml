@@ -157,6 +157,7 @@ filterwarnings = [
     "error::DeprecationWarning",
     "ignore:Type google._upb.*MapContainer uses PyType_Spec.*Python 3.14:DeprecationWarning",
     "error::modal.exception.DeprecationError",
+    "ignore:.*(Generator Functions|Generator methods|`\\.remote_gen\\(\\)`) (are|is) deprecated:modal.exception.DeprecationError",
     "error::modal.exception.AsyncUsageWarning",
     "ignore:distutils Version classes are deprecated:DeprecationWarning",                     # pytest-freezegun internals
 ]
