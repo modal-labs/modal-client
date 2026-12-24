@@ -156,8 +156,10 @@ class _Workflow:
     async def start(
         self, input: Any = None, *, start_key: str | None = None, region: str = "us-east"
     ) -> "_WorkflowRun":
+        if start_key == "":
+            raise exception.InvalidError("`start_key` must be a non-empty string.")
         # Mint a per-call start_key so retries on transient errors cannot create duplicate runs.
-        key = start_key or str(uuid.uuid4())
+        key = start_key if start_key is not None else str(uuid.uuid4())
         body = {"workflow": self._workflow_name, "input": input, "region": region, "start_key": key}
         return _WorkflowRun(self, (await _request(self, "POST", "/v1/runs", body=body))["run_id"])
 
@@ -218,11 +220,17 @@ class _WorkflowRun:
             raise TimeoutError(f"Workflow run {self.run_id} did not finish within {timeout} seconds") from None
 
     async def signal(self, name: str, payload: Any = None, *, idempotency_key: str | None = None) -> str:
-        body = {"name": name, "payload": payload, "idempotency_key": idempotency_key or str(uuid.uuid4())}
+        if idempotency_key == "":
+            raise exception.InvalidError("`idempotency_key` must be a non-empty string.")
+        key = idempotency_key if idempotency_key is not None else str(uuid.uuid4())
+        body = {"name": name, "payload": payload, "idempotency_key": key}
         return (await self._call("POST", "/signal", body))["command_id"]
 
     async def cancel(self, reason: str | None = None, *, idempotency_key: str | None = None) -> str:
-        body = {"reason": reason, "idempotency_key": idempotency_key or str(uuid.uuid4())}
+        if idempotency_key == "":
+            raise exception.InvalidError("`idempotency_key` must be a non-empty string.")
+        key = idempotency_key if idempotency_key is not None else str(uuid.uuid4())
+        body = {"reason": reason, "idempotency_key": key}
         return (await self._call("POST", "/cancel", body))["command_id"]
 
     async def events(self) -> list[dict[str, Any]]:

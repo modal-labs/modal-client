@@ -106,6 +106,14 @@ async def test_timeout_retry_errors_and_pickle(client, credentials, set_env_clie
     wf = Workflow.from_name("app", "wf", client=client)
     run = wf.get_run("r1")
     service["states"] = ["running"]
+    for call, arg in (
+        (wf.start.aio(start_key=""), "start_key"),
+        (run.signal.aio("s", idempotency_key=""), "idempotency_key"),
+        (run.cancel.aio(idempotency_key=""), "idempotency_key"),
+    ):
+        with pytest.raises(exception.InvalidError, match=f"`{arg}` must be a non-empty string"):
+            await call
+    assert service["requests"] == []
     with pytest.raises(TimeoutError, match="within 0 seconds"):
         await run.wait.aio(timeout=0)
     with pytest.raises(TimeoutError, match="within 0.05 seconds"):
