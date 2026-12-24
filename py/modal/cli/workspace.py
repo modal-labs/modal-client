@@ -203,7 +203,7 @@ def proxy_tokens_create(*, name: str = "", json: bool = False):
 
     ```
     modal workspace proxy-tokens create --name production-webhooks
-    modal workspace proxy-tokens create --json
+    modal workspace proxy-tokens create --name example-proxy-token --json
     ```
     """
     token = Workspace.from_context().proxy_tokens.create(name=name)
@@ -235,7 +235,7 @@ def proxy_tokens_update(token_id: str, setting: str, value: str):
 
     The following settings can be updated:
 
-    - `name`: A name to help identify the token. Pass an empty value to remove it.
+    - `name`: A name to help identify the token.
 
     Example:
 

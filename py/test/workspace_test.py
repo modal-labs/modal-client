@@ -75,6 +75,13 @@ def test_workspace_proxy_tokens_create(servicer, client):
     assert token.token_secret == f"secret-{token.token_id}"
 
 
+@pytest.mark.parametrize("kwargs", [{}, {"name": ""}, {"name": "  "}])
+def test_workspace_proxy_tokens_create_without_name(client, kwargs):
+    workspace = Workspace.from_context(client=client)
+    token = workspace.proxy_tokens.create(**kwargs)
+    assert workspace.proxy_tokens.list()[0].token_id == token.token_id
+
+
 def test_workspace_proxy_tokens_update(servicer, client):
     workspace = Workspace.from_context(client=client)
     token = workspace.proxy_tokens.create(name="production-webhooks")
@@ -163,7 +170,7 @@ def test_workspace_proxy_tokens_allow_revoke(servicer, client):
 
 def test_workspace_proxy_tokens_delete(servicer, client):
     workspace = Workspace.from_context(client=client)
-    token = workspace.proxy_tokens.create()
+    token = workspace.proxy_tokens.create(name="production-webhooks")
     assert token.token_id in servicer.webhook_tokens
 
     workspace.proxy_tokens.delete(token.token_id)

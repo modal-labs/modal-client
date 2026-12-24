@@ -320,7 +320,7 @@ class _WorkspaceProxyTokenManager:
         """Create a new proxy token for the Workspace.
 
         Args:
-            name: An optional name to help identify the token.
+            name: A name to help identify the token.
 
         Examples:
             ```python notest
@@ -334,8 +334,6 @@ class _WorkspaceProxyTokenManager:
 
     async def update(self, proxy_token_id: str, *, name: str) -> None:
         """Update a proxy token in the Workspace.
-
-        An empty name removes the token's name.
 
         Args:
             proxy_token_id: The token ID (`wk-...`) to update.
@@ -398,7 +396,7 @@ class _WorkspaceProxyTokenManager:
         Examples:
             ```python notest
             ws = modal.Workspace.from_context()
-            token = ws.proxy_tokens.create()
+            token = ws.proxy_tokens.create(name="example-proxy-token")
             ws.proxy_tokens.allow(token.token_id, "prod")
             ```
         """
