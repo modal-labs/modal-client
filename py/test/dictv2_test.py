@@ -1,0 +1,148 @@
+# Copyright Modal Labs 2026
+import asyncio
+import base64
+import pickle
+import pytest
+
+import aiohttp.web
+import pytest_asyncio
+
+from modal._dictv2 import DictV2, Fence
+from modal._serialization import deserialize, serialize
+from modal._utils.http_utils import run_temporary_http_server
+from modal.exception import AuthError, ClientClosed, ConflictError, InvalidError, NotFoundError, PermissionDeniedError
+
+GRANT = b"0123456789abcdef"
+ERRORS = {401: AuthError, 403: PermissionDeniedError, 400: InvalidError, 404: NotFoundError, 409: ConflictError}
+_json = aiohttp.web.json_response
+
+
+class FakeKvq:
+    def __init__(self):
+        self.entries, self.locks, self.bodies, self.requests, self.statuses = {}, {}, [], [], []
+
+    async def route(self, request: aiohttp.web.Request) -> aiohttp.web.Response:
+        body, tail = await request.json(), request.match_info["tail"]
+        self.requests.append(request)
+        self.bodies.append(body)
+        if self.statuses:
+            status, payload = self.statuses.pop(0)
+            return aiohttp.web.Response(text=payload, status=status, content_type="application/json")
+        key = base64.b64decode(body["key_b64"])
+        if tail == "get":
+            ver, val = self.entries.get(key, (0, None))
+            if val is None:
+                return _json({"found": False})
+            return _json({"found": True, "version": ver, "value_b64": base64.b64encode(val).decode()})
+        if tail == "lock":
+            if body.get("wait_ms") == 50:
+                await asyncio.sleep(0.02)
+            if key in self.locks and self.locks[key][0] != body["op_id"]:
+                return _json({"error": "locked", "code": "conflict"}, status=409)
+            self.locks[key] = (body["op_id"], Fence(GRANT, body["ttl_ms"]))
+            f_wire = {"grant_id_b64": base64.b64encode(GRANT).decode(), "generation": body["ttl_ms"]}
+            return _json({"granted": True, "fence": f_wire, "lasts_ms": body["ttl_ms"]})
+        held = self.locks.get(key)
+        if tail in ("renew", "unlock"):
+            sent = body.get("fence") or {}
+            if held is None or held[0] != body["op_id"] or sent.get("generation") != held[1].generation:
+                return _json({"error": "stale fence", "code": "conflict"}, status=409)
+            return _json(
+                {"ok": True} if (tail == "unlock" and self.locks.pop(key, None)) else {"lasts_ms": body["ttl_ms"]}
+            )
+        current, lk = self.entries.get(key, (0, b""))[0], body["lock"]
+        bad_lock = (
+            held is None or held[0] != lk["epoch"] or lk["fence"]["generation"] != held[1].generation
+            if lk
+            else held is not None
+        )
+        if (body["if_version"] is not None and body["if_version"] != current) or bad_lock:
+            return _json({"error": "conflict", "code": "conflict"}, status=409)
+        if tail == "delete":
+            self.entries.pop(key, None)
+        else:
+            self.entries[key] = (current + 1, base64.b64decode(body["value_b64"]))
+        return _json({"ok": True})
+
+
+@pytest_asyncio.fixture
+async def service(monkeypatch):
+    fake, app = FakeKvq(), aiohttp.web.Application()
+    app.add_routes([aiohttp.web.post("/v1/dicts/d/{tail}", fake.route)])
+    async with run_temporary_http_server(app) as url:
+        monkeypatch.setenv("MODAL_KVQ_URL", url)
+        yield fake
+
+
+@pytest.mark.asyncio
+async def test_put_get_cas_and_lock(client, service):
+    def blocking(d):
+        assert d.get("missing") is None and d.get("missing", 7) == 7 and d.get_entry("missing") is None
+        d[(1, "k")] = {"n": 1}
+        entry = d.get_entry((1, "k"))
+        assert (entry.version, entry.value) == (1, {"n": 1}) and d[(1, "k")] == {"n": 1}
+        pytest.raises(ConflictError, d.put, (1, "k"), 2, if_version=0)
+        d.put((1, "k"), 2, if_version=1)
+        assert d.get_entry((1, "k")).version == 2
+        pytest.raises(ConflictError, d.delete, (1, "k"), if_version=1)
+        d.delete((1, "k"), if_version=2)
+        d["a"] = 1
+        del d["a"]
+        assert d.get_entry((1, "k")) is None
+        pytest.raises(KeyError, d.__getitem__, "a")
+        key = ["k"]
+        with d.lock(key) as grant:
+            assert grant.fence == Fence(GRANT, 30_000) and grant.renew(60_000) == 60_000
+            key.append("mutated")
+            d.put(["k"], 1, lock=grant)
+            pytest.raises(ConflictError, d.put, ["k"], 2)
+            with pytest.raises(ConflictError), d.lock(["k"], wait_ms=5):
+                pass
+        pytest.raises(ConflictError, d.put, ["k"], 3, lock=grant)
+        with pytest.raises(ValueError), d.lock("j"):
+            service.locks.clear()
+            raise ValueError("body error")
+
+    await asyncio.to_thread(blocking, DictV2.from_name("d", client=client))
+    put_body = next(b for r, b in zip(service.requests, service.bodies, strict=True) if r.match_info["tail"] == "put")
+    assert base64.b64decode(put_body["key_b64"]) == serialize((1, "k"))
+    assert deserialize(base64.b64decode(put_body["value_b64"]), client) == {"n": 1}
+    d = DictV2.from_name("d", client=client)
+    async with d.lock.aio("j", ttl_ms=10, wait_ms=50):
+        with pytest.raises(ConflictError):
+            async with d.lock.aio("j"):
+                pass
+    assert not service.locks
+
+
+@pytest.mark.asyncio
+async def test_auth_retry_validation_and_pickle(client, servicer, credentials, service, monkeypatch):
+    d = DictV2.from_name("d", client=client, environment_name="staging")
+    service.statuses = [(503, "null"), (502, '{"error":"gw"}')]
+    await d.put.aio("k", 1)
+    h, op_ids = service.requests[0].headers, [b["op_id"] for b in service.bodies]
+    assert (h["x-kvq-environment"], h["Authorization"]) == ("staging", f"Bearer {servicer.auth_token}")
+    assert len(op_ids) == 3 and len(set(op_ids)) == 1 and 0 < op_ids[0] < 2**64
+    service.statuses = [(503, '{"error":"gw"}')]
+    with pytest.raises(ConflictError):
+        async with d.lock.aio("exp", ttl_ms=1):
+            pass
+    assert not service.locks
+    for status, exc in ERRORS.items():
+        service.statuses = [(status, '{"error":"refused"}')]
+        with pytest.raises(exc):
+            await d.get_entry.aio("k")
+    for bad in ("", ".", "..", "../admin", "d/unlock#", "n" * 129):
+        pytest.raises(InvalidError, DictV2.from_name, bad)
+    for bad_url in ("https://evil.example.com", "https://modal-labs-attacker--x.modal.run"):
+        monkeypatch.setenv("MODAL_KVQ_URL", bad_url)
+        with pytest.raises(InvalidError, match="MODAL_KVQ_URL"):
+            await d.get_entry.aio("k")
+    data = pickle.dumps(d)
+    assert (
+        credentials[1].encode() not in data and credentials[0].encode() not in data and pickle.loads(data).name == "d"
+    )
+    await client.close.aio()
+    monkeypatch.setenv("MODAL_KVQ_URL", "http://127.0.0.1:1")
+    with pytest.raises(ClientClosed):
+        await d.get_entry.aio("k")
