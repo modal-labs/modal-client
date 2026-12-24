@@ -193,7 +193,7 @@ class IdempotencyConflict(ConflictError):
     idempotency_key: str | None
     seq: int | None
 
-    def __init__(self, message: str, *, idempotency_key: str | None, seq: int | None):
+    def __init__(self, message: str, *, idempotency_key: str | None = None, seq: int | None = None):
         super().__init__(message)
         self.idempotency_key = idempotency_key
         self.seq = seq
@@ -641,6 +641,23 @@ class _Stream:
         self._gen: int | None = None
         self._exclusive = False
         self._lock = asyncio.Lock()
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (
+            _from_pickle,
+            (
+                self.name,
+                self._environment_name,
+                self._create_if_missing,
+                self._retention,
+                self._token,
+                self._metadata,
+                self._incarnation,
+                self._gen,
+                self._exclusive,
+            ),
+        )
 
     @classproperty
     @classmethod
@@ -1960,6 +1977,24 @@ if hasattr(threading, "_register_atexit"):
     threading._register_atexit(_flush_writers_at_exit)  # pyright: ignore[reportAttributeAccessIssue]
 # Runs after threads are joined, when only daemon threads can still append.
 atexit.register(_close_writers_at_exit)
+
+
+def _from_pickle(
+    name: str,
+    environment_name: str,
+    create_if_missing: bool,
+    retention: timedelta | None,
+    token: str | None,
+    metadata: dict[str, str],
+    incarnation: str | None,
+    gen: int | None,
+    exclusive: bool,
+) -> Any:
+    stream = _Stream(name, environment_name, create_if_missing, retention, None, token, metadata)
+    stream._incarnation = incarnation
+    stream._gen = gen
+    stream._exclusive = exclusive
+    return synchronizer._translate_out(stream)
 
 
 Stream = synchronize_api(_Stream, target_module=__name__)

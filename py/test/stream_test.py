@@ -32,6 +32,7 @@ from grpclib import GRPCError, Status
 from grpclib.exceptions import StreamTerminatedError
 
 from modal import App, Sandbox, _stream
+from modal._serialization import deserialize, serialize
 from modal._stream import (
     MAX_VALUE_BYTES,
     Annotation,
@@ -2256,6 +2257,53 @@ async def test_uploads_hold_a_bounded_number_of_bytes(client, service, monkeypat
     large = "z" * (2 * MAX_VALUE_BYTES)
     assert await stream.append.aio(large) == AppendResult(5, False)
     assert (await asyncio.to_thread(stream.__getitem__, 5)).value == large
+
+
+@pytest.mark.asyncio
+async def test_stream_and_idempotency_conflict_pickle_safely(client, service, monkeypatch):
+    exc = IdempotencyConflict("conflict", idempotency_key="k1", seq=4)
+    for restored_exc in (pickle.loads(pickle.dumps(exc)), deserialize(serialize(exc), client=client)):
+        assert (str(restored_exc), restored_exc.idempotency_key, restored_exc.seq) == ("conflict", "k1", 4)
+
+    secret = "as-secret-must-not-leak"
+    secret_client = Client("https://example.invalid", api_pb2.CLIENT_TYPE_CLIENT, ("ak-test", secret))
+    with_secret = Stream.from_name(
+        "s",
+        environment_name="dev",
+        create_if_missing=True,
+        retention=timedelta(hours=2),
+        metadata={"k": "v"},
+        client=secret_client,
+    )
+    for raw in (pickle.dumps(with_secret), serialize(lambda: with_secret)):
+        assert secret.encode() not in raw
+
+    monkeypatch.setattr(_Client, "from_env", AsyncMock(return_value=synchronizer._translate_in(client)))
+    restored = deserialize(serialize(lambda: with_secret), client=client)()
+    assert await restored.append.aio("hello") == AppendResult(1, False)
+    assert service.requests[-1].headers["x-streams-environment"] == "dev"
+    assert (service.runs["s"]["retention_s"], service.runs["s"]["meta"]) == (7200, {"k": "v"})
+
+    exclusive = await Stream.from_name("s", create_if_missing=True, client=client).acquire.aio()
+    fenced_bytes = serialize(lambda: exclusive)
+    assert await deserialize(fenced_bytes, client=client)().append.aio("from-pickle") == AppendResult(2, False)
+
+    await Stream.from_name("s", client=client).acquire.aio()
+    with pytest.raises(_stream.StreamFencedError):
+        await deserialize(fenced_bytes, client=client)().append.aio("stale")
+
+    tok = (await exclusive.create_token.aio(access="read")).token
+    restored_tok = pickle.loads(pickle.dumps(Stream.from_token(tok, name="s")))
+    monkeypatch.setattr(_Client, "from_env", AsyncMock(side_effect=AssertionError("token handle must not use client")))
+    assert [e.value async for e in restored_tok.read.aio()] == ["hello", "from-pickle"]
+    with pytest.raises(PermissionDeniedError):
+        await restored_tok.append.aio("nope")
+
+    monkeypatch.setattr(_Client, "from_env", AsyncMock(return_value=synchronizer._translate_in(client)))
+    await Stream.objects.delete.aio("s", client=client)
+    await Stream.from_name("s", create_if_missing=True, client=client).info.aio()
+    with pytest.raises(NotFoundError):
+        await deserialize(fenced_bytes, client=client)().info.aio()
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
