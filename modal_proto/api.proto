@@ -5600,6 +5600,10 @@ message SnapshotWaitResponse {
   SnapshotMetadata metadata = 1;
 }
 
+message SpindleTokenMetricsLogBatchRequest {
+  repeated SpindleTokenMetricsLogRequest records = 1;
+}
+
 message SpindleTokenMetricsLogRequest {
   enum Kind {
     UNSPECIFIED = 0;
@@ -6897,6 +6901,7 @@ service ModalClient {
 
   // Spindle
   rpc SpindleTokenMetricsLog(SpindleTokenMetricsLogRequest) returns (google.protobuf.Empty);
+  rpc SpindleTokenMetricsLogBatch(SpindleTokenMetricsLogBatchRequest) returns (google.protobuf.Empty);
 
   // SX Sandboxes
   rpc SxSandboxCreate(SxSandboxCreateRequest) returns (SxSandboxCreateResponse);

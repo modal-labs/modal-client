@@ -266,6 +266,7 @@ const (
 	ModalClient_SnapshotGet_FullMethodName                            = "/modal.client.ModalClient/SnapshotGet"
 	ModalClient_SnapshotWait_FullMethodName                           = "/modal.client.ModalClient/SnapshotWait"
 	ModalClient_SpindleTokenMetricsLog_FullMethodName                 = "/modal.client.ModalClient/SpindleTokenMetricsLog"
+	ModalClient_SpindleTokenMetricsLogBatch_FullMethodName            = "/modal.client.ModalClient/SpindleTokenMetricsLogBatch"
 	ModalClient_SxSandboxCreate_FullMethodName                        = "/modal.client.ModalClient/SxSandboxCreate"
 	ModalClient_SxSandboxCreateConnectToken_FullMethodName            = "/modal.client.ModalClient/SxSandboxCreateConnectToken"
 	ModalClient_SxSandboxGet_FullMethodName                           = "/modal.client.ModalClient/SxSandboxGet"
@@ -610,6 +611,7 @@ type ModalClientClient interface {
 	SnapshotWait(ctx context.Context, in *SnapshotWaitRequest, opts ...grpc.CallOption) (*SnapshotWaitResponse, error)
 	// Spindle
 	SpindleTokenMetricsLog(ctx context.Context, in *SpindleTokenMetricsLogRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	SpindleTokenMetricsLogBatch(ctx context.Context, in *SpindleTokenMetricsLogBatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// SX Sandboxes
 	SxSandboxCreate(ctx context.Context, in *SxSandboxCreateRequest, opts ...grpc.CallOption) (*SxSandboxCreateResponse, error)
 	SxSandboxCreateConnectToken(ctx context.Context, in *SxSandboxCreateConnectTokenRequest, opts ...grpc.CallOption) (*SxSandboxCreateConnectTokenResponse, error)
@@ -3164,6 +3166,16 @@ func (c *modalClientClient) SpindleTokenMetricsLog(ctx context.Context, in *Spin
 	return out, nil
 }
 
+func (c *modalClientClient) SpindleTokenMetricsLogBatch(ctx context.Context, in *SpindleTokenMetricsLogBatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ModalClient_SpindleTokenMetricsLogBatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *modalClientClient) SxSandboxCreate(ctx context.Context, in *SxSandboxCreateRequest, opts ...grpc.CallOption) (*SxSandboxCreateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SxSandboxCreateResponse)
@@ -4100,6 +4112,7 @@ type ModalClientServer interface {
 	SnapshotWait(context.Context, *SnapshotWaitRequest) (*SnapshotWaitResponse, error)
 	// Spindle
 	SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error)
+	SpindleTokenMetricsLogBatch(context.Context, *SpindleTokenMetricsLogBatchRequest) (*emptypb.Empty, error)
 	// SX Sandboxes
 	SxSandboxCreate(context.Context, *SxSandboxCreateRequest) (*SxSandboxCreateResponse, error)
 	SxSandboxCreateConnectToken(context.Context, *SxSandboxCreateConnectTokenRequest) (*SxSandboxCreateConnectTokenResponse, error)
@@ -4901,6 +4914,9 @@ func (UnimplementedModalClientServer) SnapshotWait(context.Context, *SnapshotWai
 }
 func (UnimplementedModalClientServer) SpindleTokenMetricsLog(context.Context, *SpindleTokenMetricsLogRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method SpindleTokenMetricsLog not implemented")
+}
+func (UnimplementedModalClientServer) SpindleTokenMetricsLogBatch(context.Context, *SpindleTokenMetricsLogBatchRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method SpindleTokenMetricsLogBatch not implemented")
 }
 func (UnimplementedModalClientServer) SxSandboxCreate(context.Context, *SxSandboxCreateRequest) (*SxSandboxCreateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SxSandboxCreate not implemented")
@@ -9376,6 +9392,24 @@ func _ModalClient_SpindleTokenMetricsLog_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ModalClient_SpindleTokenMetricsLogBatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SpindleTokenMetricsLogBatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).SpindleTokenMetricsLogBatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_SpindleTokenMetricsLogBatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).SpindleTokenMetricsLogBatch(ctx, req.(*SpindleTokenMetricsLogBatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ModalClient_SxSandboxCreate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SxSandboxCreateRequest)
 	if err := dec(in); err != nil {
@@ -11423,6 +11457,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SpindleTokenMetricsLog",
 			Handler:    _ModalClient_SpindleTokenMetricsLog_Handler,
+		},
+		{
+			MethodName: "SpindleTokenMetricsLogBatch",
+			Handler:    _ModalClient_SpindleTokenMetricsLogBatch_Handler,
 		},
 		{
 			MethodName: "SxSandboxCreate",
