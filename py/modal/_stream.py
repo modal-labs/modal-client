@@ -151,7 +151,7 @@ class AppendResult:
 
 @dataclass(frozen=True)
 class Entry:
-    """One entry read from a Stream: a value, or the final `seal` entry."""
+    """One entry read from a Stream: an appended value, or the final `seal` entry (with `value=None`)."""
 
     seq: int
     idempotency_key: str
@@ -395,11 +395,14 @@ def _blob_ref(event: dict[str, Any]) -> str | None:
 
 
 def _entry(event: dict[str, Any], blob: bytes | None) -> Entry:
+    idempotency_key = event.get("op_id", "")
+    # Matches dlog's reserved SEAL_OP_ID so user-appended entries with kind="seal" keep their value.
+    value = None if idempotency_key == "dlog:seal" else (event.get("value") if blob is None else json.loads(blob))
     return Entry(
         seq=int(event["seq"]),
-        idempotency_key=event.get("op_id", ""),
+        idempotency_key=idempotency_key,
         kind=event.get("kind", "value"),
-        value=event.get("value") if blob is None else json.loads(blob),
+        value=value,
         ts=_utc(event.get("ts_us", 0)),
     )
 
@@ -1260,10 +1263,14 @@ class _Stream:
         end: int | None = None,
         limit: int | None = None,
         wait: bool = False,
+        include_seal: bool = False,
     ) -> AsyncGenerator[Entry, None]:
         """Iterate over the stream's entries from sequence number `start`, or from its first kept entry,
         stopping before sequence number `end` or after `limit` entries. Reading entries that `trim` dropped
         raises `StreamTrimmedError`, including entries dropped while the read waits or follows.
+
+        The final `seal` entry is omitted unless `include_seal=True`, which a loop of `wait=True` reads
+        needs to see that the stream has ended.
 
         With `wait=True`, a read that finds no entries waits up to 30 seconds for the first one, in a single
         request, and yields nothing if none arrives in that time or the stream is sealed.
@@ -1297,7 +1304,8 @@ class _Stream:
         )
         async with aclosing(entries):
             async for entry in entries:
-                yield entry
+                if include_seal or entry.idempotency_key != "dlog:seal":
+                    yield entry
 
     async def _replay(
         self, start: int | None, stop: int | None, limit: int | None, wait: bool

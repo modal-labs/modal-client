@@ -969,9 +969,16 @@ async def test_bounded_and_waited_reads(client, service, monkeypatch):
     assert [e async for e in stream.read.aio(5, wait=True)] == []
     assert reads() == [{"from_seq": "5", "limit": "1000", "wait": "true"}]
     service.wait_timeout_s = None
+    service.runs["s"]["events"].append({"op_id": "user-seal", "kind": "seal", "value": "kept", "seq": 5, "ts_us": 5})
     await stream.seal.aio()
-    assert [e.kind async for e in stream.read.aio(5, wait=True)] == ["seal"]
-    assert [e async for e in stream.read.aio(6, wait=True)] == []
+    assert [(e.seq, e.value) async for e in stream.read.aio(5, wait=True)] == [(5, "kept")]
+    assert [(e.seq, e.kind, e.value) async for e in stream.read.aio(5, wait=True, include_seal=True)] == [
+        (5, "seal", "kept"),
+        (6, "seal", None),
+    ]
+    assert (await stream.__getitem__.aio(5)).value == "kept"
+    assert (await stream.__getitem__.aio(6)).value is None
+    assert [e async for e in stream.read.aio(7, wait=True)] == []
 
     # A slow read page that keeps delivering chunks past REQUEST_TIMEOUT_S finishes; one silent past it times out.
     monkeypatch.setattr("modal._stream.REQUEST_TIMEOUT_S", 0.5)
@@ -1289,7 +1296,7 @@ async def test_follow_resumes_after_dropped_connection(client, service):
         if entry.value == "c":
             await stream.append.aio("d")
             await stream.seal.aio()
-    assert seen == ["b", "c", "d", {"gen": 1}]
+    assert seen == ["b", "c", "d"]
     follows = [dict(r.query) for r in service.requests if r.query.get("follow") == "true"]
     assert follows == [{"follow": "true", "from_seq": "2"}, {"follow": "true", "from_seq": "3"}]
 
@@ -1308,7 +1315,7 @@ async def test_follow_gives_up_on_repeated_errors(client, service, monkeypatch):
     # Errors between connections that end cleanly do not add up, though together they outlast the deadline.
     service.follow_script = [503, 503, 0] * 15
     await stream.seal.aio()
-    assert [e.kind async for e in stream.read.aio(follow=True)] == ["seal"]
+    assert [e.kind async for e in stream.read.aio(follow=True, include_seal=True)] == ["seal"]
     service.follow_script = [410]
     with pytest.raises(NotFoundError):
         async for _ in stream.read.aio(follow=True):
@@ -1960,7 +1967,7 @@ async def test_access_tokens(client, service, monkeypatch):
         with pytest.raises(InvalidError, match="non-empty string"):
             Stream.from_token(token, name="s")  # type: ignore[arg-type]
     assert await writer.seal.aio() == 3
-    assert [e.seq async for e in reader.read.aio(follow=True)] == [1, 2, 3]
+    assert [e.seq async for e in reader.read.aio(follow=True)] == [1, 2]
 
     await stream.trim.aio(until=2)
     tagger = Stream.from_token((await stream.create_token.aio(access="write_metadata")).token, name="s")
@@ -2023,7 +2030,7 @@ async def test_sandbox_bound_token_refreshes(client, service, sandbox, monkeypat
     current = service.requests[-1].headers["Authorization"].removeprefix("Bearer ")
     service.tokens[current]["expires_at"] = 0
     await stream.seal.aio()
-    assert [e.seq async for e in handle.read.aio(follow=True)] == [1, 2, 3, 4]
+    assert [e.seq async for e in handle.read.aio(follow=True)] == [1, 2, 3]
     assert len(service.refreshes) == 3
 
     # Requests that find the token expired together share one refresh.
@@ -2113,7 +2120,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
     # Refs other than uploads are left as they are.
     service.runs["s"]["events"].append({"op_id": "k", "kind": "value", "ref": "sha256:" + "0" * 64, "seq": 5})
     await stream.seal.aio()
-    assert [e.value async for e in stream.read.aio(follow=True)] == [inline, large, big, exact, None, {"gen": 1}]
+    assert [e.value async for e in stream.read.aio(follow=True)] == [inline, large, big, exact, None]
 
     monkeypatch.setattr("modal._stream.MAX_BLOB_BYTES", MAX_VALUE_BYTES * 2)
     with pytest.raises(InvalidError, match=f"limited to {MAX_VALUE_BYTES * 2} bytes"):
