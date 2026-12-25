@@ -185,16 +185,17 @@ class _DictV2:
             self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
         return {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
 
-    async def put(self, key: Any, value: Any, *, if_version: int | None = None, lock: _LockGrant | None = None) -> None:
+    async def put(self, key: Any, value: Any, *, if_version: int | None = None, lock: _LockGrant | None = None) -> int:
         val_b64 = base64.b64encode(serialize(value)).decode()
-        await self._mutate("put", key, if_version=if_version, lock=lock, value_b64=val_b64)
+        data = await self._mutate("put", key, if_version=if_version, lock=lock, value_b64=val_b64)
+        return int(json.loads(data)["version"])
 
     async def delete(self, key: Any, *, if_version: int | None = None, lock: _LockGrant | None = None) -> None:
         await self._mutate("delete", key, if_version=if_version, lock=lock)
 
     async def _mutate(
         self, route: str, key: Any, *, if_version: int | None = None, lock: _LockGrant | None = None, **extra: Any
-    ) -> None:
+    ) -> bytes:
         body = {
             "key_b64": self._key_b64(key),
             "op_id": secrets.randbits(63) or 1,
@@ -202,7 +203,8 @@ class _DictV2:
             "lock": _lock_dict(lock),
             **extra,
         }
-        await self._call(route, body)
+        data, _ = await self._call(route, body)
+        return data
 
     async def get(self, key: Any, default: Any = None) -> Any:
         entry = await self.get_entry(key)

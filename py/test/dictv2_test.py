@@ -20,7 +20,7 @@ _json = aiohttp.web.json_response
 
 class FakeKvq:
     def __init__(self):
-        self.entries, self.locks, self.bodies, self.requests, self.statuses = {}, {}, [], [], []
+        self.entries, self.locks, self.bodies, self.requests, self.statuses, self.seq = {}, {}, [], [], [], 0
 
     async def route(self, request: aiohttp.web.Request) -> aiohttp.web.Response:
         body, tail = await request.json(), request.match_info["tail"]
@@ -61,9 +61,10 @@ class FakeKvq:
             return _json({"error": "conflict", "code": "conflict"}, status=409)
         if tail == "delete":
             self.entries.pop(key, None)
-        else:
-            self.entries[key] = (current + 1, base64.b64decode(body["value_b64"]))
-        return _json({"ok": True})
+            return _json({"ok": True})
+        self.seq += 1
+        self.entries[key] = (self.seq, base64.b64decode(body["value_b64"]))
+        return _json({"ok": True, "version": self.seq})
 
 
 @pytest_asyncio.fixture
@@ -83,17 +84,18 @@ async def test_put_get_cas_and_lock(client, service):
         entry = d.get_entry((1, "k"))
         assert (entry.version, entry.value) == (1, {"n": 1}) and d[(1, "k")] == {"n": 1}
         pytest.raises(ConflictError, d.put, (1, "k"), 2, if_version=0)
-        d.put((1, "k"), 2, if_version=1)
-        assert d.get_entry((1, "k")).version == 2
-        pytest.raises(ConflictError, d.delete, (1, "k"), if_version=1)
-        d.delete((1, "k"), if_version=2)
+        v2 = d.put((1, "k"), 2, if_version=entry.version)
+        v3 = d.put((1, "k"), 3, if_version=v2)
+        assert v3 > v2 > entry.version and d.get_entry((1, "k")).version == v3
+        pytest.raises(ConflictError, d.delete, (1, "k"), if_version=v2)
+        d.delete((1, "k"), if_version=v3)
         d["a"] = 1
         del d["a"]
         assert d.get_entry((1, "k")) is None
         u = "alice"
-        d.put((u, u), 1)
+        vu = d.put((u, u), 1)
         same = tuple(json.loads('["alice", "alice"]'))
-        assert d.get(same) == 1 and d.get_entry(same).version == 1
+        assert d.get(same) == 1 and d.get_entry(same).version == vu
         with d.lock(same):
             with pytest.raises(ConflictError), d.lock((u, u), wait_ms=5):
                 pass
