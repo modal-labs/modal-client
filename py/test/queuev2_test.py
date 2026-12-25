@@ -2,12 +2,13 @@
 import base64
 import pickle
 import pytest
+from unittest.mock import patch
 
 import aiohttp.web
 import pytest_asyncio
 
 from modal._queuev2 import QueueV2
-from modal._utils.http_utils import run_temporary_http_server
+from modal._utils.http_utils import ClientSessionRegistry, run_temporary_http_server
 from modal.exception import (
     AuthError,
     ClientClosed,
@@ -105,6 +106,8 @@ async def test_lease_settle_and_poison_pill(client, servicer, service):
         _ = poison.value
     await poison.ack.aio()
     assert not service.ready and not service.leased
+    with patch.object(ClientSessionRegistry.get_session(), "post", side_effect=AssertionError("used shared session")):
+        assert await queue.get.aio(wait_ms=5) is None
     for path, headers, _ in service.requests:
         assert path.startswith("/v1/queues/jobs/") and headers["x-kvq-environment"] == "dev"
         assert headers["Authorization"] == f"Bearer {servicer.auth_token}"

@@ -791,11 +791,13 @@ class _Stream:
         timeout: float = REQUEST_TIMEOUT_S,
         admit: Callable[[int | None], Awaitable[bool]] | None = None,
         read_idle_timeout: float | None = None,
+        unbounded: bool = False,
     ) -> tuple[bytes, Mapping[str, str]]:
         """One request to the streams service, or to an absolute `path`, retried on transient failures until
         `RETRY_DEADLINE_S` passes, if `retry`, and once with a refreshed token if its token has expired.
         `headers` replaces the handle's credentials. `admit` sees the response's Content-Length before its body is
-        read; when it returns False the response is closed unread and `_Deferred` is raised."""
+        read; when it returns False the response is closed unread and `_Deferred` is raised. `unbounded` sends a request
+        that the service holds open on the session without a connection limit."""
         import aiohttp
 
         client_timeout = (
@@ -810,7 +812,7 @@ class _Stream:
             sent = headers if headers is not None else await self._headers()
             token = self._token
             try:
-                async with ClientSessionRegistry.get_session().request(
+                async with ClientSessionRegistry.get_session(unbounded=unbounded).request(
                     method,
                     path if "://" in path else _service_url() + path,
                     json=body,
@@ -1325,6 +1327,7 @@ class _Stream:
                 f"{self._path}/events",
                 params=params,
                 read_idle_timeout=WAITED_READ_TIMEOUT_S if wait else REQUEST_TIMEOUT_S,
+                unbounded=wait,
             )
 
         # Only the first page waits; the rest of the range is read as far as it has been written.
@@ -1426,7 +1429,7 @@ class _Stream:
             headers = await self._headers()
             token = self._token
             try:
-                async with ClientSessionRegistry.get_session().get(
+                async with ClientSessionRegistry.get_session(unbounded=True).get(
                     _service_url() + self._path + "/events",
                     params=params,
                     headers=headers,

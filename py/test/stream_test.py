@@ -938,7 +938,8 @@ async def test_bounded_and_waited_reads(client, service, monkeypatch):
         assert [e.value async for e in stream.read.aio(start, end=end, limit=limit)] == values
     assert reads()[1:] == [{"from_seq": "1", "limit": "1000", "to_seq": str(to_seq)} for to_seq in (2, 2, 1, 5)]
     # A bounded follow ends at its bound though the stream is not sealed.
-    assert [e.value async for e in stream.read.aio(2, limit=2, follow=True)] == ["b", "c"]
+    with patch.object(ClientSessionRegistry.get_session(), "get", side_effect=AssertionError("used shared session")):
+        assert [e.value async for e in stream.read.aio(2, limit=2, follow=True)] == ["b", "c"]
     with pytest.raises(InvalidError):
         [e async for e in stream.read.aio(limit=0)]
     with pytest.raises(InvalidError):
@@ -950,7 +951,7 @@ async def test_bounded_and_waited_reads(client, service, monkeypatch):
     async def waited_read():
         return [e.value async for e in stream.read.aio(4, limit=16, wait=True)]
 
-    session = ClientSessionRegistry.get_session()
+    session = ClientSessionRegistry.get_session(unbounded=True)
     with patch.object(session, "request", wraps=session.request) as request:
         reader = asyncio.create_task(waited_read())
         await service.read_waiting.wait()
@@ -1008,7 +1009,7 @@ async def test_replay_prefetch(monkeypatch, outcome):
     stream = _stream._Stream.from_token("token", name="s")
     started, cancelled = asyncio.Event(), asyncio.Event()
 
-    async def fetch(method, path, *, params, read_idle_timeout):
+    async def fetch(method, path, *, params, read_idle_timeout, unbounded):
         if "from_seq" not in params:
             return b'{"seq":1}\n{"seq":2}\n', {"x-dlog-head-seq": "3", "x-dlog-next-seq": "3"}
         assert not started.is_set()

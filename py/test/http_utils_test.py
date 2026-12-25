@@ -10,8 +10,9 @@ import weakref
 from contextlib import nullcontext
 
 import certifi
-from aiohttp import ClientConnectorCertificateError, web
+from aiohttp import ClientConnectorCertificateError, ClientTimeout, web
 
+from modal._utils import http_utils
 from modal._utils.async_utils import _shutdown_tasks
 from modal._utils.http_utils import ClientSessionRegistry, _http_client_with_tls, run_temporary_http_server
 from modal._utils.ssl_utils import SANDBOX_EGRESS_CA_CERT_FILE_ENV, create_client_ssl_context
@@ -94,21 +95,66 @@ def test_invalid_ca_file_keeps_bundled_roots(tmp_path, monkeypatch, caplog, file
     assert warnings[1].startswith(f"Ignoring MODAL_EXTRA_CA_CERT_DIR={str(ca_dir)!r}: ")
 
 
-@pytest.mark.parametrize("explicit_close", [False, True])
-def test_session_registry_releases_loop(explicit_close, monkeypatch):
-    monkeypatch.setattr(ClientSessionRegistry, "_client_session_active", False)
-    if hasattr(ClientSessionRegistry, "_client_session"):
-        monkeypatch.setattr(ClientSessionRegistry, "_client_session", None)
-    monkeypatch.setattr(ClientSessionRegistry, "_shutdown_unregister", None)
+@pytest.fixture
+def empty_session_registry(monkeypatch):
+    for slot in (ClientSessionRegistry, http_utils._UnboundedSession):
+        monkeypatch.setattr(slot, "_client_session_active", False)
+        if hasattr(slot, "_client_session"):
+            monkeypatch.setattr(slot, "_client_session", None)
+        monkeypatch.setattr(slot, "_shutdown_unregister", None)
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_proxy", [False, True])
+async def test_held_requests_do_not_block_others(empty_session_registry, monkeypatch, use_proxy):
+    async def serve(reader, writer):
+        request = await reader.readuntil(b"\r\n\r\n")
+        assert request.startswith(b"CONNECT ") == use_proxy
+        if use_proxy:
+            writer.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            request = await reader.readuntil(b"\r\n\r\n")
+        if b" /held " in request:
+            await barrier.wait()  # Every held request has arrived.
+            await barrier.wait()  # The test lets them finish.
+        writer.write(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+        writer.close()
+
+    async def fetch(path, unbounded, timeout=None):
+        session = ClientSessionRegistry.get_session(unbounded=unbounded)
+        async with session.get(host + path, timeout=ClientTimeout(total=timeout)) as response:
+            return response.status
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0, backlog=128)
+    host = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    monkeypatch.setenv("MODAL_DISABLE_API_PROXY", "" if use_proxy else "1")
+    monkeypatch.setenv("https_proxy", host)
+    async with asyncio.timeout(10):
+        for unbounded, num_held in [(True, 101), (False, 100)]:
+            barrier = asyncio.Barrier(num_held + 1)
+            held = [asyncio.create_task(fetch("/held", unbounded)) for _ in range(num_held)]
+            await barrier.wait()
+            assert await fetch("/", unbounded=True) == 204
+            # 100 held requests use every connection the shared session allows.
+            with nullcontext() if unbounded else pytest.raises(TimeoutError):
+                assert await fetch("/", unbounded=False, timeout=5 if unbounded else 0.1) == 204
+            await barrier.wait()
+            assert await asyncio.gather(*held) == [204] * num_held
+    await ClientSessionRegistry.close_session()
+    await ClientSessionRegistry.close_session(unbounded=True)
+    server.close()
+
+
+@pytest.mark.parametrize("unbounded", [False, True])
+@pytest.mark.parametrize("explicit_close", [False, True])
+def test_session_registry_releases_loop(explicit_close, unbounded, empty_session_registry):
     async def cycle():
-        session = ClientSessionRegistry.get_session()
-        assert ClientSessionRegistry.get_session() is session
+        session = ClientSessionRegistry.get_session(unbounded=unbounded)
+        assert ClientSessionRegistry.get_session(unbounded=unbounded) is session
         refs = [weakref.ref(session), weakref.ref(asyncio.get_running_loop())]
         await asyncio.sleep(0)
         if explicit_close:
-            await ClientSessionRegistry.close_session()
-            await ClientSessionRegistry.close_session()
+            await ClientSessionRegistry.close_session(unbounded=unbounded)
+            await ClientSessionRegistry.close_session(unbounded=unbounded)
             assert session.closed
         return refs
 
@@ -123,11 +169,12 @@ def test_session_registry_releases_loop(explicit_close, monkeypatch):
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="os.fork is not available on this platform")
 @pytest.mark.asyncio
-async def test_session_registry_resets_after_fork():
-    script = """import asyncio, os, sys, weakref
+@pytest.mark.parametrize("unbounded", [False, True])
+async def test_session_registry_resets_after_fork(unbounded):
+    script = f"""import asyncio, os, sys, weakref
 from modal._utils.http_utils import ClientSessionRegistry
 async def fetch():
-    s = ClientSessionRegistry.get_session()
+    s = ClientSessionRegistry.get_session(unbounded={unbounded})
     async with s.get(sys.argv[1]) as r:
         assert await r.text() == "ok"
     return weakref.ref(s)

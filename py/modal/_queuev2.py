@@ -192,7 +192,7 @@ class _QueueV2:
                 rem_ms, req_body = max(wait_ms, 0), body
             timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S + rem_ms / 1000)
             try:
-                async with ClientSessionRegistry.get_session().post(
+                async with ClientSessionRegistry.get_session(unbounded=wait_ms > 0).post(
                     url, json=req_body, headers=await self._headers(), timeout=timeout
                 ) as resp:
                     data = await resp.read()
