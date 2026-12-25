@@ -82,6 +82,7 @@ class _QueueV2Message:
         attempt: int,
         value: Any,
         decode_error: DeserializationError | None = None,
+        lease_deadline_ms: int = 0,
     ):
         """mdmd:hidden"""
         self._queue = queue
@@ -91,6 +92,7 @@ class _QueueV2Message:
         self._attempt = attempt
         self._value = synchronizer._translate_out(value)
         self._decode_error = decode_error
+        self._lease_deadline_ms = lease_deadline_ms
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
@@ -102,6 +104,7 @@ class _QueueV2Message:
             self._attempt,
             self._value,
             self._decode_error,
+            self._lease_deadline_ms,
         )
         return QueueV2Message, args
 
@@ -118,6 +121,11 @@ class _QueueV2Message:
         return self._attempt
 
     @property
+    def lasts_ms(self) -> int:
+        """Milliseconds until the lease ends by the local clock, 0 once it has expired or been settled."""
+        return max(0, self._lease_deadline_ms - time.time_ns() // 1_000_000)
+
+    @property
     @synchronizer.no_io_translation  # Translation copies lists and dicts, so changes to them would be lost.
     def value(self) -> Any:
         if self._decode_error is not None:
@@ -127,16 +135,19 @@ class _QueueV2Message:
     async def ack(self) -> None:
         """Remove the value from the queue. Raises `ConflictError` if its lease has ended."""
         await self._queue._settle(self._item, self._receipt_id, self._consumer_op_id, action="ack")
+        self._lease_deadline_ms = 0
 
     async def nack(self, *, delay_ms: int = 0) -> None:
         """Redeliver the value after `delay_ms`. Raises `ConflictError` if its lease has ended."""
         await self._queue._settle(self._item, self._receipt_id, self._consumer_op_id, action="nack", delay_ms=delay_ms)
+        self._lease_deadline_ms = 0
 
     async def extend(self, *, lease_ms: int = 30_000) -> None:
         """Extend the lease for `lease_ms`. Raises `ConflictError` if it has ended."""
-        await self._queue._settle(
+        sent_ms = await self._queue._settle(
             self._item, self._receipt_id, self._consumer_op_id, action="extend", lease_ms=lease_ms
         )
+        self._lease_deadline_ms = max(self._lease_deadline_ms, sent_ms + lease_ms)
 
 
 class _QueueV2:
@@ -175,7 +186,8 @@ class _QueueV2:
             self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
         return {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
 
-    async def _call(self, operation: str, body: dict[str, Any], *, wait_ms: int = 0) -> dict[str, Any]:
+    async def _call(self, operation: str, body: dict[str, Any], *, wait_ms: int = 0) -> tuple[dict[str, Any], int]:
+        """Returns the answer and the wall-clock time in milliseconds at which the answered request was sent."""
         import aiohttp
 
         url = f"{_service_url()}{self._path}/{operation}"
@@ -192,12 +204,14 @@ class _QueueV2:
                 rem_ms, req_body = max(wait_ms, 0), body
             timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S + rem_ms / 1000)
             try:
+                headers = await self._headers()
+                sent_ms = time.time_ns() // 1_000_000
                 async with ClientSessionRegistry.get_session(unbounded=wait_ms > 0).post(
-                    url, json=req_body, headers=await self._headers(), timeout=timeout
+                    url, json=req_body, headers=headers, timeout=timeout
                 ) as resp:
                     data = await resp.read()
                     if resp.status == 200:
-                        return json.loads(data)
+                        return json.loads(data), sent_ms
                     raise _error_for(resp.status, data, self._name)
             except (TimeoutError, aiohttp.ClientError, _Transient) as exc:
                 delay = min(RETRY_BASE_DELAY_S * 2 ** (attempt - 1), RETRY_MAX_DELAY_S)
@@ -216,7 +230,8 @@ class _QueueV2:
     async def get(self, *, lease_ms: int = 30_000, wait_ms: int = 0) -> _QueueV2Message | None:
         check_pickle_allowed("QueueV2.get")
         op_id = secrets.randbits(63) or 1
-        out = await self._call("dequeue", {"lease_ms": lease_ms, "wait_ms": wait_ms, "op_id": op_id}, wait_ms=wait_ms)
+        body = {"lease_ms": lease_ms, "wait_ms": wait_ms, "op_id": op_id}
+        out, sent_ms = await self._call("dequeue", body, wait_ms=wait_ms)
         if not out["delivered"]:
             return None
         value, decode_error = None, None
@@ -224,10 +239,16 @@ class _QueueV2:
             value = deserialize(base64.b64decode(out["payload_b64"]), self._client)
         except DeserializationError as exc:
             decode_error = exc
-        return _QueueV2Message(self, out["item"], out["receipt_id"], op_id, out["attempt"], value, decode_error)
+        # `lasts_ms` counts from when the request arrived, so adding it to the send time never overstates the lease.
+        lease_deadline_ms = sent_ms + out["lasts_ms"]
+        return _QueueV2Message(
+            self, out["item"], out["receipt_id"], op_id, out["attempt"], value, decode_error, lease_deadline_ms
+        )
 
-    async def _settle(self, item: int, receipt_id: int, consumer_op_id: int, **how: Any) -> None:
-        await self._call("settle", {"item": item, "receipt_id": receipt_id, "op_id": consumer_op_id, **how})
+    async def _settle(self, item: int, receipt_id: int, consumer_op_id: int, **how: Any) -> int:
+        body = {"item": item, "receipt_id": receipt_id, "op_id": consumer_op_id, **how}
+        _, sent_ms = await self._call("settle", body)
+        return sent_ms
 
 
 QueueV2Message = synchronize_api(_QueueV2Message, target_module=__name__)

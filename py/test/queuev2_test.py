@@ -2,6 +2,7 @@
 import base64
 import pickle
 import pytest
+import time
 from unittest.mock import patch
 
 import aiohttp.web
@@ -21,6 +22,7 @@ from modal.exception import (
 )
 
 pytestmark = pytest.mark.asyncio
+LEASE_MS, LAG_MS = 10_000, 3_500
 
 
 class FakeQueueService:
@@ -33,6 +35,9 @@ class FakeQueueService:
         self.leased: dict[int, tuple[int, dict]] = {}
         self.applied: dict[int, dict] = {}
         self.statuses: list[int] = []
+        # The service's clock, and how long each answer takes to reach the client.
+        self.now_ms, self.lag_ms = 0, 0
+        self.lease_ends: dict[int, int] = {}
         self.app = aiohttp.web.Application()
         self.app.router.add_post("/v1/queues/{name}/{operation}", self.handle)
 
@@ -40,6 +45,7 @@ class FakeQueueService:
         body, status = await request.json(), self.statuses.pop(0) if self.statuses else 200
         self.requests.append((request.path, dict(request.headers), body))
         answer = getattr(self, request.match_info["operation"])(body) if status in (200, 503, 0) else None
+        self.now_ms += self.lag_ms
         if status == 200:
             return aiohttp.web.json_response(answer)
         if status == 0:
@@ -54,16 +60,20 @@ class FakeQueueService:
 
     def dequeue(self, body):
         if body["op_id"] in self.applied:
-            return self.applied[body["op_id"]]
+            return self.delivery(body["op_id"])
         if not self.ready:
             return {"delivered": False}
         message = self.ready.pop(0)
         message["attempt"] += 1
         receipt_id = (1 << 64) + len(self.requests)
         self.leased[receipt_id] = (body["op_id"], message)
-        resp = {"delivered": True, "receipt_id": receipt_id, "lasts_ms": body["lease_ms"] - 1, **message}
-        self.applied[body["op_id"]] = resp
-        return resp
+        self.lease_ends[body["op_id"]] = self.now_ms + body["lease_ms"]
+        self.applied[body["op_id"]] = {"delivered": True, "receipt_id": receipt_id, **message}
+        return self.delivery(body["op_id"])
+
+    def delivery(self, op_id):
+        # As in KVQ, a lease is counted from when the request arrives, so a repeated request reports less of it.
+        return {**self.applied[op_id], "lasts_ms": self.lease_ends[op_id] - self.now_ms - 1}
 
     def settle(self, body):
         entry = self.leased.get(body["receipt_id"])
@@ -93,6 +103,7 @@ async def test_lease_settle_and_poison_pill(client, servicer, service):
     assert (first.value, first.item, first.attempt) == ({"id": 1, "seen": True}, 1, 1)
     await first.extend.aio(lease_ms=60_000)
     await first.nack.aio(delay_ms=0)
+    assert first.lasts_ms == 0
     second = await queue.get.aio()
     assert (second.item, second.attempt) == (1, 2)
     with pytest.raises(ConflictError, match="stale receipt"):
@@ -105,6 +116,7 @@ async def test_lease_settle_and_poison_pill(client, servicer, service):
     with pytest.raises(DeserializationError):
         _ = poison.value
     await poison.ack.aio()
+    assert poison.lasts_ms == 0
     assert not service.ready and not service.leased
     with patch.object(ClientSessionRegistry.get_session(), "post", side_effect=AssertionError("used shared session")):
         assert await queue.get.aio(wait_ms=5) is None
@@ -131,6 +143,24 @@ async def test_retries_and_default_env(client, service, monkeypatch):
             await queue.put.aio("b")
 
 
+async def test_lease_time_left(client, service, monkeypatch):
+    # The client reads the service's clock, and every answer takes LAG_MS to arrive.
+    monkeypatch.setattr(time, "time_ns", lambda: service.now_ms * 1_000_000)
+    service.lag_ms = LAG_MS
+    queue = QueueV2.from_name("jobs", environment_name="dev", client=client)
+    await queue.put.aio("a")
+    # The first answer is lost, so the retry finds the lease already running.
+    service.statuses = [0]
+    msg = await queue.get.aio(lease_ms=LEASE_MS)
+    assert msg.lasts_ms == LEASE_MS - 1 - 2 * LAG_MS
+    await msg.extend.aio(lease_ms=60_000)
+    assert msg.lasts_ms == 60_000 - LAG_MS
+    await msg.extend.aio(lease_ms=1_000)
+    assert pickle.loads(pickle.dumps(msg)).lasts_ms == msg.lasts_ms == 60_000 - 2 * LAG_MS
+    service.now_ms += 60_000
+    assert msg.lasts_ms == 0
+
+
 async def test_refusals_validation_and_pickle(client, servicer, credentials, service, set_env_client, monkeypatch):
     queue = QueueV2.from_name("jobs", environment_name="dev", client=client)
     errors = {400: InvalidError, 401: AuthError, 403: PermissionDeniedError, 404: NotFoundError, 413: InvalidError}
@@ -155,6 +185,12 @@ async def test_refusals_validation_and_pickle(client, servicer, credentials, ser
     assert (message.value, message.attempt) == ({"k": 1, "seen": True}, 1)
     await message.ack.aio()
     assert await restored.get.aio() is None and not service.leased
+    # Pickled by SDK 1.7.2.dev9, whose messages carry no lease deadline.
+    old = pickle.loads(
+        b"\x80\x04\x8c\x0emodal._queuev2\x94\x8c\x0eQueueV2Message\x93(h\x00\x8c\x07QueueV2\x93\x8c\x04jobs\x8c\x03dev"
+        b"N\x87RK\x01K\x02K\x03K\x01\x8c\x01aNtR."
+    )
+    assert (old.value, old.lasts_ms) == ("a", 0)
     for bad_url in ("https://evil.example.com", "https://modal-labs-attacker--x.modal.run"):
         monkeypatch.setenv("MODAL_KVQ_URL", bad_url)
         with pytest.raises(InvalidError, match="MODAL_KVQ_URL"):
