@@ -1995,6 +1995,17 @@ def work():
     for i in range(20):
         writer.append(i)
 """
+EXIT_FIRST_PLAIN_APPEND_FROM_WORKER = """
+import threading
+pool_stopped = threading.Event()
+threading._register_atexit(pool_stopped.set)
+from modal._stream import Stream
+stream = Stream.from_name("s", create_if_missing=True)
+def work():
+    pool_stopped.wait()
+    for i in range(20):
+        stream.append(i)
+"""
 
 
 @pytest.mark.parametrize(
@@ -2004,6 +2015,7 @@ def work():
         pytest.param(EXIT_WORKER + "threading.Thread(target=work).start()", id="thread"),
         pytest.param(EXIT_WORKER + "concurrent.futures.ThreadPoolExecutor().submit(work)", id="pool"),
         pytest.param(EXIT_FIRST_REQUEST_FROM_WORKER + "threading.Thread(target=work).start()", id="first-request"),
+        pytest.param(EXIT_FIRST_PLAIN_APPEND_FROM_WORKER + "threading.Thread(target=work).start()", id="plain-append"),
     ],
 )
 @pytest.mark.asyncio

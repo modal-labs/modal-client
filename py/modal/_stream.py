@@ -835,6 +835,7 @@ class _Stream:
         deadline = time.monotonic() + RETRY_DEADLINE_S
         attempt, renewed = 0, False
         while True:
+            _resolve_on_daemon_threads()
             attempt += 1
             sent = headers if headers is not None else await self._headers()
             token = self._token
@@ -1519,6 +1520,7 @@ class _Stream:
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=REQUEST_TIMEOUT_S, sock_read=FOLLOW_IDLE_TIMEOUT_S)
         failures, deadline, renewed = 0, 0.0, False
         while True:
+            _resolve_on_daemon_threads()
             params: dict[str, Any] = {"follow": "true", "from_seq": start}
             headers = await self._headers()
             token = self._token
@@ -1710,6 +1712,25 @@ def _finish_open_writers(
     # a writer that times out return its own count of what is left.
     concurrent.futures.wait([future for _, future in finishing], timeout=timeout + 1)
     return finishing
+
+
+def _resolve_on_daemon_threads() -> None:
+    """Make the running loop resolve hostnames on daemon threads once CPython has stopped its thread pool."""
+    loop = asyncio.get_running_loop()
+    if "getaddrinfo" in vars(loop):
+        return
+    on_thread_pool = loop.getaddrinfo
+
+    async def getaddrinfo(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return await on_thread_pool(*args, **kwargs)
+        except RuntimeError:
+            # The pool refuses work once CPython starts shutting down; another RuntimeError is a real failure.
+            if not concurrent.futures.thread._shutdown:
+                raise
+        return await _getaddrinfo_on_daemon_thread(*args, **kwargs)
+
+    loop.getaddrinfo = getaddrinfo  # type: ignore[method-assign]
 
 
 async def _getaddrinfo_on_daemon_thread(*args: Any, **kwargs: Any) -> Any:
