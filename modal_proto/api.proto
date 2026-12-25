@@ -2095,6 +2095,15 @@ message EndpointStopRequest {
 
 message EndpointStopResponse {}
 
+message EnvironmentAuthTokenGetRequest {
+  // Empty resolves the workspace's default environment.
+  string environment_name = 1;
+}
+
+message EnvironmentAuthTokenGetResponse {
+  string token = 1;
+}
+
 message EnvironmentBillingSummaryRequest {
   // all query intervals are implicitly one month long (to line up with billing cycles)
   google.protobuf.Timestamp start_timestamp = 1;
@@ -6699,6 +6708,7 @@ service ModalClient {
   rpc EndpointStop(EndpointStopRequest) returns (EndpointStopResponse);
 
   // Environments
+  rpc EnvironmentAuthTokenGet(EnvironmentAuthTokenGetRequest) returns (EnvironmentAuthTokenGetResponse);
   rpc EnvironmentBillingSummary(EnvironmentBillingSummaryRequest) returns (EnvironmentBillingSummaryResponse);
   rpc EnvironmentCreate(EnvironmentCreateRequest) returns (google.protobuf.Empty);
   rpc EnvironmentDelete(EnvironmentDeleteRequest) returns (google.protobuf.Empty);

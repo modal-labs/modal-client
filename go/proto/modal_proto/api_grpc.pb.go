@@ -103,6 +103,7 @@ const (
 	ModalClient_EndpointGetLifecycle_FullMethodName                   = "/modal.client.ModalClient/EndpointGetLifecycle"
 	ModalClient_EndpointList_FullMethodName                           = "/modal.client.ModalClient/EndpointList"
 	ModalClient_EndpointStop_FullMethodName                           = "/modal.client.ModalClient/EndpointStop"
+	ModalClient_EnvironmentAuthTokenGet_FullMethodName                = "/modal.client.ModalClient/EnvironmentAuthTokenGet"
 	ModalClient_EnvironmentBillingSummary_FullMethodName              = "/modal.client.ModalClient/EnvironmentBillingSummary"
 	ModalClient_EnvironmentCreate_FullMethodName                      = "/modal.client.ModalClient/EnvironmentCreate"
 	ModalClient_EnvironmentDelete_FullMethodName                      = "/modal.client.ModalClient/EnvironmentDelete"
@@ -428,6 +429,7 @@ type ModalClientClient interface {
 	EndpointList(ctx context.Context, in *EndpointListRequest, opts ...grpc.CallOption) (*EndpointListResponse, error)
 	EndpointStop(ctx context.Context, in *EndpointStopRequest, opts ...grpc.CallOption) (*EndpointStopResponse, error)
 	// Environments
+	EnvironmentAuthTokenGet(ctx context.Context, in *EnvironmentAuthTokenGetRequest, opts ...grpc.CallOption) (*EnvironmentAuthTokenGetResponse, error)
 	EnvironmentBillingSummary(ctx context.Context, in *EnvironmentBillingSummaryRequest, opts ...grpc.CallOption) (*EnvironmentBillingSummaryResponse, error)
 	EnvironmentCreate(ctx context.Context, in *EnvironmentCreateRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	EnvironmentDelete(ctx context.Context, in *EnvironmentDeleteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -1485,6 +1487,16 @@ func (c *modalClientClient) EndpointStop(ctx context.Context, in *EndpointStopRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EndpointStopResponse)
 	err := c.cc.Invoke(ctx, ModalClient_EndpointStop_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *modalClientClient) EnvironmentAuthTokenGet(ctx context.Context, in *EnvironmentAuthTokenGetRequest, opts ...grpc.CallOption) (*EnvironmentAuthTokenGetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EnvironmentAuthTokenGetResponse)
+	err := c.cc.Invoke(ctx, ModalClient_EnvironmentAuthTokenGet_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3929,6 +3941,7 @@ type ModalClientServer interface {
 	EndpointList(context.Context, *EndpointListRequest) (*EndpointListResponse, error)
 	EndpointStop(context.Context, *EndpointStopRequest) (*EndpointStopResponse, error)
 	// Environments
+	EnvironmentAuthTokenGet(context.Context, *EnvironmentAuthTokenGetRequest) (*EnvironmentAuthTokenGetResponse, error)
 	EnvironmentBillingSummary(context.Context, *EnvironmentBillingSummaryRequest) (*EnvironmentBillingSummaryResponse, error)
 	EnvironmentCreate(context.Context, *EnvironmentCreateRequest) (*emptypb.Empty, error)
 	EnvironmentDelete(context.Context, *EnvironmentDeleteRequest) (*emptypb.Empty, error)
@@ -4425,6 +4438,9 @@ func (UnimplementedModalClientServer) EndpointList(context.Context, *EndpointLis
 }
 func (UnimplementedModalClientServer) EndpointStop(context.Context, *EndpointStopRequest) (*EndpointStopResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EndpointStop not implemented")
+}
+func (UnimplementedModalClientServer) EnvironmentAuthTokenGet(context.Context, *EnvironmentAuthTokenGetRequest) (*EnvironmentAuthTokenGetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EnvironmentAuthTokenGet not implemented")
 }
 func (UnimplementedModalClientServer) EnvironmentBillingSummary(context.Context, *EnvironmentBillingSummaryRequest) (*EnvironmentBillingSummaryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EnvironmentBillingSummary not implemented")
@@ -6489,6 +6505,24 @@ func _ModalClient_EndpointStop_Handler(srv interface{}, ctx context.Context, dec
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ModalClientServer).EndpointStop(ctx, req.(*EndpointStopRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ModalClient_EnvironmentAuthTokenGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EnvironmentAuthTokenGetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ModalClientServer).EnvironmentAuthTokenGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ModalClient_EnvironmentAuthTokenGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ModalClientServer).EnvironmentAuthTokenGet(ctx, req.(*EnvironmentAuthTokenGetRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -10825,6 +10859,10 @@ var ModalClient_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EndpointStop",
 			Handler:    _ModalClient_EndpointStop_Handler,
+		},
+		{
+			MethodName: "EnvironmentAuthTokenGet",
+			Handler:    _ModalClient_EnvironmentAuthTokenGet_Handler,
 		},
 		{
 			MethodName: "EnvironmentBillingSummary",
