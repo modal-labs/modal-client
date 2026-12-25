@@ -12,8 +12,9 @@ from modal._utils.http_utils import run_temporary_http_server
 from modal._workflow import Workflow, WorkflowCancelledError, WorkflowFailedError, WorkflowRunInfo
 
 OUTPUT = {"answer": 42}
-INFO = WorkflowRunInfo("r1", "wf", "completed", "us-east", 1000, OUTPUT, None, 2)
-RUN_PATH = "/v1/runs/r1"
+RUN_ID = "rn-us-east_01JFM2Q8R4K7P9V3X6Z8B1N4M2"
+INFO = WorkflowRunInfo(RUN_ID, "wf", "completed", "us-east", 1000, OUTPUT, None, 2)
+RUN_PATH = f"/v1/runs/{RUN_ID}"
 _json = aiohttp.web.json_response
 
 
@@ -21,7 +22,7 @@ _json = aiohttp.web.json_response
 async def service(monkeypatch):
     state: dict[str, Any] = {"states": ["completed"], "script": {}, "requests": [], "bodies": [], "error": None}
     run: dict[str, Any] = {
-        **dict(run_id="r1", workflow="wf", state="completed", region="us-east", created_at_ms=1000),
+        **dict(run_id=RUN_ID, workflow="wf", state="completed", region="us-east", created_at_ms=1000),
         **dict(output=OUTPUT, error=None, events_count=2),
     }
 
@@ -32,7 +33,7 @@ async def service(monkeypatch):
             return _json({"error": "unavailable"}, status=code)
         if request.path == "/v1/runs":
             if request.method == "POST":
-                return _json({"run_id": "r1", "created": True})
+                return _json({"run_id": RUN_ID, "created": True})
             return _json({"runs": [{k: v for k, v in run.items() if k != "events_count"}]})
         if request.path == RUN_PATH:
             run["state"] = state["states"].pop(0) if len(state["states"]) > 1 else state["states"][0]
@@ -55,12 +56,12 @@ async def service(monkeypatch):
 @pytest.mark.asyncio
 async def test_start_list_get_and_inspect(client, servicer, service):
     wf = Workflow.from_name("app", "wf", environment_name="main", client=client)
-    assert (await wf.start.aio(1, start_key="k", region="us-east")).run_id == "r1"
+    assert (await wf.start.aio(1, start_key="k", region="us-east")).run_id == RUN_ID
     assert service["bodies"][0] == {"workflow": "wf", "input": 1, "region": "us-east", "start_key": "k"}
-    run = wf.get_run("r1")
-    assert (run.run_id, run.app_name, run.workflow_name) == ("r1", "app", "wf")
+    run = wf.get_run(RUN_ID)
+    assert (run.run_id, run.app_name, run.workflow_name) == (RUN_ID, "app", "wf")
     assert await wf.list_runs.aio(state="completed", limit=5) == [
-        WorkflowRunInfo("r1", "wf", "completed", "us-east", 1000, OUTPUT)
+        WorkflowRunInfo(RUN_ID, "wf", "completed", "us-east", 1000, OUTPUT)
     ]
     assert await run.info.aio() == INFO and await run.events.aio() == [{"event": "step"}]
     assert await run.outbox.aio() == [{"entry": "out"}]
@@ -92,7 +93,7 @@ async def test_start_list_get_and_inspect(client, servicer, service):
 )
 async def test_wait(client, service, states, err, expected):
     service["states"], service["error"] = list(states), err
-    run = Workflow.from_name("app", "wf", client=client).get_run("r1")
+    run = Workflow.from_name("app", "wf", client=client).get_run(RUN_ID)
     if isinstance(expected, dict):
         assert await run.wait.aio(poll_interval=0) == expected
     else:
@@ -104,7 +105,7 @@ async def test_wait(client, service, states, err, expected):
 @pytest.mark.asyncio
 async def test_timeout_retry_errors_and_pickle(client, credentials, set_env_client, service, monkeypatch):
     wf = Workflow.from_name("app", "wf", client=client)
-    run = wf.get_run("r1")
+    run = wf.get_run(RUN_ID)
     service["states"] = ["running"]
     for call, arg in (
         (wf.start.aio(start_key=""), "start_key"),
@@ -141,8 +142,10 @@ async def test_timeout_retry_errors_and_pickle(client, credentials, set_env_clie
     service["script"][RUN_PATH] = [503]
     with pytest.raises(exception.ServiceError, match="unavailable"):
         await run.info.aio()
-    for bad_id in ("", ".", ".."):
+    for bad_id in ("", ".", "..", f"{RUN_ID}/events"):
         pytest.raises(exception.InvalidError, wf.get_run, bad_id)
+    for bad_app in ("", "app\n"):
+        pytest.raises(exception.InvalidError, Workflow.from_name, bad_app, "wf")
     service["states"] = ["completed"]
     assert all(credentials[1].encode() not in pickle.dumps(h) for h in (wf, run))
     rwf, rrun = pickle.loads(pickle.dumps(wf)), pickle.loads(pickle.dumps(run))

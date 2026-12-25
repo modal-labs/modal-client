@@ -1,6 +1,7 @@
 # Copyright Modal Labs 2026
 import asyncio
 import json
+import re
 import time
 import urllib.parse
 import uuid
@@ -18,6 +19,8 @@ from .config import DEFAULT_WORKFLOWS_URL, config
 APP_HEADER, ENVIRONMENT_HEADER = "x-workflows-app", "x-workflows-environment"
 # Transient failures are retried for this long, which covers the workflows service recovering from a restart.
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
+_APP_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+_RUN_ID_RE = re.compile(r"rn-[a-z0-9-]+_[0-9A-HJKMNP-TV-Z]{26}")
 
 
 class WorkflowFailedError(exception.Error):
@@ -133,6 +136,10 @@ class _Workflow:
     def from_name(
         app_name: str, workflow_name: str, *, environment_name: str | None = None, client: _Client | None = None
     ) -> "_Workflow":
+        if not _APP_NAME_RE.fullmatch(app_name):
+            raise exception.InvalidError(
+                f"Invalid App name: {app_name!r}. Names may only contain letters, digits, '.', '_' and '-'."
+            )
         return _Workflow(app_name, _get_environment_name(environment_name), workflow_name, client)
 
     async def _headers(self) -> dict[str, str]:
@@ -164,8 +171,10 @@ class _Workflow:
         return _WorkflowRun(self, (await _request(self, "POST", "/v1/runs", body=body))["run_id"])
 
     def get_run(self, run_id: str) -> "_WorkflowRun":
-        if run_id in ("", ".", ".."):
-            raise exception.InvalidError("`run_id` must be a valid non-empty run ID.")
+        if not _RUN_ID_RE.fullmatch(run_id):
+            raise exception.InvalidError(
+                f"Invalid run ID: {run_id!r}. Use the `run_id` of a run from `start` or `list_runs`."
+            )
         return _WorkflowRun(self, run_id)
 
     async def list_runs(self, *, state: str | None = None, limit: int = 50) -> list[WorkflowRunInfo]:
