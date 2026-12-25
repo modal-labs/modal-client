@@ -5,7 +5,7 @@ import hashlib
 import os
 import platform
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from io import BytesIO, FileIO
 from pathlib import Path, PurePosixPath
@@ -127,6 +127,46 @@ def _signs_checksum_sha256(url: str) -> bool:
     return "x-amz-checksum-sha256" in signed_headers.split(";")
 
 
+class UploadForbiddenError(ExecutionError):
+    """S3 answered 403 to a presigned request."""
+
+
+class UploadRejectedError(ExecutionError):
+    """S3 answered a presigned request with a 4xx that rejects the parts themselves."""
+
+
+_S3_REJECTED_CODES = frozenset(
+    {
+        "BadDigest",
+        "EntityTooLarge",
+        "EntityTooSmall",
+        "InvalidArgument",
+        "InvalidDigest",
+        "InvalidPart",
+        "InvalidPartOrder",
+        "InvalidRequest",
+        "MalformedXML",
+        "MetadataTooLarge",
+    }
+)
+
+
+def _s3_error_code(body: str) -> str:
+    """The code S3 sent with an error, which names the rejection without repeating the request."""
+    rest = body.partition("<Code>")[2]
+    return rest.partition("</Code>")[0][:64] if "</Code>" in rest else ""
+
+
+def _s3_error_type(status: int, code: str = "") -> type[ExecutionError]:
+    if status == 403:
+        return UploadForbiddenError
+    # Only fail permanently on S3 rejections of the parts themselves; transient 4xx responses such as
+    # RequestTimeout, ExpiredToken, or 409 conflicts can succeed with fresh presigned URLs.
+    if status == 413 or (400 <= status < 500 and code in _S3_REJECTED_CODES):
+        return UploadRejectedError
+    return ExecutionError
+
+
 @retry(n_attempts=3, base_delay=0.3, attempt_timeout=None)
 async def _upload_to_s3_url(
     upload_url,
@@ -165,16 +205,19 @@ async def _upload_to_s3_url(
                 except Exception:
                     text = "<no body>"
 
+                code = _s3_error_code(text)
                 if (
                     "The Content-MD5 you specified did not match what we received." in text
                     or "The SHA256 you specified did not match the calculated checksum." in text
                 ):
-                    raise ExecutionError(
+                    raise _s3_error_type(resp.status, code)(
                         "Hash mismatch during upload. This may be caused by files changing while an upload is in "
                         "progress. Please try again."
                     )
 
-                raise ExecutionError(f"Put to url {upload_url} failed with status {resp.status}: {text}")
+                # S3 repeats the presigned URL in its error, whose query string holds the signature, so it is dropped.
+                suffix = f" ({code})" if code else ""
+                raise _s3_error_type(resp.status, code)(f"Put to url failed with status {resp.status}{suffix}")
 
             # client side ETag checksum verification
             # the s3 ETag of a single part upload is a quoted md5 hex of the uploaded content
@@ -215,7 +258,10 @@ class RetryableMultipartCompletionError(ExecutionError):
     jitter=0.5,
 )
 async def _complete_multipart_upload(
-    completion_url: str, completion_body: bytes, expected_composite_checksum: str | None
+    completion_url: str,
+    completion_body: bytes,
+    expected_composite_checksum: str | None,
+    headers: Mapping[str, str] | None = None,
 ) -> None:
     from aiohttp import ClientError
 
@@ -223,6 +269,7 @@ async def _complete_multipart_upload(
         async with ClientSessionRegistry.get_session().post(
             completion_url,
             data=completion_body,
+            headers=headers,
             skip_auto_headers=["content-type"],
         ) as resp:
             status = resp.status
@@ -234,15 +281,20 @@ async def _complete_multipart_upload(
                     raise
                 body = "<no body>"
     except ClientError as exc:
-        raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {exc!r}") from exc
+        # The exception repeats the completion URL, whose query string holds the signature.
+        raise RetryableMultipartCompletionError(
+            f"Error when completing multipart upload: {type(exc).__name__}"
+        ) from None
 
     # S3 expects clients to retry CompleteMultipartUpload on 5xx responses, and on a 200 whose body carries an <Error>.
+    code = _s3_error_code(body)
+    suffix = f" ({code})" if code else ""
     if status in _MULTIPART_COMPLETION_RETRYABLE_STATUSES or (status == 200 and "<Error>" in body):
-        raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {status}\n{body}")
+        raise RetryableMultipartCompletionError(f"Error when completing multipart upload: {status}{suffix}")
     if status != 200:
         # Includes a 404 for an upload that an earlier attempt may have completed: the object cannot be verified from
         # here.
-        raise ExecutionError(f"Error when completing multipart upload: {status}\n{body}")
+        raise _s3_error_type(status, code)(f"Error when completing multipart upload: {status}{suffix}")
     if expected_composite_checksum is None:
         if "<CompleteMultipartUploadResult" not in body or "<ETag>" not in body:
             raise ExecutionError(f"Multipart upload completion returned no ETag: {body}")
@@ -275,6 +327,7 @@ async def perform_multipart_upload(
     upload_chunk_size: int = DEFAULT_SEGMENT_CHUNK_SIZE,
     progress_report_cb: Callable | None = None,
     byte_budget: _ByteBudget | None = None,
+    completion_headers: Mapping[str, str] | None = None,
 ) -> None:
     from .bytes_io_segment_payload import BytesIOSegmentPayload
 
@@ -333,7 +386,7 @@ async def perform_multipart_upload(
         composite = get_composite_sha256_base64(part_sha256s_base64)
         expected_composite_checksum = f"<ChecksumSHA256>{composite}</ChecksumSHA256>"
     completion_body = _multipart_completion_body(part_etags, part_sha256s_base64)
-    await _complete_multipart_upload(completion_url, completion_body, expected_composite_checksum)
+    await _complete_multipart_upload(completion_url, completion_body, expected_composite_checksum, completion_headers)
 
 
 def get_content_length(data: BinaryIO) -> int:

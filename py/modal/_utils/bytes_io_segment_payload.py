@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 from collections.abc import Callable
 from contextlib import contextmanager
+from io import BytesIO
 from typing import BinaryIO
 
 # Note: this module needs to import aiohttp in global scope
@@ -101,7 +102,11 @@ class BytesIOSegmentPayload(Payload):
             if content_length is not None:
                 num_bytes = min(num_bytes, content_length)
 
-            chunk = await loop.run_in_executor(None, self._value.read, num_bytes)
+            # An in-memory read does not block the loop, and the thread pool has stopped by the time some appends run.
+            if isinstance(self._value, BytesIO):
+                chunk = self._value.read(num_bytes)
+            else:
+                chunk = await loop.run_in_executor(None, self._value.read, num_bytes)
             if self._md5_checksum is not None:
                 await loop.run_in_executor(None, self._md5_checksum.update, chunk)
             self.num_bytes_read += len(chunk)

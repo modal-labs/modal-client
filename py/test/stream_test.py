@@ -1,6 +1,7 @@
 # Copyright Modal Labs 2026
 import asyncio
 import base64
+import concurrent.futures.thread
 import contextlib
 import gc
 import hashlib
@@ -42,6 +43,7 @@ from modal._stream import (
     StreamInfo,
     StreamToken,
 )
+from modal._utils import blob_utils
 from modal._utils.async_utils import synchronizer
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES
 from modal._utils.http_utils import ClientSessionRegistry, run_temporary_http_server
@@ -87,6 +89,14 @@ class FakeStreamsService:
         # Blob uploads by `<run id>/<sha256>`, served at presigned URLs that need no credentials.
         self.blobs: dict[str, bytes] = {}
         self.max_blob_bytes = 1 << 30
+        # The blob server storing uploads in parts. `part_failures` answers 503 that many times to that part of each
+        # upload, `part_status` answers a given part with a status and body, and `parts_down` answers 503 to that many
+        # part requests in all (-1 for every one), as an outage of the storage service does.
+        self.blob_host, self.parts_down = "", 0
+        self.part_status: dict[int, tuple[int, str]] = {}
+        self.part_failures: dict[int, int] = {}
+        self.part_attempts: dict[tuple[str, int], int] = {}
+        self.completion_headers: dict[str, str] = {}
         self.uploading = self.max_uploading = 0
         # Uploads wait while `hold_uploads` is set.
         self.hold_uploads: asyncio.Event | None = None
@@ -148,6 +158,7 @@ class FakeStreamsService:
                 aiohttp.web.get("/v1/runs/{run}/blobs/{run_id}/{sha256}", self.presign_get),
                 aiohttp.web.put("/presigned/{run_id}/{sha256}", self.put_blob),
                 aiohttp.web.get("/presigned/{run_id}/{sha256}", self.get_blob),
+                aiohttp.web.route("*", "/presigned/{action}", self.store_parts),
             ]
         )
 
@@ -424,11 +435,27 @@ class FakeStreamsService:
 
     async def presign_put(self, request):
         body, run_id = await request.json(), f"st-{request.match_info['run']}"
-        assert body.keys() == {"sha256", "size"}
+        assert body.keys() in ({"sha256", "size"}, {"size", "part_length", "part_sha256s_base64"})
         if request.match_info["run"] not in self.runs:
             return _error(404, "not_found")
         if body["size"] > self.max_blob_bytes:
             return _error(413, "too_large", message=f"blobs are limited to {self.max_blob_bytes} bytes")
+        if digests := body.get("part_sha256s_base64"):
+            key = f"{run_id}/{hashlib.sha256(''.join(digests).encode()).hexdigest()}"
+            query = f"blob_id={key}&checksum=sha256&X-Amz-SignedHeaders=x-amz-checksum-sha256&signature=fake"
+            url = f"{request.url.origin()}/presigned"
+            self.completion_headers = {
+                "x-amz-checksum-sha256": f"composite-{len(digests)}",
+                "x-amz-mp-object-size": str(body["size"]),
+            }
+            return aiohttp.web.json_response(
+                {
+                    "ref": f"blob:{key}",
+                    "part_urls": [f"{url}/upload?{query}&part_number={n}" for n in range(1, len(digests) + 1)],
+                    "completion_url": f"{url}/complete_multipart?{query}",
+                    "completion_headers": self.completion_headers,
+                }
+            )
         checksum = base64.b64encode(bytes.fromhex(body["sha256"])).decode()
         return aiohttp.web.json_response(
             {
@@ -462,6 +489,30 @@ class FakeStreamsService:
             return aiohttp.web.Response()
         finally:
             self.uploading -= 1
+
+    async def store_parts(self, request):
+        """Pass parts and completions to the blob server, failing the ones its knobs make fail."""
+        headers = request.headers
+        if request.method == "PUT":
+            part = (request.query["blob_id"], int(request.query["part_number"]))
+            attempt = self.part_attempts[part] = self.part_attempts.get(part, 0) + 1
+            if attempt <= self.part_failures.get(part[1], 0):
+                return aiohttp.web.Response(status=503)
+            if status := self.part_status.get(part[1]):
+                return aiohttp.web.Response(status=status[0], text=status[1])
+            if self.parts_down:
+                self.parts_down = self.parts_down if self.parts_down == -1 else self.parts_down - 1
+                return aiohttp.web.Response(status=503)
+        if request.method == "POST" and any(headers.get(k) != v for k, v in self.completion_headers.items()):
+            return aiohttp.web.Response(status=403)
+        url = self.blob_host + request.path_qs.removeprefix("/presigned")
+        checksum = {"x-amz-checksum-sha256": headers.get("x-amz-checksum-sha256", "")}
+        async with (
+            aiohttp.ClientSession() as session,
+            session.request(request.method, url, data=await request.read(), headers=checksum) as resp,
+        ):
+            returned = {k: resp.headers[k] for k in ("ETag", "x-amz-checksum-sha256") if k in resp.headers}
+            return aiohttp.web.Response(status=resp.status, body=await resp.read(), headers=returned)
 
     async def get_blob(self, request):
         key = f"{request.match_info['run_id']}/{request.match_info['sha256']}"
@@ -2265,6 +2316,148 @@ async def test_uploads_hold_a_bounded_number_of_bytes(client, service, monkeypat
     large = "z" * (2 * MAX_VALUE_BYTES)
     assert await stream.append.aio(large) == AppendResult(5, False)
     assert (await asyncio.to_thread(stream.__getitem__, 5)).value == large
+
+
+async def part_upload(client, service, blob_server, monkeypatch):
+    limit = 2 * MAX_VALUE_BYTES
+    monkeypatch.setattr(_stream, "MAX_SINGLE_PART_BYTES", limit)
+    monkeypatch.setattr(_stream, "UPLOAD_PART_BYTES", MAX_VALUE_BYTES)
+    # Each part in flight is charged four chunks, so this budget admits two parts of a value at a time.
+    monkeypatch.setattr(_stream, "UPLOAD_PARTS_BUDGET_BYTES", 2 * 4 * blob_utils.DEFAULT_SEGMENT_CHUNK_SIZE)
+    sleep = asyncio.sleep
+    # Retries wait at most 30 s; longer sleeps park background tasks, which must keep waiting.
+    monkeypatch.setattr(asyncio, "sleep", lambda delay, *args, **kw: sleep(0 if delay <= 30 else delay, *args, **kw))
+    service.blob_host, service.blobs, *_ = blob_server
+    return Stream.from_name("s", create_if_missing=True, client=client), limit
+
+
+@pytest.mark.asyncio
+async def test_values_over_the_part_limit_upload_in_parts(client, service, blob_server, monkeypatch):
+    stream, limit = await part_upload(client, service, blob_server, monkeypatch)
+    service.part_failures[2] = 1
+    in_flight = most_in_flight = 0
+
+    async def counted(*args, upload=blob_utils._upload_to_s3_url, **kwargs):
+        nonlocal in_flight, most_in_flight
+        in_flight += 1
+        most_in_flight = max(most_in_flight, in_flight)
+        etag = await upload(*args, **kwargs)
+        in_flight -= 1
+        return etag
+
+    monkeypatch.setattr(blob_utils, "_upload_to_s3_url", counted)
+    # A value of exactly the limit (2 bytes are JSON quotes) uploads whole. One byte more uploads in three parts and
+    # a larger value in nine, two at a time, and the second part of each fails once.
+    whole, split, wide = "x" * (limit - 2), os.urandom(limit).hex()[: limit - 1], os.urandom(2 * limit).hex()
+    await stream.append.aio(whole)
+    await asyncio.to_thread(stream.append, split)
+    await stream.append.aio(wide)
+    presigned = [await r.json() for r in service.requests if r.path.endswith("/blobs")]
+    assert [len(body.get("part_sha256s_base64", [])) for body in presigned] == [0, 3, 9] and most_in_flight == 2
+    assert [e.value async for e in stream.read.aio()] == [whole, split, wide]
+    # Each transient failure resends only the failed part, never the ones that stored.
+    resends = {number for (_, number), attempts in service.part_attempts.items() if attempts > 1}
+    assert resends == {2}
+
+    # A service that refuses the fields of an upload in parts is sent the value whole.
+    service.failures["POST /v1/runs/s/blobs"] = [400]
+    await stream.append.aio(wide)
+    # The whole value and the refused one were each sent in a single part.
+    assert sum(r.method == "PUT" and "part_number" not in r.query for r in service.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_value_appended_at_exit_uploads_in_parts(client, service, blob_server, monkeypatch):
+    stream, limit = await part_upload(client, service, blob_server, monkeypatch)
+    wide = os.urandom(2 * limit).hex()
+    await stream.append.aio(wide, idempotency_key="exit")
+
+    # Appending at exit, with the thread pool that hashes already stopped, uploads in the same parts as before.
+    # The append runs on a loop whose executor is stopped, as exit does, and this test's loop keeps its own.
+    def append_at_exit():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(loop.shutdown_default_executor())
+            with monkeypatch.context() as exiting:
+                exiting.setattr(concurrent.futures.thread, "_shutdown", True)
+                loop.run_until_complete(stream.append.aio(wide, idempotency_key="exit"))
+                loop.run_until_complete(stream.append.aio(wide + "x", idempotency_key="new"))
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
+
+    await asyncio.to_thread(append_at_exit)
+    # Both values got the reference of an upload in parts, so a retry of either deduplicates.
+    presigned = [await r.json() for r in service.requests if r.path.endswith("/blobs")]
+    assert [len(body.get("part_sha256s_base64", [])) for body in presigned] == [9, 9, 9]
+    assert (await asyncio.to_thread(lambda: stream[2])).value == wide + "x"
+
+
+@pytest.mark.asyncio
+async def test_storage_rejections_do_not_retry(client, service, blob_server, monkeypatch):
+    stream, limit = await part_upload(client, service, blob_server, monkeypatch)
+    wide = os.urandom(2 * limit).hex()
+    # A part that storage rejects raises an error a writer stops on rather than uploading the value again.
+    service.part_status[2] = (400, "<Error><Code>BadDigest</Code></Error>")
+    with pytest.raises(InvalidError, match=r"rejected a value uploaded in parts: .*400 \(BadDigest\)") as info:
+        await stream.append.aio(wide)
+    assert "signature=fake" not in "".join(traceback.format_exception(info.value))
+    w = stream.writer()
+    await w.append.aio(wide)
+    with pytest.raises(InvalidError, match="rejected a value uploaded in parts"):
+        async with w:
+            await w.flush.aio(timeout=5)
+    # The rejection is permanent, so each value was signed for once and started over for nothing.
+    presigned = [await r.json() for r in service.requests if r.path.endswith("/blobs")]
+    assert [len(body["part_sha256s_base64"]) for body in presigned if "part_sha256s_base64" in body] == [9, 9]
+
+
+@pytest.mark.asyncio
+async def test_a_storage_outage_retries_until_it_ends_or_the_deadline(client, service, blob_server, monkeypatch):
+    stream, limit = await part_upload(client, service, blob_server, monkeypatch)
+    wide = os.urandom(2 * limit).hex()
+    # Short waits keep the retries real but quick; the short deadline applies only to outages meant to time out.
+    for name, value in (("RETRY_BASE_DELAY_S", 0.02), ("RETRY_MAX_DELAY_S", 0.02)):
+        monkeypatch.setattr(_stream, name, value)
+    # An outage shorter than the deadline is retried against fresh URLs until it ends.
+    hashes = Mock(wraps=blob_utils.get_part_sha256s_base64)
+    monkeypatch.setattr(_stream, "get_part_sha256s_base64", hashes)
+    service.parts_down = 12
+    await stream.append.aio(wide)
+    assert service.parts_down == 0
+    # One that outlasts the deadline fails the append rather than waiting on it forever.
+    monkeypatch.setattr(_stream, "RETRY_DEADLINE_S", 0.3)
+    before = sum(service.part_attempts.values())
+    service.parts_down = -1
+    with pytest.raises(ServiceError, match="in parts") as info:
+        await stream.append.aio(wide)
+    assert sum(service.part_attempts.values()) - before > 9
+    # A retry resends the parts the value already has instead of hashing it again.
+    assert hashes.call_count == 2
+    assert "signature=fake" not in "".join(traceback.format_exception(info.value))
+    # Transient S3 4xx responses (e.g. RequestTimeout, ExpiredToken) retry instead of stopping permanently.
+    service.parts_down = 0
+    for code in ("RequestTimeout", "ExpiredToken"):
+        service.part_status[2] = (400, f"<Error><Code>{code}</Code></Error>")
+        with pytest.raises(ServiceError, match="in parts"):
+            await stream.append.aio(wide)
+    assert hashes.call_count == 4
+
+
+@pytest.mark.asyncio
+async def test_a_failed_part_upload_names_no_url(client, service, blob_server, monkeypatch, caplog):
+    stream, limit = await part_upload(client, service, blob_server, monkeypatch)
+    wide = os.urandom(2 * limit).hex()
+    # One attempt past the first retry logs the failure, which a short deadline ends before another value of time.
+    monkeypatch.setattr(_stream, "RETRY_DEADLINE_S", 0.1)
+    service.parts_down = -1
+    with caplog.at_level(logging.DEBUG, logger="modal-utils"):
+        with pytest.raises(ServiceError, match="in parts"):
+            await stream.append.aio(wide)
+    # The retry log line names the failure without carrying the signature the URL's query string holds.
+    assert "failed with status 503" in caplog.text
+    assert "signature=fake" not in caplog.text
 
 
 @pytest.mark.asyncio

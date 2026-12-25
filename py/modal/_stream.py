@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Iter
 from contextlib import aclosing, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from typing import Any, Literal, NoReturn
 
 from grpclib.exceptions import StreamTerminatedError
@@ -26,7 +27,9 @@ from . import exception
 from ._environments import _Environment
 from ._object import _get_environment_name
 from ._utils.async_utils import synchronize_api, synchronizer
+from ._utils.blob_utils import UploadForbiddenError, UploadRejectedError, _ByteBudget, perform_multipart_upload
 from ._utils.grpc_utils import is_closed_connection_error
+from ._utils.hash_utils import get_part_sha256s_base64
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
 from .config import DEFAULT_STREAMS_URL, config, logger
@@ -35,6 +38,7 @@ from .exception import (
     AuthError,
     ConflictError,
     Error,
+    ExecutionError,
     InvalidError,
     NotFoundError,
     PermissionDeniedError,
@@ -57,11 +61,17 @@ MAX_INTEGER: int = (1 << 64) - 1
 MAX_BLOB_BYTES = 1 << 30
 # Reject metadata larger than the service's 4 KiB JSON limit before sending it.
 MAX_METADATA_BYTES: int = 4096
-# Uploads one handle runs at once, which bounds the connections that large values take.
+# Uploads one handle runs at once; a value over MAX_SINGLE_PART_BYTES adds connections for its parts.
 MAX_CONCURRENT_UPLOADS = 4
 # Serialized bytes one handle holds for uploads in flight; a new upload waits while this many are held, so a
 # value larger than this uploads with little else and memory stays near the budget plus one value.
 UPLOAD_BUDGET_BYTES = 64 * 1024 * 1024
+# A larger value uploads in parts of UPLOAD_PART_BYTES, and both sizes set its reference, which a retry deduplicates on.
+MAX_SINGLE_PART_BYTES = 128 * 1024 * 1024
+UPLOAD_PART_BYTES = 64 * 1024 * 1024
+# Memory the parts of one value may hold beyond the value itself while they upload; sending a part holds about
+# 64 MiB, so four upload at once.
+UPLOAD_PARTS_BUDGET_BYTES = 256 * 1024 * 1024
 # The service's limit on an `append_many` idempotency key, checked here so a bad key fails before values upload.
 MAX_REQUEST_KEY_BYTES = 256
 # The service expires streams in an hourly pass, so a shorter retention would not be honored.
@@ -252,6 +262,7 @@ class _TooLarge(InvalidError):
 class _Upload:
     data: bytes
     sha256: str | None = None
+    part_sha256s: list[str] | None = None
 
 
 class _Fenced(ConflictError):
@@ -845,6 +856,45 @@ class _Stream:
     async def _put_blob(self, upload: _Upload, *, retry: bool) -> str:
         """Upload a value for this stream and return the reference an entry holds in its place."""
         await self._ensure_bound(retry=retry)
+        if len(upload.data) > MAX_SINGLE_PART_BYTES:
+            if upload.part_sha256s is None:
+                try:
+                    upload.part_sha256s = await asyncio.to_thread(
+                        get_part_sha256s_base64, upload.data, UPLOAD_PART_BYTES
+                    )
+                except RuntimeError:
+                    # Hashing needs the thread pool, which stops at exit before threads that can still append do.
+                    if not concurrent.futures.thread._shutdown:
+                        raise
+                    upload.part_sha256s = get_part_sha256s_base64(upload.data, UPLOAD_PART_BYTES)
+            parts = {
+                "size": len(upload.data),
+                "part_length": UPLOAD_PART_BYTES,
+                "part_sha256s_base64": upload.part_sha256s,
+            }
+            # Storage can drop an upload it never refused, so new URLs may take the same parts before they expire.
+            deadline = time.monotonic() + RETRY_DEADLINE_S
+            attempt = 0
+            while True:
+                try:
+                    response, _ = await self._call("POST", f"{self._path}/blobs", parts, retry=retry)
+                except _TooLarge:
+                    raise
+                except InvalidError as exc:
+                    # A service that predates uploads in parts refuses their fields, and takes the value in one part.
+                    logger.warning(f"Stream '{self.name}': uploading a value in one part: {exc}")
+                    break
+                attempt += 1
+                try:
+                    out = json.loads(response)
+                    await self._put_parts(out, upload.data, upload.part_sha256s)
+                    return out["ref"]
+                except ServiceError as exc:
+                    delay = _backoff(attempt)
+                    if not retry or time.monotonic() + delay > deadline:
+                        raise
+                    logger.debug(f"Stream '{self.name}': retrying a value uploaded in parts: {exc}")
+                    await asyncio.sleep(delay)
         if upload.sha256 is None:
             upload.sha256 = hashlib.sha256(upload.data).hexdigest()
         body = {"sha256": upload.sha256, "size": len(upload.data)}
@@ -852,6 +902,33 @@ class _Stream:
         out = json.loads(response)
         await self._transfer("PUT", out["url"], out["headers"], upload.data, retry=retry)
         return out["ref"]
+
+    async def _put_parts(self, out: dict[str, Any], data: bytes, part_sha256s: list[str]) -> None:
+        import aiohttp
+
+        try:
+            async with asyncio.timeout(BLOB_TIMEOUT_S):
+                await perform_multipart_upload(
+                    BytesIO(data),
+                    content_length=len(data),
+                    max_part_size=UPLOAD_PART_BYTES,
+                    part_urls=out["part_urls"],
+                    completion_url=out["completion_url"],
+                    verify_etag=False,
+                    part_sha256s_base64=part_sha256s,
+                    byte_budget=_ByteBudget(UPLOAD_PARTS_BUDGET_BYTES),
+                    completion_headers=out["completion_headers"],
+                )
+        # The errors raised here drop their causes, which carry the upload URLs.
+        except UploadForbiddenError:
+            raise PermissionDeniedError(f"{_subject(self.name)}: storage refused a value uploaded in parts") from None
+        except UploadRejectedError as exc:
+            # The parts themselves were refused, so signing them again produces the same rejection.
+            raise InvalidError(f"{_subject(self.name)}: storage rejected a value uploaded in parts: {exc}") from None
+        except (TimeoutError, aiohttp.ClientError, ExecutionError) as exc:
+            raise ServiceError(
+                f"{_subject(self.name)}: could not upload a value in parts: {type(exc).__name__}"
+            ) from None
 
     async def _get_blob(self, ref: str, *, admit: Callable[[int | None], Awaitable[bool]] | None = None) -> bytes:
         out, _ = await self._call("GET", f"{self._path}/blobs/{ref.removeprefix('blob:')}")
