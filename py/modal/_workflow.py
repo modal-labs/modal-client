@@ -15,6 +15,7 @@ from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
 from .config import DEFAULT_WORKFLOWS_URL, config
+from .dict import _NO_DEFAULT
 
 APP_HEADER, ENVIRONMENT_HEADER = "x-workflows-app", "x-workflows-environment"
 # Transient failures are retried for this long, which covers the workflows service recovering from a restart.
@@ -160,13 +161,15 @@ class _Workflow:
         }
 
     async def start(
-        self, input: Any = None, *, start_key: str | None = None, region: str = "us-east"
+        self, input: Any = _NO_DEFAULT, *, start_key: str | None = None, region: str = "us-east"
     ) -> "_WorkflowRun":
         if start_key == "":
             raise exception.InvalidError("`start_key` must be a non-empty string.")
         # Mint a per-call start_key so retries on transient errors cannot create duplicate runs.
         key = start_key if start_key is not None else str(uuid.uuid4())
-        body = {"workflow": self._workflow_name, "input": input, "region": region, "start_key": key}
+        body = {"workflow": self._workflow_name, "region": region, "start_key": key}
+        if input is not _NO_DEFAULT:
+            body["input"] = input
         return _WorkflowRun(self, (await _request(self, "POST", "/v1/runs", body=body))["run_id"])
 
     def get_run(self, run_id: str) -> "_WorkflowRun":

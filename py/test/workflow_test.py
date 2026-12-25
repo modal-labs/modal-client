@@ -78,6 +78,12 @@ async def test_start_list_get_and_inspect(client, servicer, service):
         (r.headers["Authorization"], r.headers["x-workflows-app"], r.headers["x-workflows-environment"])
         for r in service["requests"]
     } == {(tok, "app", "main")}
+    await wf.start.aio(start_key="k-empty")
+    await wf.start.aio(None, start_key="k-none")
+    assert service["bodies"][-2:] == [
+        {"workflow": "wf", "region": "us-east", "start_key": "k-empty"},
+        {"workflow": "wf", "region": "us-east", "start_key": "k-none", "input": None},
+    ]
 
 
 @pytest.mark.asyncio
