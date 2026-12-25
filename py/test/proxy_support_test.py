@@ -11,12 +11,14 @@ import asyncio
 import os
 import pytest
 import socket
+import sys
 import threading
 import urllib.parse
 
 from modal import App, Image, Sandbox
 from modal._utils.blob_utils import LARGE_FILE_LIMIT
-from modal._utils.proxy_support import get_proxy_url
+from modal._utils.http_utils import _http_client_with_tls
+from modal._utils.proxy_support import create_proxied_connection, get_proxy_url
 from modal.client import Client
 from modal_proto import api_pb2
 
@@ -395,6 +397,25 @@ def test_https_proxy_lookup_uses_all_proxy(monkeypatch):
     monkeypatch.setenv("ALL_PROXY", "socks5://all-proxy.example:1080")
 
     assert get_proxy_url("api.modal.com", use_ssl=True) == "socks5://all-proxy.example:1080"
+
+
+@pytest.mark.asyncio
+async def test_missing_proxy_package_error_omits_proxy_url(monkeypatch):
+    proxy_url = "http://user:secret@proxy.example.com:8080/?id=a@b&token=tok"
+    _clear_proxy_env(monkeypatch)
+    monkeypatch.setenv("HTTPS_PROXY", proxy_url)
+    monkeypatch.setitem(sys.modules, "aiohttp_socks", None)
+    monkeypatch.setitem(sys.modules, "python_socks.async_.asyncio", None)
+
+    with pytest.raises(ImportError) as http_error:
+        _http_client_with_tls(timeout=None)
+    with pytest.raises(ImportError) as grpc_error:
+        await create_proxied_connection(asyncio.Protocol, "api.modal.com", 443, proxy_url=proxy_url)
+
+    for error in (http_error, grpc_error):
+        message = str(error.value)
+        assert "pip install 'modal[api-proxy-support]'" in message
+        assert all(part not in message for part in ("user", "secret", "tok", "proxy.example.com"))
 
 
 def test_grpc_control_plane_uses_proxy(servicer, credentials, http_proxy, monkeypatch):

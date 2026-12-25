@@ -74,7 +74,7 @@ async def create_proxied_connection(
         from python_socks.async_.asyncio import Proxy
     except ImportError:
         raise ImportError(
-            f"A proxy is configured ({proxy_url}) but the 'python-socks' package is not installed. "
+            "A proxy is configured, but the 'python-socks' package is not installed. "
             "Install it with: pip install 'modal[api-proxy-support]'"
         ) from None
 

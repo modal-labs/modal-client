@@ -31,8 +31,8 @@ def _http_client_with_tls(timeout: float | None, *, unbounded: bool = False) -> 
             from aiohttp_socks import ProxyConnector
         except ImportError:
             raise ImportError(
-                f"A proxy is configured ({proxy_url}) but the 'aiohttp-socks' package "
-                "is not installed. Install it with: pip install 'modal[api-proxy-support]'"
+                "A proxy is configured, but the 'aiohttp-socks' package is not installed. "
+                "Install it with: pip install 'modal[api-proxy-support]'"
             ) from None
         from .proxy_support import _normalize_proxy_url
 
