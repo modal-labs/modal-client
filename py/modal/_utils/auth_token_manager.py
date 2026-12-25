@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from modal._utils.grpc_utils import DEFAULT_MAX_RETRIES, Retry
-from modal.exception import AuthError, ExecutionError, PermissionDeniedError
+from modal.exception import AuthError, ExecutionError, NotFoundError, PermissionDeniedError, UnimplementedError
 from modal_proto import api_pb2, modal_api_grpc
 
 from .logger import logger
@@ -27,6 +27,34 @@ def auth_token_fetcher(stub: "modal_api_grpc.ModalClientModal") -> TokenFetcher:
     async def fetch(retry: Retry) -> str:
         resp: api_pb2.AuthTokenGetResponse = await stub.AuthTokenGet(api_pb2.AuthTokenGetRequest(), retry=retry)
         return resp.token
+
+    return fetch
+
+
+def environment_auth_token_fetcher(stub: "modal_api_grpc.ModalClientModal", environment_name: str) -> TokenFetcher:
+    """A fetcher for the auth token scoped to `environment_name` (`EnvironmentAuthTokenGet`)."""
+
+    fetch_workspace_token = auth_token_fetcher(stub)
+    server_supports_environment_token = False
+
+    async def fetch(retry: Retry) -> str:
+        nonlocal server_supports_environment_token
+        request = api_pb2.EnvironmentAuthTokenGetRequest(environment_name=environment_name)
+        try:
+            response: api_pb2.EnvironmentAuthTokenGetResponse = await stub.EnvironmentAuthTokenGet(request, retry=retry)
+        except NotFoundError:
+            server_supports_environment_token = True
+            target = f"Environment {environment_name!r}" if environment_name else "Default environment"
+            raise PermissionDeniedError(f"{target} does not exist, or you do not have access to it") from None
+        except PermissionDeniedError:
+            server_supports_environment_token = True
+            raise
+        except UnimplementedError:
+            if server_supports_environment_token:
+                raise
+            return await fetch_workspace_token(retry)
+        server_supports_environment_token = True
+        return response.token
 
     return fetch
 

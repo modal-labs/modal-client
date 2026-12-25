@@ -177,13 +177,12 @@ class _QueueV2:
             self._client = await _Client.from_env()
         if self._client.is_closed():
             raise ClientClosed(id(self._client))
-        manager = self._client._auth_token_manager
-        assert manager, "Client is not open"
+        if not self._environment_name:
+            self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
+        manager = self._client._environment_auth_token_manager(self._environment_name)
         held, token = manager._token, await manager.get_token()
         if token == held and manager._is_expired():
             raise ServiceError(f"QueueV2 '{self._name}': Modal could not renew this client's expired credentials")
-        if not self._environment_name:
-            self._environment_name = (await _Environment.from_context(client=self._client).hydrate()).name or ""
         return {"Authorization": f"Bearer {token}", ENVIRONMENT_HEADER: self._environment_name}
 
     async def _call(self, operation: str, body: dict[str, Any], *, wait_ms: int = 0) -> tuple[dict[str, Any], int]:

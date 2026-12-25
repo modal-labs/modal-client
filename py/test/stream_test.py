@@ -689,12 +689,26 @@ async def test_from_name_and_append(client, servicer, service, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_default_environment_is_per_client(client, servicer, service, credentials):
-    await Stream.from_name("s", create_if_missing=True, client=client).append.aio(1)
-    # A second client whose workspace has a different default environment.
-    servicer.environments = {"staging": "en-2", **servicer.environments}
-    async with Client(servicer.client_addr, api_pb2.CLIENT_TYPE_CLIENT, credentials) as other:
-        await Stream.from_name("s", create_if_missing=True, client=other).append.aio(2)
+    tokens: dict[str, str] = {}
+
+    async def environment_auth_token_get(_servicer, stream):
+        request = await stream.recv_message()
+        claims = {"exp": int(time.time()) + 3600, "environment": request.environment_name}
+        token = jwt.encode(claims, "a-shared-secret-of-at-least-32-bytes", "HS256")
+        await stream.send_message(api_pb2.EnvironmentAuthTokenGetResponse(token=token))
+        tokens[request.environment_name] = token
+
+    with servicer.intercept() as ctx:
+        ctx.set_responder("EnvironmentAuthTokenGet", environment_auth_token_get)
+        await Stream.from_name("s", create_if_missing=True, client=client).append.aio(1)
+        # A second client whose workspace has a different default environment.
+        servicer.environments = {"staging": "en-2", **servicer.environments}
+        async with Client(servicer.client_addr, api_pb2.CLIENT_TYPE_CLIENT, credentials) as other:
+            await Stream.from_name("s", create_if_missing=True, client=other).append.aio(2)
+        for r in service.requests:
+            assert r.headers["Authorization"] == f"Bearer {tokens[r.headers['x-streams-environment']]}"
     assert [r.headers["x-streams-environment"] for r in service.requests] == ["main"] * 2 + ["staging"] * 3
+    assert [r.environment_name for name, r in ctx.calls if name == "EnvironmentAuthTokenGet"] == ["main", "staging"]
 
 
 @pytest.mark.asyncio
@@ -825,7 +839,7 @@ async def test_fork(client, service, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_delete(client, service):
+async def test_delete(client, servicer, service):
     stream = Stream.from_name("s", create_if_missing=True, client=client)
     await stream.append.aio("a")
     await Stream.objects.delete.aio("s", client=client)
@@ -840,6 +854,14 @@ async def test_delete(client, service):
     service.lose_write_responses = 1
     with pytest.raises(ServiceError):
         await Stream.objects.delete.aio("t", client=client)
+    assert [r.method for r in service.requests].count("DELETE") == 4
+
+    with servicer.intercept() as ctx:
+        ctx.add_response("EnvironmentAuthTokenGet", GRPCError(Status.NOT_FOUND, "environment token refused"))
+        with pytest.raises(
+            PermissionDeniedError, match="Environment 'typo' does not exist, or you do not have access to it"
+        ):
+            await Stream.objects.delete.aio("s", allow_missing=True, environment_name="typo", client=client)
     assert [r.method for r in service.requests].count("DELETE") == 4
 
     async def replace():
@@ -1674,17 +1696,16 @@ async def test_writer_retries_transient_failures(client, service, monkeypatch):
     "method, status, expired",
     [
         ("EnvironmentGetOrCreate", Status.INTERNAL, False),
-        ("AuthTokenGet", Status.RESOURCE_EXHAUSTED, False),
-        ("AuthTokenGet", Status.INTERNAL, True),
-        ("AuthTokenGet", Status.UNAUTHENTICATED, False),
-        ("AuthTokenGet", None, False),
+        ("EnvironmentAuthTokenGet", Status.RESOURCE_EXHAUSTED, False),
+        ("EnvironmentAuthTokenGet", Status.INTERNAL, True),
+        ("EnvironmentAuthTokenGet", Status.UNAUTHENTICATED, False),
+        ("EnvironmentAuthTokenGet", None, False),
     ],
 )
 @pytest.mark.asyncio
 async def test_writer_retries_lookups(client, servicer, service, monkeypatch, method, status, expired):
     w = Stream.from_name("s", create_if_missing=True, client=client).writer()
-    manager = cast(_Client, synchronizer._translate_in(client))._auth_token_manager
-    assert manager is not None
+    manager = cast(_Client, synchronizer._translate_in(client))._environment_auth_token_manager("main")
     if expired:
         manager._token = servicer.auth_token
         manager._set_expiry(0.0)

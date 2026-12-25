@@ -22,7 +22,11 @@ from . import config as config_module
 from ._traceback import print_server_warnings
 from ._utils import async_utils
 from ._utils.async_utils import TaskContext, synchronize_api
-from ._utils.auth_token_manager import _AuthTokenManager, auth_token_fetcher
+from ._utils.auth_token_manager import (
+    _AuthTokenManager,
+    auth_token_fetcher,
+    environment_auth_token_fetcher,
+)
 from ._utils.grpc_utils import ConnectionManager, MetadataProvider
 from .config import _agent_environment, _check_config, _check_single_credential_type, _is_remote, config, logger
 from .exception import AuthError, ClientClosed, InternalAPIWarning, InvalidError
@@ -122,6 +126,7 @@ class _Client:
     _client_from_env_lock: ClassVar[asyncio.Lock | None] = None
     _control_plane_stub: modal_api_grpc.ModalClientModal | None
     _auth_token_manager: _AuthTokenManager | None
+    _environment_auth_token_managers: dict[str, _AuthTokenManager]
     _snapshotted: bool
     _connection_manager: ConnectionManager | None
     _cancellation_context_event_loop: asyncio.AbstractEventLoop | None
@@ -156,6 +161,7 @@ class _Client:
         self._control_plane_stub = None
         self._stubs: dict[str, modal_api_grpc.ModalClientModal] = {}
         self._auth_token_manager = None
+        self._environment_auth_token_managers = {}
         self._oidc_token_manager: _AuthTokenManager | None = None
         self._connection_manager: ConnectionManager | None = None
         self._cancellation_context: TaskContext | None = None
@@ -264,11 +270,23 @@ class _Client:
         if self._shutdown_unregister is None:
             self._shutdown_unregister = async_utils.on_shutdown(self.close)
 
+    def _environment_auth_token_manager(self, environment_name: str) -> _AuthTokenManager:
+        if self._closed:
+            raise ClientClosed(id(self))
+        assert self._auth_token_manager, "Client is not open"
+        managers = self._environment_auth_token_managers
+        if environment_name not in managers:
+            managers[environment_name] = _AuthTokenManager(environment_auth_token_fetcher(self._stub, environment_name))
+        return managers[environment_name]
+
     async def _prep_for_snapshot(self):
         if self._closed:
             raise ClientClosed(id(self))
         if self._auth_token_manager:
             await self._auth_token_manager.reset()
+        managers, self._environment_auth_token_managers = self._environment_auth_token_managers, {}
+        for manager in managers.values():
+            await manager.reset()
         if self._oidc_token_manager:
             await self._oidc_token_manager.reset()
         await self._release_connections()
@@ -300,6 +318,9 @@ class _Client:
             self._shutdown_unregister = None
         if self._auth_token_manager:
             await self._auth_token_manager.close()
+        for manager in self._environment_auth_token_managers.values():
+            await manager.close()
+        self._environment_auth_token_managers.clear()
         if self._oidc_token_manager:
             await self._oidc_token_manager.close()
         await self._release_connections()
@@ -661,6 +682,7 @@ class _Client:
             self._connection_manager = None
             self._control_plane_stub = None
             self._stubs = {}
+            self._environment_auth_token_managers = {}
             self._owner_pid = None
             self._shutdown_unregister = None
 

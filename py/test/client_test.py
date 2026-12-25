@@ -110,11 +110,13 @@ async def test_close_releases_input_plane_stubs(servicer, server_url_env, creden
     stub = await client._get_stub(servicer.client_addr)
     manager = weakref.ref(client._connection_manager)
     auth = weakref.ref(client._auth_token_manager)
+    environment_auth = weakref.ref(client._environment_auth_token_manager("main"))
     await client.close()
     assert client._cancellation_context_event_loop is None
     gc.collect()
     assert manager() is None
     assert auth() is None
+    assert environment_auth() is None and client._environment_auth_token_managers == {}
     with pytest.raises(ClientClosed):
         await stub.ClientHello(Empty())
     with pytest.raises(ClientClosed):
@@ -173,16 +175,21 @@ async def test_snapshot_prep_closed_client(server_url_env, credentials):
 
 
 @pytest.mark.asyncio
-async def test_snapshot_prep_preserves_shutdown_hook(server_url_env, credentials):
+async def test_snapshot_prep_preserves_shutdown_hook(servicer, server_url_env, credentials):
     tasks = _shutdown_tasks.copy()
     count = len(tasks)
     client = await _Client.from_credentials(*credentials)
     (task,) = _shutdown_tasks - tasks
     auth_manager = client._auth_token_manager
+    environment_manager = client._environment_auth_token_manager("main")
+    with servicer.intercept() as ctx:
+        ctx.add_response("EnvironmentAuthTokenGet", api_pb2.EnvironmentAuthTokenGetResponse(token=servicer.auth_token))
+        assert await environment_manager.get_token() == servicer.auth_token
     stub = client._stub
     await client._prep_for_snapshot()
     assert not client.is_closed()
     assert client._auth_token_manager is auth_manager
+    assert environment_manager._token == "" and client._environment_auth_token_managers == {}
     assert task in _shutdown_tasks
     assert not task.done()
     await client.close()

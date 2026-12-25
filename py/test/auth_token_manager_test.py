@@ -6,6 +6,7 @@ import pytest
 import time
 
 import jwt
+from grpclib import GRPCError, Status
 
 from modal._utils.async_utils import synchronize_api
 from modal._utils.auth_token_manager import _AuthTokenManager, auth_token_fetcher
@@ -179,6 +180,11 @@ async def test_get_token_needs_refresh(auth_token_manager, token_due_for_refresh
     token = await wrapped_get_token.aio()
     assert token == valid_jwt_token
     assert auth_token_manager._token == valid_jwt_token
+
+
+@synchronize_api
+async def get_token(manager):
+    return await manager.get_token()
 
 
 def set_due_for_refresh(auth_token_manager, token: str):
@@ -776,3 +782,26 @@ async def test_custom_fetch(client, valid_jwt_token):
     assert await wrapped_get_token.aio() == valid_jwt_token
     assert len(calls) == 1
     assert calls[0].max_retries == DEFAULT_MAX_RETRIES
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refresh", [Status.NOT_FOUND, Status.UNIMPLEMENTED])
+async def test_environment_token_refresh(client, servicer, refresh, valid_jwt_token):
+    manager = client._environment_auth_token_manager("dev")
+    with servicer.intercept() as ctx:
+        ctx.add_response("EnvironmentAuthTokenGet", GRPCError(Status.UNIMPLEMENTED, "not deployed"))
+        assert await get_token.aio(manager) == servicer.auth_token
+        ctx.add_response("EnvironmentAuthTokenGet", api_pb2.EnvironmentAuthTokenGetResponse(token=valid_jwt_token))
+        set_due_for_refresh(manager, servicer.auth_token)
+        assert await get_token.aio(manager) == valid_jwt_token
+        set_due_for_refresh(manager, valid_jwt_token)
+        ctx.add_response("EnvironmentAuthTokenGet", GRPCError(refresh, "environment token refused"))
+        if refresh == Status.UNIMPLEMENTED:
+            assert await get_token.aio(manager) == valid_jwt_token
+            assert manager._token == valid_jwt_token
+        else:
+            with pytest.raises(
+                PermissionDeniedError, match="Environment 'dev' does not exist, or you do not have access to it"
+            ):
+                await get_token.aio(manager)
+    assert servicer.auth_tokens_generated == 1
