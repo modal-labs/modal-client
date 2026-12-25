@@ -332,12 +332,18 @@ def _subject(stream_name: str) -> str:
 
 def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
     err: dict[str, Any] = {}
+    detail: str | None = None
     try:
-        err = json.loads(body)["error"]
+        raw = json.loads(body)["error"]
+        if isinstance(raw, dict):
+            err = raw
+            detail = err.get("message")
+        elif isinstance(raw, str):
+            detail = raw
     except (ValueError, KeyError, TypeError):
         pass
     code: str = err.get("code") or ""
-    message = f"{_subject(stream_name)}: {err.get('message') or body.decode(errors='replace')[:500] or status}"
+    message = f"{_subject(stream_name)}: {detail or body.decode(errors='replace')[:500] or status}"
     if code == "too_large":
         return _TooLarge(message)
     if status in (429, 500, 502, 503, 504):

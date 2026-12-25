@@ -156,7 +156,7 @@ from .exception import AuthError, InvalidError, NotFoundError
 
 # By default, try api.modal.com and fail over to api.modal2.com
 DEFAULT_SERVER_URL = "https://api.modal.com,https://api.modal2.com"
-DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy.modal.run"
+DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy-direct.us-east.modal.direct"
 DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy.us-east.modal.run"
 DEFAULT_WORKFLOWS_URL = "https://modal-labs-streams--workflows-service-api.us-east.modal.run"
 

@@ -198,6 +198,8 @@ class FakeStreamsService:
             return _error(404, "not_found")
         if failures := self.failures.get(request.method + " " + request.path):
             status = failures.pop(0)
+            if isinstance(status, tuple):
+                return aiohttp.web.json_response(status[1], status=status[0])
             return _error(status, {401: "token_expired", 413: "too_large"}.get(status, "unavailable"))
         response = await handler(request)
         if response.status == 503 and (after := self.after_lost_response) is not None:
@@ -1682,7 +1684,15 @@ async def test_writer_retries_transient_failures(client, service, monkeypatch):
         await asyncio.wait_for(w.append.aio("b"), 2)
         assert not await w.flush.aio(timeout=0)
         service.upload_errors = ["RequestTimeout"]
-        service.failures["POST /v1/runs/s/append"], service.lose_write_responses = [429, 500, 502], 1
+        service.failures["POST /v1/runs/s/append"], service.lose_write_responses = (
+            [
+                (429, {"error": "too many requests per second"}),
+                (503, {"error": "no upstreams available"}),
+                500,
+                502,
+            ],
+            1,
+        )
     finally:
         service.hold_uploads.set()
     assert await w.flush.aio(timeout=10)
