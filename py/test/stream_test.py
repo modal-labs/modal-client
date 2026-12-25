@@ -1973,6 +1973,19 @@ def work():
     for i in range(1, 20):
         writer.append(i)
 """
+# Registered before the thread pool's own hook, this event is set after it, so the worker opens every connection once
+# the pool has stopped.
+EXIT_FIRST_REQUEST_FROM_WORKER = """
+import threading
+pool_stopped = threading.Event()
+threading._register_atexit(pool_stopped.set)
+from modal._stream import Stream
+writer = Stream.from_name("s", create_if_missing=True).writer()
+def work():
+    pool_stopped.wait()
+    for i in range(20):
+        writer.append(i)
+"""
 
 
 @pytest.mark.parametrize(
@@ -1981,16 +1994,18 @@ def work():
         pytest.param(EXIT_MAIN_THREAD, id="main"),
         pytest.param(EXIT_WORKER + "threading.Thread(target=work).start()", id="thread"),
         pytest.param(EXIT_WORKER + "concurrent.futures.ThreadPoolExecutor().submit(work)", id="pool"),
+        pytest.param(EXIT_FIRST_REQUEST_FROM_WORKER + "threading.Thread(target=work).start()", id="first-request"),
     ],
 )
 @pytest.mark.asyncio
-async def test_exit_writes_values_from_every_thread(client, service, program):
+async def test_exit_writes_values_from_every_thread(client, service, token_env, server_url_env, program):
     token = (await Stream.from_name("s", create_if_missing=True, client=client).create_token.aio()).token
     service.append_delay_s = 0.1
     # Without `aiodns`, resolving `localhost` needs a thread pool that CPython shuts down at exit.
     script = f"import sys\nsys.modules['aiodns'] = None\nTOKEN = {token!r}\n{program}"
-    url = os.environ["MODAL_STREAMS_URL"].replace("127.0.0.1", "localhost")
-    env = {**os.environ, "MODAL_STREAMS_URL": url}
+    env = dict(os.environ)
+    for url in ("MODAL_SERVER_URL", "MODAL_STREAMS_URL"):
+        env[url] = env[url].replace("127.0.0.1", "localhost")
     # Off the loop thread so the fake service, on this test's loop, answers the child while it runs.
     child = await asyncio.to_thread(
         subprocess.run, [sys.executable, "-c", script], capture_output=True, text=True, env=env

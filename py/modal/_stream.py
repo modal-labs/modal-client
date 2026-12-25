@@ -8,13 +8,14 @@ import inspect
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.parse
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Iterable, Mapping, Sequence
-from contextlib import aclosing, nullcontext
+from contextlib import aclosing, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -1682,16 +1683,47 @@ def _finish_open_writers(
             continue
     else:
         open_writers = []
-    finishing = [
-        (writer, asyncio.run_coroutine_threadsafe(finish(writer, timeout=timeout), writer._loop))
-        for writer in open_writers
+    finishing = []
+    for writer in open_writers:
         # A forked child inherits the registry, but the loop that runs these writers stayed in the parent.
-        if writer._pid == os.getpid()
-    ]
+        if writer._pid == os.getpid():
+            setattr(writer._loop, "getaddrinfo", _getaddrinfo_on_daemon_thread)
+            finishing.append((writer, asyncio.run_coroutine_threadsafe(finish(writer, timeout=timeout), writer._loop)))
     # One deadline for every writer, so a stalled stream cannot use up the time of the others. The extra second lets
     # a writer that times out return its own count of what is left.
     concurrent.futures.wait([future for _, future in finishing], timeout=timeout + 1)
     return finishing
+
+
+async def _getaddrinfo_on_daemon_thread(*args: Any, **kwargs: Any) -> Any:
+    """Look up a hostname without the event loop's thread pool, which CPython stops before it joins other threads."""
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+
+    def finish(addresses: Any, error: Exception | None) -> None:
+        if future.cancelled():
+            return
+        if error is not None:
+            future.set_exception(error)
+        else:
+            future.set_result(addresses)
+
+    def look_up() -> None:
+        addresses, error = None, None
+        try:
+            addresses = socket.getaddrinfo(*args, **kwargs)
+        except Exception as exc:
+            error = exc
+        # The loop may have closed during the lookup.
+        with suppress(RuntimeError):
+            loop.call_soon_threadsafe(finish, addresses, error)
+
+    try:
+        threading.Thread(target=look_up, daemon=True).start()
+    except RuntimeError:
+        # Early CPython 3.12 releases refuse new threads once shutdown begins.
+        return socket.getaddrinfo(*args, **kwargs)
+    return await future
 
 
 def _flush_writers_at_exit() -> None:
