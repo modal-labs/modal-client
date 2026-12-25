@@ -27,7 +27,6 @@ import threading
 import time
 import weakref
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -241,7 +240,7 @@ class _Tracer:
         self._settings_retry_at = float("-inf")
         self._loading: asyncio.Task[None] | None = None
         self._loading_soon: concurrent.futures.Future[None] | None = None
-        self._lock = threading.Lock()
+        self._lock = _TraceLock()
         self._finishing: set[concurrent.futures.Future[None]] = set()
         self._shared: dict[str, _Stream] = {}
         _tracers.add(self)
@@ -353,7 +352,7 @@ class _Tracer:
     async def flush(self, *, timeout: float | None = None) -> bool:
         """Wait until pending trace writes finish; False if `timeout` seconds pass first."""
         with self._lock:
-            waits = [asyncio.wrap_future(finishing) for finishing in self._finishing]
+            waits = [asyncio.wrap_future(finishing) for finishing in list(self._finishing)]
         if not waits:
             return True
         _, late = await asyncio.wait(waits, timeout=timeout)
@@ -636,6 +635,29 @@ class _Tracer:
 _tracers: weakref.WeakSet[_Tracer] = weakref.WeakSet()
 
 
+class _TraceLock:
+    """Guards a trace's state. Garbage collection can end a span or the trace on the thread already holding the lock,
+    inside another call on the trace: `with` gives that call False, and what it defers runs before the holder leaves."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._depth = 0
+        self.deferred: list[Callable[[], None]] = []
+
+    def __enter__(self) -> bool:
+        self._lock.acquire()
+        self._depth += 1
+        return self._depth == 1
+
+    def __exit__(self, *exc: object) -> None:
+        try:
+            while self._depth == 1 and self.deferred:
+                self.deferred.pop(0)()
+        finally:
+            self._depth -= 1
+            self._lock.release()
+
+
 class _WriteState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -682,7 +704,7 @@ class Trace:
         self._tracer = tracer
         self._writer: _StreamWriter | None = None
         self._retention = TRACE_RETENTION
-        self._lock = threading.Lock()
+        self._lock = _TraceLock()
         self._emitted = 0
         self._dropped = 0
         self._open_spans: set[str] = set()
@@ -783,13 +805,16 @@ class Trace:
         return _StreamWriter(stream, tracer._budget, "drop", self._writes.on_written, None, None)
 
     @property
-    def _span_lock(self) -> AbstractContextManager[bool]:
+    def _span_lock(self) -> _TraceLock:
         # Only the tracer's lock is reset after fork, so the trace's own lock may still be held by a parent thread.
         return self._lock if self._forks == _forks else self._tracer._lock
 
-    def _leave(self, exc: BaseException | None) -> None:
-        self._pop_current(None)
-        with self._span_lock:
+    def _leave(self, exc: BaseException | None, deferred: bool = False) -> None:
+        with self._span_lock as first:
+            if not (first or deferred):
+                self._span_lock.deferred.append(lambda: self._leave(exc, deferred=True))
+                return
+            self._pop_current(None)
             if not self._begun or self._ended:
                 return
             self._ended = True
@@ -940,9 +965,14 @@ class Trace:
             closes_span=span_id,
         )
 
-    def _record(self, value: dict[str, Any], *, closes_span: str | None = None) -> None:
-        with self._span_lock:
+    def _record(self, value: dict[str, Any], *, closes_span: str | None = None, deferred: bool = False) -> None:
+        with self._span_lock as first:
             if self._ended:
+                return
+            if not (first or deferred):
+                # The writer cannot be entered twice on one thread, so the interrupted call writes this next, and the
+                # span stays open until then for a trace that ends first to count it as dropped.
+                self._span_lock.deferred.append(lambda: self._record(value, closes_span=closes_span, deferred=True))
                 return
             if closes_span is not None:
                 self._open_spans.discard(closes_span)
@@ -1011,11 +1041,15 @@ class Span:
 
     def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: object) -> None:
         trace = self.trace
-        with trace._span_lock:
+        with trace._span_lock as first:
             if not self._entered or self._ended:
                 return
             self._ended = True
-        trace._pop_current(self.span_id)
+            # Before Python 3.12, changing the context from inside a call that is itself changing it corrupts memory.
+            if first:
+                trace._pop_current(self.span_id)
+            else:
+                trace._span_lock.deferred.append(lambda: trace._pop_current(self.span_id))
         trace._record_span(
             self.span_id,
             self.parent_id,
@@ -1218,7 +1252,7 @@ def _after_fork_in_child() -> None:
     for tracer in list(_tracers):
         # Another thread of the parent may have held the lock, and what the parent was loading or finishing runs
         # on an event loop the child does not have.
-        tracer._lock = threading.Lock()
+        tracer._lock = _TraceLock()
         tracer._finishing = set()
         tracer._loading = tracer._loading_soon = None
         tracer._budget = _Budget(tracer._budget.limit, strict=True)

@@ -2,6 +2,7 @@
 import asyncio
 import concurrent.futures
 import contextvars
+import gc
 import os
 import pytest
 import random
@@ -384,10 +385,92 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
     assert [r["op_id"] for r in _records(service, recovered.ref)] == ["r1", "end"]
 
 
+@pytest.mark.timeout(10, method="thread")
+@pytest.mark.asyncio
+async def test_a_trace_and_span_ended_during_a_record_are_written_after_it(client, service, monkeypatch):
+    tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
+    on_serialize: list = []
+
+    class Hooked(dict):
+        def items(self):
+            on_serialize.pop()()
+            return super().items()
+
+    def rollout(cycle):
+        with tracer.trace() as owned, owned.span("abandoned"):
+            yield owned
+
+    cycle: list = []
+    cycle.append(rollout(cycle))
+    trace = next(cycle[0])
+    held = [cycle]
+    del cycle
+
+    def drop_and_collect() -> None:
+        held.clear()
+        gc.collect()
+
+    on_serialize.append(drop_and_collect)
+    # Serializing the event collects the generator, which ends its span and its trace on this thread inside the record.
+    trace.log_event("tick", {"hook": Hooked(n=1)})
+    with tracer.trace() as outer, tracer.trace() as inner:
+        late = outer.span("late").__enter__()
+        on_serialize.append(lambda: late.__exit__(None, None, None))
+        outer.log_event("tick", {"hook": Hooked(n=1)})
+        assert _current.get()[-1][0] is inner  # not the outer trace's ended span
+    left_open = tracer.trace().__enter__()
+    unfinished = left_open.span("unfinished").__enter__()
+
+    def leave_then_end_span():
+        left_open.__exit__(None, None, None)
+        unfinished.__exit__(None, None, None)
+
+    on_serialize.append(leave_then_end_span)
+    left_open.log_event("tick", {"hook": Hooked(n=1)})
+    assert await tracer.flush.aio(timeout=10)
+    _, open_end = _records(service, left_open.ref)
+    assert (open_end["complete"], open_end["records_emitted"], open_end["records_dropped"]) == (False, 2, 1)
+    *records, end = _records(service, trace.ref)
+    assert [(r["op_id"], r["name"]) for r in records] == [("r1", "tick"), ("r2", "abandoned")] and end["complete"]
+
+    with tracer.trace() as wt:
+        writer: Any = getattr(wt, "_writer")
+        assert writer is not None
+        after_batch, after_remove = wt.span("after_batch").__enter__(), wt.span("after_remove").__enter__()
+        done: concurrent.futures.Future[None] = concurrent.futures.Future()
+        ended = [False, False]
+
+        class HookedQueue(list):
+            def __getitem__(self, item):
+                out = super().__getitem__(item)
+                if isinstance(item, slice) and not ended[0]:
+                    ended[0] = True
+                    after_batch.__exit__(None, None, None)
+                return out
+
+        orig_give = writer._budget.give
+
+        def give_and_end(size: int) -> None:
+            orig_give(size)
+            if not ended[1]:
+                ended[1] = True
+                after_remove.__exit__(None, None, None)
+                done.set_result(None)
+
+        writer._queue = HookedQueue()
+        monkeypatch.setattr(writer._budget, "give", give_and_end)
+        wt.log_event("trigger")
+        await asyncio.wait_for(asyncio.wrap_future(done), 5)
+    assert await tracer.flush.aio(timeout=10)
+    *writer_records, writer_end = _records(service, wt.ref)
+    expected = [("r1", "trigger"), ("r2", "after_batch"), ("r3", "after_remove")]
+    assert [(r["op_id"], r["name"]) for r in writer_records] == expected and writer_end["complete"]
+
+
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("held_at_fork", [False, True])
-async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, service, held_at_fork):
+async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, service, held_at_fork, monkeypatch):
     tracer = Tracer.from_name("t", sample_rate=1, retention=timedelta(days=1), client=client)
     processor = SpanProcessor()
     parent_span = _otel_span(1)
@@ -422,6 +505,10 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
                 processor.on_start(child_span)
                 processor.on_end(child_span)
                 trace.log_event("child")
+                # Reading the clock ends this span inside the next span's entry, as garbage collection can.
+                late = trace.span("late").__enter__()
+                on_clock: list = [lambda: late.__exit__(None, None, None)]
+                monkeypatch.setattr(time, "monotonic_ns", lambda: (on_clock and on_clock.pop()()) or 0)
                 with trace.span("child") as child:
                     with trace.span("nested") as nested:
                         assert nested.parent_id == child.span_id

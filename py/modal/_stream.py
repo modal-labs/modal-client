@@ -1931,13 +1931,11 @@ class _StreamWriter:
         return self._unwritten
 
     def _discard(self) -> None:
-        with self._lock:
-            if not self._queue:
-                return
-            discarded, self._queue = self._queue, []
-        self._budget.give(sum(q.size for q in discarded))
-        self._progress.set()
-        logger.warning(f"Stream '{self._stream.name}' writer discarded {len(discarded)} unwritten values")
+        discarded = len(self._queue)
+        if not discarded:
+            return
+        self._remove(0, discarded)
+        logger.warning(f"Stream '{self._stream.name}' writer discarded {discarded} unwritten values")
 
     async def __aenter__(self) -> "_StreamWriter":
         return self
@@ -1954,9 +1952,10 @@ class _StreamWriter:
 
     def _next_batch(self) -> list[_Queued]:
         with self._lock:
-            if self._error is not None:
-                return []
-            batch = self._queue[:WRITER_MAX_BATCH]
+            stopped = self._error is not None or not self._queue
+        if stopped:
+            return []
+        batch = self._queue[:WRITER_MAX_BATCH]
         # Hashing a caller's key can call back into the writer.
         keys = set()
         for i, queued in enumerate(batch):
@@ -2031,10 +2030,12 @@ class _StreamWriter:
             raise
 
     def _remove(self, start: int, end: int) -> None:
+        bounds = slice(start, end)
+        removed = self._queue[bounds]
+        self._budget.give(sum(q.size for q in removed))
+        # Building the slice or freeing the items under the lock could run finalizers that re-enter this writer.
         with self._lock:
-            size = sum(q.size for q in self._queue[start:end])
-            del self._queue[start:end]
-            self._budget.give(size)
+            del self._queue[bounds]
         self._progress.set()
 
     def _stop(self, exc: Exception) -> None:
