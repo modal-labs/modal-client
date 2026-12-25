@@ -100,6 +100,8 @@ class FakeStreamsService:
         self.uploading = self.max_uploading = 0
         # Uploads wait while `hold_uploads` is set.
         self.hold_uploads: asyncio.Event | None = None
+        # S3 error codes that the next uploads answer with, each as a 400.
+        self.upload_errors: list[str] = []
         self.requests: list[aiohttp.web.Request] = []
         # Ends the next follow response, without a seal, after this many entries.
         self.drop_follow_after: int | None = None
@@ -482,6 +484,9 @@ class FakeStreamsService:
             if self.hold_uploads is not None:
                 await self.hold_uploads.wait()
             data, sha256 = await request.read(), request.match_info["sha256"]
+            if self.upload_errors:
+                xml = f"<Error><Code>{self.upload_errors.pop(0)}</Code><Message>signature=fake</Message></Error>"
+                return aiohttp.web.Response(status=400, text=xml)
             checksum = base64.b64encode(hashlib.sha256(data).digest()).decode()
             if request.headers.get("x-amz-checksum-sha256") != checksum or hashlib.sha256(data).hexdigest() != sha256:
                 return aiohttp.web.Response(status=400)
@@ -1418,7 +1423,10 @@ async def test_unreachable_errors_redact_request_secrets(client, servicer, servi
     service.malformed_path, service.presigned_status = "", 403
     with pytest.raises(PermissionDeniedError) as denied:
         await Stream.from_token(token, name="s").read.aio().__anext__()
-    for exc in (*errors, denied.value):
+    service.presigned_status, service.upload_errors = 0, ["InvalidDigest"]
+    with pytest.raises(InvalidError, match="InvalidDigest") as refused:
+        await Stream.from_token(token, name="s").append.aio("y" * MAX_VALUE_BYTES)
+    for exc in (*errors, denied.value, refused.value):
         assert exc.__cause__ is None
         report = "".join(traceback.format_exception(exc))
         assert not any(s in report for s in (token, servicer.auth_token, "Authorization", "signature=fake"))
@@ -1673,13 +1681,14 @@ async def test_writer_retries_transient_failures(client, service, monkeypatch):
         assert ref() is None
         await asyncio.wait_for(w.append.aio("b"), 2)
         assert not await w.flush.aio(timeout=0)
+        service.upload_errors = ["RequestTimeout"]
         service.failures["POST /v1/runs/s/append"], service.lose_write_responses = [429, 500, 502], 1
     finally:
         service.hold_uploads.set()
     assert await w.flush.aio(timeout=10)
     assert hashes.sha256.call_count == 2
     assert await w.flush.aio(timeout=0)
-    assert sum(r.method == "PUT" for r in service.requests) == 1
+    assert sum(r.method == "PUT" for r in service.requests) == 2
     assert [e.value async for e in stream.read.aio()] == ["first", value, "b"]
     service.failures["POST /v1/runs/s/append"] = [503] * 10_000
     await w.append.aio("c")
@@ -2203,6 +2212,7 @@ async def test_large_values_are_uploaded(client, service, monkeypatch):
     assert (await asyncio.to_thread(lambda: handle[2])).value == large
     # A value over 64 KiB travels whole, so an integer too large to inline comes back exactly.
     exact = {"body": "w" * MAX_VALUE_BYTES, "id": 10**30}
+    service.upload_errors = ["RequestTimeout"]
     assert await stream.append.aio(exact) == AppendResult(4, False)
     assert [e.value async for e in stream.read.aio(4)] == [exact]
     # Refs other than uploads are left as they are.
@@ -2579,3 +2589,38 @@ async def test_writer_rejects_inherited_use_after_fork(client, service):
     holder.join(timeout=5)
     assert os.waitpid(pid, 0)[1] == 0 and [await w.close.aio() for w in writers] == [0, 0]
     assert [e.value async for e in stream.read.aio()] == ["parent"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+@pytest.mark.asyncio
+async def test_handle_works_after_fork_during_requests(client, service, sandbox, monkeypatch):
+    monkeypatch.setenv("MODAL_IDENTITY_TOKEN", "identity")
+    monkeypatch.setattr(_stream, "MAX_CONCURRENT_UPLOADS", 2)
+    monkeypatch.setattr(_stream, "UPLOAD_BUDGET_BYTES", 2 * MAX_VALUE_BYTES)
+    stream = Stream.from_name("s", create_if_missing=True, client=client)
+    token = (await stream.create_token.aio(sandbox=sandbox)).token
+    service.identities, service.tokens[token]["expires_at"] = {"identity": sandbox.object_id}, 0
+    service.hold_refreshes = asyncio.Event()
+    handle = Stream.from_token(token, name="s")
+    # The first append waits on a token refresh while holding the handle's lock. The others wait on the same
+    # refresh while holding every upload slot and the whole upload budget.
+    values = ["parent", "x" * MAX_VALUE_BYTES, "y" * MAX_VALUE_BYTES]
+    appends = [asyncio.ensure_future(handle.append.aio(value)) for value in values]
+    async with asyncio.timeout(5):
+        while service.expired_rejections < len(values):
+            await asyncio.sleep(0.01)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:
+        signal.alarm(10)
+        try:
+            handle.append("child")
+            os._exit(0)
+        except BaseException:
+            os._exit(1)
+    service.hold_refreshes.set()
+    # Off the loop thread so the fake service, on this test's loop, answers the child while it runs.
+    assert (await asyncio.to_thread(os.waitpid, pid, 0))[1] == 0
+    await asyncio.wait_for(asyncio.gather(*appends), 10)
+    assert sorted(e["value"] for e in service.runs["s"]["events"] if "value" in e) == ["child", "parent"]

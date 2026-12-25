@@ -53,6 +53,7 @@ INCARNATION_HEADER = "x-streams-incarnation"
 # URL-safe characters only, since names appear in URL paths; 64 matches other Modal object names.
 STREAM_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 STREAM_NAME_PREFIX = re.compile(r"[A-Za-z0-9_-]{0,64}")
+STORAGE_ERROR_CODE = re.compile(rb"<Code>(\w+)</Code>")
 # The service's limit on a value stored in its entry; a larger one is uploaded separately and its entry refers to it.
 MAX_VALUE_BYTES: int = 64 * 1024
 # An inline value holds 64-bit numbers only, so an integer outside this range reads back as a float.
@@ -354,6 +355,16 @@ def _error_for(status: int, body: bytes, stream_name: str) -> Exception:
     return errors.get(status, NotFoundError if status == 410 else ServiceError)(message)
 
 
+def _storage_error_for(status: int, body: bytes, stream_name: str) -> Exception:
+    """Names only the error code, since the rest of a storage error can repeat parts of the presigned request."""
+    match = STORAGE_ERROR_CODE.search(body)
+    code = match[1] if match else b""
+    # S3 answers an upload that stalls with this code and status 400, and accepts the same request when resent.
+    if code == b"RequestTimeout":
+        return _Transient(f"{_subject(stream_name)}: a storage transfer stalled (RequestTimeout)")
+    return _error_for(status, b"storage transfer: " + code if code else b"", stream_name)
+
+
 def _read_stop(first: int, end: int | None, limit: int | None) -> int | None:
     """The sequence number a read from `first` stops before: `end`, or `limit` entries on if sooner."""
     if limit is None:
@@ -649,12 +660,17 @@ class _Stream:
         self._client = client
         self._token = token
         self._incarnation: str | None = None
+        self._gen: int | None = None
+        self._exclusive = False
+        self._reset_in_flight()
+        _live_streams.add(self)
+
+    def _reset_in_flight(self) -> None:
+        """Forget requests in flight, which in a forked child belong to the parent and never release what they hold."""
         self._refreshing: asyncio.Task[bool | ServiceError] | None = None
         self._uploads = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
         self._upload_bytes = 0
         self._upload_room = asyncio.Condition()
-        self._gen: int | None = None
-        self._exclusive = False
         self._lock = asyncio.Lock()
 
     @synchronizer.no_io_translation
@@ -837,7 +853,8 @@ class _Stream:
                     data = await resp.read()
                     if resp.status < 400:
                         return data, resp.headers
-                    raise _error_for(resp.status, b"" if "://" in path else data, self.name)
+                    error_for = _storage_error_for if "://" in path else _error_for
+                    raise error_for(resp.status, data, self.name)
             except _Deferred:
                 raise
             except AuthError:
@@ -2097,6 +2114,19 @@ if hasattr(threading, "_register_atexit"):
     threading._register_atexit(_flush_writers_at_exit)  # pyright: ignore[reportAttributeAccessIssue]
 # Runs after threads are joined, when only daemon threads can still append.
 atexit.register(_close_writers_at_exit)
+
+
+# Held weakly so an unused handle can still be collected.
+_live_streams: weakref.WeakSet[_Stream] = weakref.WeakSet()
+
+
+def _after_fork_in_child() -> None:
+    for stream in list(_live_streams):
+        stream._reset_in_flight()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
 
 
 def _from_pickle(
