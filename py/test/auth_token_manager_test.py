@@ -1,5 +1,7 @@
 # Copyright Modal Labs 2024
 import asyncio
+import multiprocessing
+import os
 import pytest
 import time
 
@@ -727,6 +729,32 @@ async def test_close_cancels_refresh(client):
     with pytest.raises(asyncio.CancelledError):
         await request
     await manager.close()
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+@pytest.mark.asyncio
+async def test_fork_during_refresh(valid_jwt_token):
+    started = asyncio.Event()
+
+    async def fetch(retry):
+        if not started.is_set():
+            started.set()
+            await asyncio.Future()
+        return valid_jwt_token
+
+    manager = _AuthTokenManager(fetch)
+    request = asyncio.create_task(manager.get_token())
+    await started.wait()
+    child = multiprocessing.get_context("fork").Process(target=lambda: asyncio.run(manager.get_token()), daemon=True)
+    try:
+        child.start()
+        child.join(timeout=10)
+        assert child.exitcode == 0
+    finally:
+        await manager.close()
+        with pytest.raises(asyncio.CancelledError):
+            await request
 
 
 @pytest.mark.asyncio

@@ -2,8 +2,10 @@
 import asyncio
 import base64
 import json
+import os
 import random
 import time
+import weakref
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -58,6 +60,7 @@ class _AuthTokenManager:
         self._retry_after = 0.0
         self._backoff = self.FAILURE_BACKOFF_BASE
         self._refresh_task: asyncio.Task | None = None
+        _managers.add(self)
 
     async def reset(self) -> None:
         if self._refresh_task is not None:
@@ -212,3 +215,16 @@ class _AuthTokenManager:
 
     def _is_expired(self):
         return time.time() >= self._expiry
+
+
+_managers: weakref.WeakSet[_AuthTokenManager] = weakref.WeakSet()
+
+
+def _after_fork_in_child() -> None:
+    for manager in list(_managers):
+        # An inherited refresh runs on the parent's event loop, so it never finishes in the child.
+        manager._refresh_task = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
