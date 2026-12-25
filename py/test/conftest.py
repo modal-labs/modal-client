@@ -1908,19 +1908,34 @@ class MockClientServicer(api_grpc.ModalClientBase):
         blob_id = await self.next_blob_id()
         await stream.send_message(self._blob_create_response(req, [blob_id, blob_id]))
 
-    def _blob_create_response(self, req: api_pb2.BlobCreateRequest, blob_ids: list[str]) -> api_pb2.BlobCreateResponse:
+    def _blob_create_response(
+        self, req: api_pb2.BlobCreateRequest, blob_ids: list[str], function_blob: bool = False
+    ) -> api_pb2.BlobCreateResponse:
+        checksum = ""
+        if function_blob and req.part_sha256s_base64:
+            checksum = "&checksum=sha256&X-Amz-SignedHeaders=host%3Bx-amz-checksum-sha256"
         if req.content_length <= self.blob_multipart_threshold:
-            upload_urls = [f"{self.blob_host}/upload?blob_id={blob_id}" for blob_id in blob_ids]
+            upload_urls = [f"{self.blob_host}/upload?blob_id={blob_id}{checksum}" for blob_id in blob_ids]
             return api_pb2.BlobCreateResponse(blob_ids=blob_ids, upload_urls=api_pb2.UploadUrlList(items=upload_urls))
-        num_parts = (req.content_length + self.blob_multipart_threshold - 1) // self.blob_multipart_threshold
+        part_length = self.blob_multipart_threshold
+        if function_blob:
+            if not req.part_sha256s_base64:
+                raise GRPCError(Status.FAILED_PRECONDITION, "Multipart uploads require part_sha256s_base64")
+            if not req.part_length:
+                raise GRPCError(Status.INVALID_ARGUMENT, "Multipart uploads require part_length")
+            part_length = req.part_length
+        num_parts = -(-req.content_length // part_length)
+        if function_blob and len(req.part_sha256s_base64) != num_parts:
+            raise GRPCError(Status.INVALID_ARGUMENT, "Multipart uploads need one part SHA-256 per part")
         failures = ",".join(self.blob_multipart_completion_failures)
         multiparts = [
             api_pb2.MultiPartUpload(
-                part_length=self.blob_multipart_threshold,
+                part_length=part_length,
                 upload_urls=[
-                    f"{self.blob_host}/upload?blob_id={blob_id}&part_number={n}" for n in range(1, num_parts + 1)
+                    f"{self.blob_host}/upload?blob_id={blob_id}&part_number={n}{checksum}"
+                    for n in range(1, num_parts + 1)
                 ],
-                completion_url=f"{self.blob_host}/complete_multipart?blob_id={blob_id}&failures={failures}",
+                completion_url=f"{self.blob_host}/complete_multipart?blob_id={blob_id}&failures={failures}{checksum}",
             )
             for blob_id in blob_ids
         ]
@@ -1953,7 +1968,9 @@ class MockClientServicer(api_grpc.ModalClientBase):
         if self.fail_function_blob_create is not None:
             raise GRPCError(self.fail_function_blob_create, "Function blob storage is not available")
         self.n_blobs += 1
-        await stream.send_message(self._blob_create_response(req, [f"fp-{self.n_blobs}:0", f"fp-{self.n_blobs}:1"]))
+        await stream.send_message(
+            self._blob_create_response(req, [f"fp-{self.n_blobs}:0", f"fp-{self.n_blobs}:1"], function_blob=True)
+        )
 
     async def FunctionBlobGet(self, stream):
         request: api_pb2.BlobGetRequest = await stream.recv_message()
@@ -5597,11 +5614,21 @@ def blob_server_factory():
             return aiohttp.web.Response(status=500)
         part_number = request.query.get("part_number")
         etag = f'"opaque{part_number}"' if blob_id.startswith("fp-") else f'"{hashlib.md5(content).hexdigest()}"'
+        headers = {"ETag": etag}
+        if request.query.get("checksum") == "sha256":
+            checksum = base64.b64encode(hashlib.sha256(content).digest()).decode("ascii")
+            if request.headers.get("x-amz-checksum-sha256") != checksum:
+                return aiohttp.web.Response(
+                    status=400,
+                    text="<Error><Code>BadDigest</Code><Message>The SHA256 you specified did not match the calculated "
+                    "checksum.</Message></Error>",
+                )
+            headers["x-amz-checksum-sha256"] = checksum
         if part_number:
             blob_parts[blob_id][int(part_number)] = (content, etag)
         else:
             blobs[blob_id] = content
-        return aiohttp.web.Response(text="Hello, world", headers={"ETag": etag})
+        return aiohttp.web.Response(text="Hello, world", headers=headers)
 
     async def complete_multipart(request):
         blob_id = request.query["blob_id"]
@@ -5622,15 +5649,27 @@ def blob_server_factory():
                 return response
             return aiohttp.web.Response(status=int(failures[attempt]), text="<Error><Code>SlowDown</Code></Error>")
         parts = sorted(blob_parts[blob_id].items())
-        posted = [(int(p.findtext("PartNumber", "")), p.findtext("ETag")) for p in ET.fromstring(await request.text())]
-        if posted != [(number, etag) for number, (_, etag) in parts]:
+        function_blob = request.query.get("checksum") == "sha256"
+        posted = [
+            (int(p.findtext("PartNumber", "")), p.findtext("ETag"), p.findtext("ChecksumSHA256"))
+            for p in ET.fromstring(await request.text())
+        ]
+        expected = [
+            (number, etag, base64.b64encode(hashlib.sha256(content).digest()).decode() if function_blob else None)
+            for number, (content, etag) in parts
+        ]
+        if posted != expected:
             return aiohttp.web.Response(status=400, text="<Error><Code>InvalidPart</Code></Error>")
         blobs[blob_id] = b"".join(content for _, (content, _) in parts)
         part_hashes = b"".join(hashlib.md5(content).digest() for _, (content, _) in parts)
         etag = "opaque" if blob_id.startswith("fp-") else f"{hashlib.md5(part_hashes).hexdigest()}-{len(parts)}"
+        checksum = ""
+        if function_blob:
+            composite = hashlib.sha256(b"".join(hashlib.sha256(content).digest() for _, (content, _) in parts))
+            checksum = f"<ChecksumSHA256>{base64.b64encode(composite.digest()).decode()}-{len(parts)}</ChecksumSHA256>"
         return aiohttp.web.Response(
             text=f'  \n<?xml version="1.0"?><CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
-            f'<ETag>"{etag}"</ETag></CompleteMultipartUploadResult>'
+            f'<ETag>"{etag}"</ETag>{checksum}</CompleteMultipartUploadResult>'
         )
 
     async def download(request):

@@ -16,7 +16,7 @@ from typing import (
     ContextManager,
     cast,
 )
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpclib import Status
@@ -27,7 +27,13 @@ from modal_proto.modal_api_grpc import ModalClientModal
 
 from ..exception import ConflictError, ExecutionError, UnimplementedError
 from .async_utils import TaskContext, asyncnullcontext, retry
-from .hash_utils import UploadHashes, get_upload_hashes
+from .hash_utils import (
+    FunctionBlobHashes,
+    UploadHashes,
+    get_composite_sha256_base64,
+    get_part_sha256s_base64,
+    get_upload_hashes,
+)
 from .http_utils import ClientSessionRegistry
 from .logger import logger
 
@@ -51,6 +57,11 @@ BLOB_MAX_PARALLELISM = 20
 
 # read ~16MiB chunks by default
 DEFAULT_SEGMENT_CHUNK_SIZE = 2**24
+
+FUNCTION_BLOB_SINGLE_PART_LIMIT = 128 * 1024**2
+FUNCTION_BLOB_MIN_PART_LENGTH = 64 * 1024**2
+FUNCTION_BLOB_MAX_PART_LENGTH = 1024**3
+FUNCTION_BLOB_TARGET_PARTS = 64
 
 # Files larger than this will be multipart uploaded. The server might request multipart upload for smaller files as
 # well, but the limit will never be raised.
@@ -111,6 +122,11 @@ def _get_multipart_inflight_budget() -> int:
     return max(MULTIPART_INFLIGHT_BYTES_MIN, min(budget, MULTIPART_INFLIGHT_BYTES_MAX))
 
 
+def _signs_checksum_sha256(url: str) -> bool:
+    signed_headers = parse_qs(urlparse(url).query).get("X-Amz-SignedHeaders", [""])[0]
+    return "x-amz-checksum-sha256" in signed_headers.split(";")
+
+
 @retry(n_attempts=3, base_delay=0.3, attempt_timeout=None)
 async def _upload_to_s3_url(
     upload_url,
@@ -119,6 +135,7 @@ async def _upload_to_s3_url(
     content_type: str | None = "application/octet-stream",  # set to None to force omission of ContentType header
     *,
     verify_etag: bool,
+    checksum_sha256_b64: str | None = None,
 ) -> str:
     """Returns the etag of the s3 object, which is a md5 hex checksum of the content when verify_etag is set"""
     with payload.reset_on_error():  # ensure retries read the same data
@@ -127,6 +144,9 @@ async def _upload_to_s3_url(
             headers["Content-MD5"] = content_md5_b64
         if content_type:
             headers["Content-Type"] = content_type
+        sends_sha256 = bool(checksum_sha256_b64) and _signs_checksum_sha256(upload_url)
+        if sends_sha256:
+            headers["x-amz-checksum-sha256"] = checksum_sha256_b64
 
         async with ClientSessionRegistry.get_session().put(
             upload_url,
@@ -145,7 +165,10 @@ async def _upload_to_s3_url(
                 except Exception:
                     text = "<no body>"
 
-                if "The Content-MD5 you specified did not match what we received." in text:
+                if (
+                    "The Content-MD5 you specified did not match what we received." in text
+                    or "The SHA256 you specified did not match the calculated checksum." in text
+                ):
                     raise ExecutionError(
                         "Hash mismatch during upload. This may be caused by files changing while an upload is in "
                         "progress. Please try again."
@@ -162,9 +185,14 @@ async def _upload_to_s3_url(
                 etag = etag[1:-1]
             remote_md5 = etag
 
-            local_md5_hex = payload.md5_checksum().hexdigest()
-            if verify_etag and local_md5_hex != remote_md5:
+            md5_checksum = payload.md5_checksum()
+            if verify_etag and md5_checksum and (local_md5_hex := md5_checksum.hexdigest()) != remote_md5:
                 raise ExecutionError(f"Local data and remote data checksum mismatch ({local_md5_hex} vs {remote_md5})")
+            remote_sha256_b64 = resp.headers.get("x-amz-checksum-sha256")
+            if sends_sha256 and remote_sha256_b64 != checksum_sha256_b64:
+                raise ExecutionError(
+                    f"Local data and remote data checksum mismatch ({checksum_sha256_b64} vs {remote_sha256_b64})"
+                )
 
             return remote_md5
 
@@ -186,7 +214,9 @@ class RetryableMultipartCompletionError(ExecutionError):
     retry_on=(RetryableMultipartCompletionError,),
     jitter=0.5,
 )
-async def _complete_multipart_upload(completion_url: str, completion_body: bytes, expected_etag: str | None) -> None:
+async def _complete_multipart_upload(
+    completion_url: str, completion_body: bytes, expected_composite_checksum: str | None
+) -> None:
     from aiohttp import ClientError
 
     try:
@@ -213,11 +243,24 @@ async def _complete_multipart_upload(completion_url: str, completion_body: bytes
         # Includes a 404 for an upload that an earlier attempt may have completed: the object cannot be verified from
         # here.
         raise ExecutionError(f"Error when completing multipart upload: {status}\n{body}")
-    if expected_etag is None:
+    if expected_composite_checksum is None:
         if "<CompleteMultipartUploadResult" not in body or "<ETag>" not in body:
             raise ExecutionError(f"Multipart upload completion returned no ETag: {body}")
-    elif expected_etag not in body:
-        raise ExecutionError(f"Hash mismatch on multipart upload assembly: {expected_etag} not in {body}")
+    elif expected_composite_checksum not in body:
+        raise ExecutionError(f"Hash mismatch on multipart upload assembly: {expected_composite_checksum} not in {body}")
+
+
+def _multipart_completion_body(part_etags: list[str], part_sha256s_base64: list[str] | None) -> bytes:
+    completion_parts = ["<CompleteMultipartUpload>"]
+    for part_number, etag in enumerate(part_etags, 1):
+        checksum = ""
+        if part_sha256s_base64:
+            checksum = f"\n<ChecksumSHA256>{part_sha256s_base64[part_number - 1]}</ChecksumSHA256>"
+        completion_parts.append(
+            f"""<Part>\n<PartNumber>{part_number}</PartNumber>\n<ETag>"{etag}"</ETag>{checksum}\n</Part>"""
+        )
+    completion_parts.append("</CompleteMultipartUpload>")
+    return "\n".join(completion_parts).encode("ascii")
 
 
 async def perform_multipart_upload(
@@ -228,6 +271,7 @@ async def perform_multipart_upload(
     part_urls: list[str],
     completion_url: str,
     verify_etag: bool,
+    part_sha256s_base64: list[str] | None = None,
     upload_chunk_size: int = DEFAULT_SEGMENT_CHUNK_SIZE,
     progress_report_cb: Callable | None = None,
     byte_budget: _ByteBudget | None = None,
@@ -249,13 +293,19 @@ async def perform_multipart_upload(
         filename = data_file.name
         data_file_readers = [open(filename, "rb") for _ in range(len(part_urls))]
 
-    async def _upload_part(part_url: str, part_payload: "BytesIOSegmentPayload") -> str:
+    async def _upload_part(part_url: str, part_payload: "BytesIOSegmentPayload", part_sha256_base64: str | None) -> str:
         # BytesIOSegmentPayload limits the amount of memory used, but here we
         # acquire some extra for additional copies for various buffers based on
         # empirical testing.
         bytes_to_acquire = 4 * part_payload.chunk_size
         async with byte_budget.acquire(bytes_to_acquire) if byte_budget else asyncnullcontext():
-            return await _upload_to_s3_url(part_url, payload=part_payload, content_type=None, verify_etag=verify_etag)
+            return await _upload_to_s3_url(
+                part_url,
+                payload=part_payload,
+                content_type=None,
+                verify_etag=verify_etag,
+                checksum_sha256_b64=part_sha256_base64,
+            )
 
     for part_number, (data_file_rdr, part_url) in enumerate(zip(data_file_readers, part_urls), start=1):
         part_length_bytes = min(num_bytes_left, max_part_size)
@@ -265,26 +315,25 @@ async def perform_multipart_upload(
             segment_length=part_length_bytes,
             chunk_size=upload_chunk_size,
             progress_report_cb=progress_report_cb,
+            compute_md5=verify_etag,
         )
-        upload_coros.append(_upload_part(part_url, part_payload))
+        part_sha256_base64 = part_sha256s_base64[part_number - 1] if part_sha256s_base64 else None
+        upload_coros.append(_upload_part(part_url, part_payload, part_sha256_base64))
         num_bytes_left -= part_length_bytes
         file_offset += part_length_bytes
 
     part_etags = await TaskContext.gather(*upload_coros)
 
-    # The body of the complete_multipart_upload command needs some data in xml format:
-    completion_parts = ["<CompleteMultipartUpload>"]
-    for part_number, etag in enumerate(part_etags, 1):
-        completion_parts.append(f"""<Part>\n<PartNumber>{part_number}</PartNumber>\n<ETag>"{etag}"</ETag>\n</Part>""")
-    completion_parts.append("</CompleteMultipartUpload>")
-    completion_body = "\n".join(completion_parts)
-
-    expected_multipart_etag = None
+    expected_composite_checksum = None
     if verify_etag:
         # etag of combined object should be md5 hex of concatenated md5 *bytes* from parts + `-{num_parts}`
         bin_hash_parts = [bytes.fromhex(etag) for etag in part_etags]
-        expected_multipart_etag = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
-    await _complete_multipart_upload(completion_url, completion_body.encode("ascii"), expected_multipart_etag)
+        expected_composite_checksum = hashlib.md5(b"".join(bin_hash_parts)).hexdigest() + f"-{len(part_etags)}"
+    elif part_sha256s_base64:
+        composite = get_composite_sha256_base64(part_sha256s_base64)
+        expected_composite_checksum = f"<ChecksumSHA256>{composite}</ChecksumSHA256>"
+    completion_body = _multipart_completion_body(part_etags, part_sha256s_base64)
+    await _complete_multipart_upload(completion_url, completion_body, expected_composite_checksum)
 
 
 def get_content_length(data: BinaryIO) -> int:
@@ -345,8 +394,38 @@ def _control_plane_stub(target: BlobTarget) -> ModalClientModal:
     return target.client._stub if isinstance(target, FunctionBlobTarget) else target
 
 
+def _function_blob_part_length(content_length: int) -> int:
+    if content_length <= FUNCTION_BLOB_SINGLE_PART_LIMIT:
+        return content_length
+    part_length = content_length // FUNCTION_BLOB_TARGET_PARTS
+    return max(FUNCTION_BLOB_MIN_PART_LENGTH, min(FUNCTION_BLOB_MAX_PART_LENGTH, part_length))
+
+
+def _function_blob_hashes(payload: bytes) -> FunctionBlobHashes:
+    part_length = _function_blob_part_length(len(payload))
+    return FunctionBlobHashes(part_length, get_part_sha256s_base64(payload, part_length))
+
+
+async def _function_blob_create(
+    target: FunctionBlobTarget, hashes: FunctionBlobHashes, content_length: int
+) -> api_pb2.BlobCreateResponse | None:
+    req = api_pb2.BlobCreateRequest(
+        function_id=target.function_id,
+        content_length=content_length,
+        part_length=hashes.part_length,
+        part_sha256s_base64=hashes.part_sha256s_base64,
+    )
+    function_stub, metadata = await target.stub_and_metadata()
+    try:
+        return await function_stub.FunctionBlobCreate(req, metadata=metadata)
+    except (UnimplementedError, ConflictError) as exc:
+        if exc._grpc_status not in (Status.UNIMPLEMENTED, Status.FAILED_PRECONDITION):
+            raise
+        return None
+
+
 async def _blob_upload(
-    upload_hashes: UploadHashes,
+    hashes: UploadHashes | FunctionBlobHashes,
     data: bytes | BinaryIO,
     target: BlobTarget,
     progress_report_cb: Callable | None = None,
@@ -357,25 +436,24 @@ async def _blob_upload(
 
     content_length = get_content_length(data)
 
-    req = api_pb2.BlobCreateRequest(
-        content_md5=upload_hashes.md5_base64,
-        content_sha256_base64=upload_hashes.sha256_base64,
-        content_length=content_length,
-    )
     resp = None
-    if isinstance(target, FunctionBlobTarget) and target.upload_enabled:
-        function_req = api_pb2.BlobCreateRequest(function_id=target.function_id)
-        function_req.MergeFrom(req)
-        function_stub, metadata = await target.stub_and_metadata()
-        try:
-            resp = await function_stub.FunctionBlobCreate(function_req, metadata=metadata)
-        except (UnimplementedError, ConflictError) as exc:
-            if exc._grpc_status not in (Status.UNIMPLEMENTED, Status.FAILED_PRECONDITION):
-                raise
-    # Function blob storage returns ETags that are not MD5 digests of the content.
-    verify_etag = resp is None
+    if isinstance(hashes, FunctionBlobHashes):
+        assert isinstance(target, FunctionBlobTarget)
+        resp = await _function_blob_create(target, hashes, content_length)
     if resp is None:
+        if isinstance(hashes, FunctionBlobHashes):
+            hashes = get_upload_hashes(data)
+        req = api_pb2.BlobCreateRequest(
+            content_md5=hashes.md5_base64,
+            content_sha256_base64=hashes.sha256_base64,
+            content_length=content_length,
+        )
         resp = await _control_plane_stub(target).BlobCreate(req)
+
+    content_md5_base64 = hashes.md5_base64 if isinstance(hashes, UploadHashes) else None
+    part_sha256s_base64 = hashes.part_sha256s_base64 if isinstance(hashes, FunctionBlobHashes) else None
+    # Function blob storage returns ETags that are not MD5 digests of the content.
+    verify_etag = isinstance(hashes, UploadHashes)
 
     blob_ids = list(resp.blob_ids)
     if resp.WhichOneof("upload_types_oneof") == "multiparts":
@@ -388,6 +466,7 @@ async def _blob_upload(
                 part_urls=part.upload_urls,
                 completion_url=part.completion_url,
                 verify_etag=verify_etag,
+                part_sha256s_base64=part_sha256s_base64,
                 upload_chunk_size=DEFAULT_SEGMENT_CHUNK_SIZE,
                 progress_report_cb=progress_report_cb,
                 byte_budget=byte_budget,
@@ -403,16 +482,21 @@ async def _blob_upload(
         from .bytes_io_segment_payload import BytesIOSegmentPayload
 
         payload = BytesIOSegmentPayload(
-            data, segment_start=0, segment_length=content_length, progress_report_cb=progress_report_cb
+            data,
+            segment_start=0,
+            segment_length=content_length,
+            progress_report_cb=progress_report_cb,
+            compute_md5=verify_etag,
         )
 
         async def upload_to_s3_url(url):
             return await _upload_to_s3_url(
                 url,
                 payload,
-                # for single part uploads, we use server side md5 checksums
-                content_md5_b64=upload_hashes.md5_base64,
+                # S3 checks single-part uploads against the MD5 or SHA-256 checksum sent with them
+                content_md5_b64=content_md5_base64,
                 verify_etag=verify_etag,
+                checksum_sha256_b64=part_sha256s_base64[0] if part_sha256s_base64 else None,
             )
 
         blob_id, upload_results = await _blob_upload_with_fallback(
@@ -435,8 +519,12 @@ async def blob_upload_with_results(payload: bytes, target: BlobTarget) -> tuple[
     if isinstance(payload, str):
         logger.debug("Blob uploading string, not bytes - auto-encoding as utf8")
         payload = payload.encode("utf8")
-    upload_hashes = get_upload_hashes(payload)
-    blob_id, upload_results = await _blob_upload(upload_hashes, payload, target)
+    hashes: UploadHashes | FunctionBlobHashes
+    if isinstance(target, FunctionBlobTarget) and target.upload_enabled:
+        hashes = _function_blob_hashes(payload)
+    else:
+        hashes = get_upload_hashes(payload)
+    blob_id, upload_results = await _blob_upload(hashes, payload, target)
     dur_s = max(time.time() - t0, 0.001)  # avoid division by zero
     throughput_mib_s = (size_mib) / dur_s
     logger.debug(

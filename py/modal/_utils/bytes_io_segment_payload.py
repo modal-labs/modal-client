@@ -36,6 +36,7 @@ class BytesIOSegmentPayload(Payload):
         segment_length: int,
         chunk_size: int = DEFAULT_SEGMENT_CHUNK_SIZE,
         progress_report_cb: Callable | None = None,
+        compute_md5: bool = True,
     ):
         # not thread safe constructor!
         super().__init__(bytes_io)
@@ -48,6 +49,7 @@ class BytesIOSegmentPayload(Payload):
         base_size = super().size
         assert base_size is not None and self.segment_length <= base_size
         self.chunk_size = chunk_size
+        self.compute_md5 = compute_md5
         self.progress_report_cb = progress_report_cb or (lambda *_, **__: None)
         self.reset_state()
 
@@ -56,7 +58,7 @@ class BytesIOSegmentPayload(Payload):
         return self._value.read().decode(encoding, errors)
 
     def reset_state(self):
-        self._md5_checksum = hashlib.md5()
+        self._md5_checksum = hashlib.md5() if self.compute_md5 else None
         self.num_bytes_read = 0
         self._value.seek(self.initial_seek_pos)
 
@@ -100,7 +102,8 @@ class BytesIOSegmentPayload(Payload):
                 num_bytes = min(num_bytes, content_length)
 
             chunk = await loop.run_in_executor(None, self._value.read, num_bytes)
-            await loop.run_in_executor(None, self._md5_checksum.update, chunk)
+            if self._md5_checksum is not None:
+                await loop.run_in_executor(None, self._md5_checksum.update, chunk)
             self.num_bytes_read += len(chunk)
             return chunk
 

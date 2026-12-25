@@ -1,6 +1,8 @@
 # Copyright Modal Labs 2022
 
 import asyncio
+import base64
+import hashlib
 import io
 import pytest
 import random
@@ -11,6 +13,7 @@ from unittest.mock import AsyncMock
 from grpclib import Status
 
 import modal
+from modal._utils import blob_utils
 from modal._utils.async_utils import synchronize_api, synchronizer
 from modal._utils.blob_utils import (
     MULTIPART_INFLIGHT_BYTES_MIN,
@@ -23,6 +26,7 @@ from modal._utils.blob_utils import (
     blob_upload_file as _blob_upload_file,
     blob_upload_with_results as _blob_upload_with_results,
 )
+from modal._utils.hash_utils import get_md5_base64, get_part_sha256s_base64, get_sha256_base64
 from modal.exception import ConflictError, ExecutionError
 from modal_proto import api_pb2
 from test.conftest import servicer_factory
@@ -150,8 +154,10 @@ def no_retry_delay(monkeypatch):
         ["<CompleteMultipartUploadResult></CompleteMultipartUploadResult>"],
     ],
 )
-async def test_blob_multipart_completion(servicer, client, no_retry_delay, failures, function_blob):
+async def test_blob_multipart_completion(servicer, client, no_retry_delay, monkeypatch, failures, function_blob):
     servicer.blob_multipart_threshold = 1024
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_SINGLE_PART_LIMIT", 1024)
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_MIN_PART_LENGTH", 1024)
     servicer.blob_multipart_completion_failures = failures
     data = random.randbytes(4 * 1024 + 512)
     target = client._stub
@@ -176,10 +182,15 @@ async def test_blob_multipart_completion(servicer, client, no_retry_delay, failu
         (5, None, ""),
         (4, Status.UNIMPLEMENTED, "us-east"),
         (4, Status.FAILED_PRECONDITION, "us-east"),
+        (5, Status.FAILED_PRECONDITION, "us-east"),
         (4, Status.ABORTED, "us-east"),
     ],
 )
-async def test_function_blob_round_trip(servicer, blob_server, client, credentials, size, fail_status, region):
+async def test_function_blob_round_trip(
+    servicer, blob_server, client, credentials, monkeypatch, size, fail_status, region
+):
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_SINGLE_PART_LIMIT", 4)
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_MIN_PART_LENGTH", 4)
     function_blob = fail_status is None
     payload = b"x" * size
     async with servicer_factory(blob_server, credentials) as input_plane:
@@ -197,8 +208,14 @@ async def test_function_blob_round_trip(servicer, blob_server, client, credentia
             assert await blob_download.aio(blob_id, read_only) == payload
 
     assert blob_id.startswith("fp-" if function_blob else "bl-")
-    creates = [(req.function_id, req.content_length) for req in calls.get_requests("FunctionBlobCreate")]
-    assert creates == [("fu-123", size)]
+    creates = [
+        (req.function_id, req.content_length, req.content_md5, req.content_sha256_base64, list(req.part_sha256s_base64))
+        for req in calls.get_requests("FunctionBlobCreate")
+    ]
+    part_sha256s = [get_sha256_base64(payload[i : i + 4]) for i in range(0, size, 4)]
+    assert creates == [("fu-123", size, "", "", part_sha256s)]
+    fallback_hashes = [(req.content_md5, req.content_sha256_base64) for req in ctx.get_requests("BlobCreate")]
+    assert fallback_hashes == ([] if function_blob else [(get_md5_base64(payload), get_sha256_base64(payload))])
     assert [req.function_id for req in calls.get_requests("FunctionBlobGet")] == (["fu-123"] if function_blob else [])
     legacy_rpcs = [name for name in ("BlobCreate", "BlobGet") for _ in ctx.get_requests(name)]
     assert legacy_rpcs == ([] if function_blob else ["BlobCreate", "BlobGet"])
@@ -206,6 +223,30 @@ async def test_function_blob_round_trip(servicer, blob_server, client, credentia
         for metadata in (input_plane.function_blob_create_metadata, input_plane.function_blob_get_metadata):
             assert metadata["x-modal-auth-token"] == servicer.auth_token
             assert metadata.get("x-modal-input-plane-region") == (region or None)
+
+
+def test_get_part_sha256s_base64_part_lengths():
+    assert get_part_sha256s_base64(b"", 0) == [get_sha256_base64(b"")]
+    with pytest.raises(ValueError):
+        get_part_sha256s_base64(b"abc", -1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [4, 8])
+async def test_function_blob_checksum_mismatch(servicer, client, monkeypatch, size):
+    servicer.blob_multipart_threshold = 4
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_SINGLE_PART_LIMIT", 4)
+    monkeypatch.setattr("modal._utils.blob_utils.FUNCTION_BLOB_MIN_PART_LENGTH", 4)
+    get_part_sha256s_base64 = blob_utils.get_part_sha256s_base64
+    other = base64.b64encode(hashlib.sha256(b"other").digest()).decode("ascii")
+
+    def corrupted_part_sha256s(*args, **kwargs):
+        return [other for _ in get_part_sha256s_base64(*args, **kwargs)]
+
+    monkeypatch.setattr("modal._utils.blob_utils.get_part_sha256s_base64", corrupted_part_sha256s)
+    target = FunctionBlobTarget("fu-123", synchronizer._translate_in(client), servicer.client_addr)
+    with pytest.raises(ExecutionError, match="Hash mismatch during upload"):
+        await blob_upload.aio(b"x" * size, target)
 
 
 @pytest.mark.asyncio

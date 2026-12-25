@@ -53,6 +53,32 @@ def get_md5_base64(data: bytes | BinaryIO) -> str:
     return base64.b64encode(hasher.digest()).decode("utf-8")
 
 
+def get_part_sha256s_base64(data: bytes, part_length: int) -> list[str]:
+    if not data:
+        return [get_sha256_base64(data)]
+    if part_length <= 0:
+        raise ValueError(f"part_length must be positive, got {part_length}")
+    t0 = time.monotonic()
+    view = memoryview(data)
+    digests = [
+        base64.b64encode(hashlib.sha256(view[start : start + part_length]).digest()).decode("ascii")
+        for start in range(0, len(view), part_length)
+    ]
+    logger.debug("get_part_sha256s_base64 took %.3fs", time.monotonic() - t0)
+    return digests
+
+
+def get_composite_sha256_base64(part_sha256s_base64: list[str]) -> str:
+    composite = hashlib.sha256(b"".join(base64.b64decode(digest) for digest in part_sha256s_base64))
+    return f"{base64.b64encode(composite.digest()).decode('ascii')}-{len(part_sha256s_base64)}"
+
+
+@dataclasses.dataclass
+class FunctionBlobHashes:
+    part_length: int
+    part_sha256s_base64: list[str]
+
+
 @dataclasses.dataclass
 class UploadHashes:
     md5_base64: str
