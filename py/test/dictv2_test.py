@@ -8,6 +8,7 @@ import pytest
 import aiohttp.web
 import pytest_asyncio
 
+from modal import Dict
 from modal._dictv2 import DictV2, Fence, _encode_key
 from modal._serialization import deserialize
 from modal._utils.http_utils import run_temporary_http_server
@@ -175,3 +176,39 @@ async def test_auth_retry_validation_and_pickle(client, servicer, credentials, s
     monkeypatch.setenv("MODAL_KVQ_URL", "http://127.0.0.1:1")
     with pytest.raises(ClientClosed):
         await d.get_entry.aio("k")
+
+
+@pytest.mark.asyncio
+async def test_membership(client, service, monkeypatch):
+    def blocking(d):
+        d[0], d["none"] = 5, None
+        assert 0 in d and "none" in d
+        assert 5 not in d and "missing" not in d
+        with pytest.raises(TypeError, match="not iterable"):
+            iter(d)
+
+    d = DictV2.from_name("d", client=client)
+    await asyncio.to_thread(blocking, d)
+    monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
+    assert await d.__contains__.aio(0) and not await d.__contains__.aio("missing")
+
+
+@pytest.mark.asyncio
+async def test_get_entry_returns_public_handles(client, service):
+    d = DictV2.from_name("d", client=client)
+    handle = await Dict.from_name("stored", create_if_missing=True).hydrate.aio(client)
+    await d.put.aio("k", {"handles": [handle]})
+    entry = await d.get_entry.aio("k")
+    assert type(entry.value["handles"][0]) is Dict
+
+
+@pytest.mark.asyncio
+async def test_pickled_grant_renews(client, service, set_env_client):
+    def blocking(d):
+        with d.lock("k") as grant:
+            restored = pickle.loads(pickle.dumps(grant))
+            assert restored.fence == grant.fence and restored.renew(60_000) == 60_000
+            d.put("k", 1, lock=restored)
+        assert d["k"] == 1
+
+    await asyncio.to_thread(blocking, DictV2.from_name("d", client=client))

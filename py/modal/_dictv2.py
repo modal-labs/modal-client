@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 from synchronicity.async_wrap import asynccontextmanager
 
@@ -103,6 +103,10 @@ class _LockGrant:
 
     def __init__(self, dict_obj: "_DictV2", key_b64: str, op_id: int, fence: Fence):
         self._dict, self._key_b64, self._op_id, self._fence = dict_obj, key_b64, op_id, fence
+
+    @synchronizer.no_io_translation
+    def __reduce__(self) -> tuple[Any, ...]:
+        return LockGrant, (self._dict, self._key_b64, self._op_id, self._fence)
 
     @property
     def fence(self) -> Fence:
@@ -205,6 +209,7 @@ class _DictV2:
         data, _ = await self._call(route, body)
         return data
 
+    @synchronizer.no_io_translation
     async def get(self, key: Any, default: Any = None) -> Any:
         entry = await self.get_entry(key)
         return default if entry is None else entry.value
@@ -215,7 +220,8 @@ class _DictV2:
         out = json.loads(data)
         if not out["found"]:
             return None
-        return DictV2Entry(int(out["version"]), deserialize(base64.b64decode(out["value_b64"]), self._client))
+        value = deserialize(base64.b64decode(out["value_b64"]), self._client)
+        return DictV2Entry(int(out["version"]), synchronizer._translate_out(value))
 
     @asynccontextmanager
     async def lock(self, key: Any, *, ttl_ms: int = 30_000, wait_ms: int = 0) -> AsyncGenerator[_LockGrant, None]:
@@ -244,6 +250,7 @@ class _DictV2:
                 if not body_raised:
                     raise
 
+    @synchronizer.no_io_translation
     async def __getitem__(self, key: Any) -> Any:
         entry = await self.get_entry(key)
         if entry is None:
@@ -255,6 +262,13 @@ class _DictV2:
 
     async def __delitem__(self, key: Any) -> None:
         await self.delete(key)
+
+    async def __contains__(self, key: Any) -> bool:
+        data, _ = await self._call("get", {"key_b64": self._key_b64(key)})
+        return bool(json.loads(data)["found"])
+
+    def __aiter__(self) -> NoReturn:
+        raise TypeError("DictV2 objects are not iterable. Look up keys with `get` or `in`.")
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
