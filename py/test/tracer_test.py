@@ -384,6 +384,33 @@ async def test_traces_share_the_bound_and_always_write_their_end(client, service
     assert tracer.refused == 1
     assert [r["op_id"] for r in _records(service, recovered.ref)] == ["r1", "end"]
 
+    # Traces entered without being left give their reservation back once collected, without double-refunding cycles.
+    abandoned = Tracer.from_name(
+        "t", sample_rate=1, retention=timedelta(days=1), max_pending_bytes=TRACE_RESERVED_BYTES, client=client
+    )
+    contextvars.copy_context().run(lambda: abandoned.trace().__enter__())
+    gc.collect()
+
+    def cyclic_rollout(cycle: list):
+        with abandoned.trace():
+            yield
+
+    cycle: list = []
+    cycle.append(cyclic_rollout(cycle))
+    contextvars.copy_context().run(next, cycle[0])
+    with abandoned.trace():
+        pass
+    assert abandoned.refused == 1
+    del cycle
+    gc.collect()
+    assert await abandoned.flush.aio(timeout=10)
+    with abandoned.trace() as after_abandoned, abandoned.trace() as over_budget:
+        pass
+    assert await abandoned.flush.aio(timeout=10)
+    assert abandoned.refused == 2
+    assert [r["op_id"] for r in _records(service, after_abandoned.ref)] == ["end"]
+    assert f"t_{over_budget.ref}" not in service.runs
+
 
 @pytest.mark.timeout(10, method="thread")
 @pytest.mark.asyncio
@@ -478,12 +505,13 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
         trace.log_event("parent")
         processor.on_start(parent_span)
         held, release = threading.Event(), threading.Event()
+        inherited = contextvars.copy_context().run(lambda: tracer.trace().__enter__())
         if held_at_fork:
-            # Another thread holds both locks across the fork; the forking thread's locks reset in the child.
+            # Another thread holds the trace, processor and budget locks across the fork.
             lock = vars(trace)["_lock"]
 
             def hold_trace_lock():
-                with lock, vars(processor)["_lock"]:
+                with lock, vars(processor)["_lock"], vars(trace)["_tracer"]._budget._lock:
                     held.set()
                     release.wait()
 
@@ -500,6 +528,8 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
                 signal.signal(signal.SIGALRM, lambda *_: os._exit(3))
                 signal.alarm(10)
                 warnings.simplefilter("ignore")
+                del inherited
+                gc.collect()
                 processor.on_end(parent_span)
                 child_span = _otel_span(2)
                 processor.on_start(child_span)
@@ -526,6 +556,7 @@ async def test_a_process_forked_inside_a_trace_leaves_it_to_the_parent(client, s
             except BaseException:
                 os._exit(2)
         processor.on_end(parent_span)
+        inherited.__exit__(None, None, None)
     if held_at_fork:
         holder.join()
     assert os.waitpid(pid, 0)[1] == 0

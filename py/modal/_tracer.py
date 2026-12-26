@@ -658,6 +658,12 @@ class _TraceLock:
             self._lock.release()
 
 
+def _release_reservation(pid: int, forks: int, budget: _Budget) -> None:
+    # A forked child has a fresh budget, and the parent budget's lock may stay held across fork.
+    if os.getpid() == pid and _forks == forks:
+        budget.give(TRACE_RESERVED_BYTES)
+
+
 class _WriteState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -715,6 +721,7 @@ class Trace:
         self._forks = _forks
         self._epoch_ns = time.time_ns()
         self._monotonic_ns = time.monotonic_ns()
+        self._release_reserved: weakref.finalize | None = None
 
     def __enter__(self) -> "Trace":
         self._begin()
@@ -762,10 +769,13 @@ class Trace:
             and (rate >= 1.0 or (rate > 0.0 and int(self.ref[:13], 16) < rate * (1 << 52)))
         ):
             if tracer._budget.take(TRACE_RESERVED_BYTES):
+                release = weakref.finalize(self, _release_reservation, os.getpid(), _forks, tracer._budget)
+                setattr(release, "atexit", False)
+                self._release_reserved = release
                 try:
                     self._writer, self._retention = self._open_writer(retention), retention
                 except BaseException:
-                    tracer._budget.give(TRACE_RESERVED_BYTES)
+                    release()
                     raise
             else:
                 with tracer._lock:
@@ -843,35 +853,41 @@ class Trace:
             "session_id": self.session_id,
         }
         writer, tracer = self._writer, self._tracer
-        snapshot = self._queue_end(writer, end)
+        release = self._release_reserved
+        self._release_reserved = None
+        reserved = TRACE_RESERVED_BYTES if release is not None and release.detach() is not None else 0
+        try:
+            snapshot = self._queue_end(writer, end, reserved)
+        except BaseException:
+            if reserved:
+                tracer._budget.give(reserved)
+            raise
         if snapshot is None:
-            tracer._budget.give(TRACE_RESERVED_BYTES)
+            if reserved:
+                # Nothing consumed the reservation, so it goes back now; a queued end returns its bytes with the writer.
+                tracer._budget.give(reserved)
             snapshot = {**end, "complete": False, "attrs": {}, "name": None, "session_id": None}
         finish = _finish(tracer, self._writes, writer, snapshot, self._retention)
         tracer._track(_without_current(asyncio.run_coroutine_threadsafe, finish, synchronizer._get_loop(start=True)))
 
-    def _queue_end(self, writer: _StreamWriter, end: dict[str, Any]) -> dict[str, Any] | None:
+    def _queue_end(self, writer: _StreamWriter, end: dict[str, Any], reserved: int) -> dict[str, Any] | None:
         """Queue the end, paid for by the trace's reservation, returning its snapshot or None if dropped."""
         try:
             try:
-                if (
-                    snapshot := _without_current(writer._append_reserved, end, "end", TRACE_RESERVED_BYTES)
-                ) is not None:
+                if (snapshot := _without_current(writer._append_reserved, end, "end", reserved)) is not None:
                     return snapshot
             except _WideIntegerError:
                 if end.get("attrs"):
                     try:
                         safe = {**end, "attrs": _without_current(_stringify_wide_ints, end["attrs"])}
-                        if (
-                            snapshot := _without_current(writer._append_reserved, safe, "end", TRACE_RESERVED_BYTES)
-                        ) is not None:
+                        if (snapshot := _without_current(writer._append_reserved, safe, "end", reserved)) is not None:
                             return snapshot
                     except Exception:
                         pass
             except Exception:
                 pass
             end.update(complete=False, attrs={}, name=None, session_id=None)
-            return _without_current(writer._append_reserved, end, "end", TRACE_RESERVED_BYTES)
+            return _without_current(writer._append_reserved, end, "end", reserved)
         except Exception as exc:
             logger.debug(f"Trace '{self.ref}' could not queue its end: {exc}")
             return None
