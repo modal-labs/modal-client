@@ -6,7 +6,7 @@ import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from . import exception
 from ._environments import _Environment
@@ -16,6 +16,9 @@ from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
 from .config import DEFAULT_WORKFLOWS_URL, config
 from .dict import _NO_DEFAULT
+
+WorkflowRegion = Literal["us-east", "us-west"]
+DEFAULT_WORKFLOWS_US_WEST_URL = "https://modal-labs-streams--workflows-service-us-west-api-direct.us-west.modal.direct"
 
 APP_HEADER, ENVIRONMENT_HEADER = "x-workflows-app", "x-workflows-environment"
 # Transient failures are retried for this long, which covers the workflows service recovering from a restart.
@@ -48,10 +51,18 @@ class _Transient(exception.ServiceError):
     pass
 
 
-def _service_url() -> str:
+def _check_region(region: str) -> WorkflowRegion:
+    if region == "us-east":
+        return "us-east"
+    if region == "us-west":
+        return "us-west"
+    raise exception.InvalidError(f"`region` must be 'us-east' or 'us-west', not {region!r}.")
+
+
+def _service_url(region: WorkflowRegion = "us-east") -> str:
     url = (config.get("workflows_url") or "").rstrip("/")
     if not url or url == DEFAULT_WORKFLOWS_URL:
-        return DEFAULT_WORKFLOWS_URL
+        return DEFAULT_WORKFLOWS_US_WEST_URL if region == "us-west" else DEFAULT_WORKFLOWS_URL
     # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise exception.InvalidError("`MODAL_WORKFLOWS_URL` can only point at a workflows service on localhost.")
@@ -82,13 +93,15 @@ async def _request(
     method: str,
     path: str,
     *,
+    region: WorkflowRegion | None = None,
     body: dict[str, Any] | None = None,
     params: dict[str, Any] | None = None,
     retry: bool = True,
 ) -> Any:
     import aiohttp
 
-    url, deadline, attempt = _service_url() + path, time.monotonic() + RETRY_DEADLINE_S, 0
+    target_region = wf._region if region is None else region
+    url, deadline, attempt = _service_url(target_region) + path, time.monotonic() + RETRY_DEADLINE_S, 0
     while True:
         attempt += 1
         rem = REQUEST_TIMEOUT_S if not retry else min(REQUEST_TIMEOUT_S, max(deadline - time.monotonic(), 0.1))
@@ -115,15 +128,32 @@ async def _request(
             await asyncio.sleep(delay)
 
 
-def _unpickle(app_name: str, environment_name: str, workflow_name: str, run_id: str | None = None) -> Any:
-    wf = _Workflow(app_name, environment_name, workflow_name, None)
-    return synchronizer._translate_out(wf if run_id is None else _WorkflowRun(wf, run_id))
+def _unpickle(
+    app_name: str,
+    environment_name: str,
+    workflow_name: str,
+    run_id: str | None = None,
+    region: WorkflowRegion | None = None,
+) -> Any:
+    wf = _Workflow(app_name, environment_name, workflow_name, None, "us-east" if region is None else region)
+    if run_id is None:
+        return synchronizer._translate_out(wf)
+    run = wf.get_run(run_id) if region is None else _WorkflowRun(wf, run_id, region)
+    return synchronizer._translate_out(run)
 
 
 class _Workflow:
-    def __init__(self, app_name: str, environment_name: str, workflow_name: str, client: _Client | None):
+    def __init__(
+        self,
+        app_name: str,
+        environment_name: str,
+        workflow_name: str,
+        client: _Client | None,
+        region: WorkflowRegion = "us-east",
+    ):
         self._app_name, self._workflow_name = app_name, workflow_name
         self._environment_name, self._client = environment_name, client
+        self._region: WorkflowRegion = region
 
     @property
     def app_name(self) -> str:
@@ -135,13 +165,20 @@ class _Workflow:
 
     @staticmethod
     def from_name(
-        app_name: str, workflow_name: str, *, environment_name: str | None = None, client: _Client | None = None
+        app_name: str,
+        workflow_name: str,
+        *,
+        environment_name: str | None = None,
+        client: _Client | None = None,
+        region: WorkflowRegion = "us-east",
     ) -> "_Workflow":
         if not _APP_NAME_RE.fullmatch(app_name):
             raise exception.InvalidError(
                 f"Invalid App name: {app_name!r}. Names may only contain letters, digits, '.', '_' and '-'."
             )
-        return _Workflow(app_name, _get_environment_name(environment_name), workflow_name, client)
+        return _Workflow(
+            app_name, _get_environment_name(environment_name), workflow_name, client, _check_region(region)
+        )
 
     async def _headers(self) -> dict[str, str]:
         if self._client is None:
@@ -161,23 +198,30 @@ class _Workflow:
         }
 
     async def start(
-        self, input: Any = _NO_DEFAULT, *, start_key: str | None = None, region: str = "us-east"
+        self, input: Any = _NO_DEFAULT, *, start_key: str | None = None, region: WorkflowRegion | None = None
     ) -> "_WorkflowRun":
+        target = self._region if region is None else _check_region(region)
         if start_key == "":
             raise exception.InvalidError("`start_key` must be a non-empty string.")
         # Mint a per-call start_key so retries on transient errors cannot create duplicate runs.
         key = start_key if start_key is not None else str(uuid.uuid4())
-        body = {"workflow": self._workflow_name, "region": region, "start_key": key}
+        body = {"workflow": self._workflow_name, "region": target, "start_key": key}
         if input is not _NO_DEFAULT:
             body["input"] = input
-        return _WorkflowRun(self, (await _request(self, "POST", "/v1/runs", body=body))["run_id"])
+        run_id = (await _request(self, "POST", "/v1/runs", region=target, body=body))["run_id"]
+        return _WorkflowRun(self, run_id, target)
 
     def get_run(self, run_id: str) -> "_WorkflowRun":
         if not _RUN_ID_RE.fullmatch(run_id):
             raise exception.InvalidError(
                 f"Invalid run ID: {run_id!r}. Use the `run_id` of a run from `start` or `list_runs`."
             )
-        return _WorkflowRun(self, run_id)
+        # Each region's service refuses run IDs minted in another region, so follow the ID there.
+        run_region = run_id.removeprefix("rn-").partition("_")[0]
+        target: WorkflowRegion = (
+            "us-east" if run_region == "us-east" else "us-west" if run_region == "us-west" else self._region
+        )
+        return _WorkflowRun(self, run_id, target)
 
     async def list_runs(self, *, state: str | None = None, limit: int = 50) -> list[WorkflowRunInfo]:
         params = {"workflow": self._workflow_name, "limit": limit, **({} if state is None else {"state": state})}
@@ -185,12 +229,14 @@ class _Workflow:
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
-        return _unpickle, (self._app_name, self._environment_name, self._workflow_name)
+        args: tuple[Any, ...] = (self._app_name, self._environment_name, self._workflow_name)
+        return _unpickle, args if self._region == "us-east" else (*args, None, self._region)
 
 
 class _WorkflowRun:
-    def __init__(self, workflow: _Workflow, run_id: str):
+    def __init__(self, workflow: _Workflow, run_id: str, region: WorkflowRegion | None = None):
         self._run_id, self._workflow = run_id, workflow
+        self._region: WorkflowRegion = workflow._region if region is None else region
 
     @property
     def run_id(self) -> str:
@@ -254,12 +300,15 @@ class _WorkflowRun:
         self, method: str, suffix: str = "", body: dict[str, Any] | None = None, *, retry: bool = True
     ) -> Any:
         run_id = urllib.parse.quote(self._run_id, safe="")
-        return await _request(self._workflow, method, f"/v1/runs/{run_id}{suffix}", body=body, retry=retry)
+        return await _request(
+            self._workflow, method, f"/v1/runs/{run_id}{suffix}", region=self._region, body=body, retry=retry
+        )
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
         w = self._workflow
-        return _unpickle, (w._app_name, w._environment_name, w._workflow_name, self._run_id)
+        args: tuple[Any, ...] = (w._app_name, w._environment_name, w._workflow_name, self._run_id)
+        return _unpickle, args if self._region == "us-east" else (*args, self._region)
 
 
 Workflow = synchronize_api(_Workflow, target_module=__name__)

@@ -1,8 +1,9 @@
 # Copyright Modal Labs 2026
+import os
 import pickle
 import pytest
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import aiohttp.web
 import pytest_asyncio
@@ -13,7 +14,9 @@ from modal._workflow import Workflow, WorkflowCancelledError, WorkflowFailedErro
 
 OUTPUT = {"answer": 42}
 RUN_ID = "rn-us-east_01JFM2Q8R4K7P9V3X6Z8B1N4M2"
+WEST_RUN_ID = "rn-us-west_01JFM2Q8R4K7P9V3X6Z8B1N4M2"
 INFO = WorkflowRunInfo(RUN_ID, "wf", "completed", "us-east", 1000, OUTPUT, None, 2)
+WEST_INFO = WorkflowRunInfo(WEST_RUN_ID, "wf", "completed", "us-west", 1000, OUTPUT)
 RUN_PATH = f"/v1/runs/{RUN_ID}"
 _json = aiohttp.web.json_response
 
@@ -164,3 +167,80 @@ async def test_timeout_retry_errors_and_pickle(client, credentials, set_env_clie
     monkeypatch.setenv("MODAL_WORKFLOWS_URL", "http://127.0.0.1:1")
     with pytest.raises(exception.ClientClosed):
         await run.info.aio()
+
+
+@pytest.mark.asyncio
+async def test_region(client, service, set_env_client, monkeypatch):
+    from modal._workflow import _service_url, _unpickle
+
+    west: dict[str, Any] = {"requests": [], "bodies": []}
+    record: dict[str, Any] = {
+        "run_id": WEST_RUN_ID,
+        "workflow": "wf",
+        "state": "completed",
+        "region": "us-west",
+        "created_at_ms": 1000,
+        "output": OUTPUT,
+        "error": None,
+        "events_count": None,
+    }
+
+    async def handle(request):
+        west["requests"].append(request)
+        west["bodies"].append(await request.json() if request.can_read_body else None)
+        if request.method == "GET" and request.path == "/v1/runs":
+            return _json({"runs": []})
+        return _json(record if request.method == "GET" else {"run_id": WEST_RUN_ID, "created": True})
+
+    app = aiohttp.web.Application()
+    app.router.add_route("*", "/{path:.*}", handle)
+    async with run_temporary_http_server(app) as west_url:
+        east_url = os.environ["MODAL_WORKFLOWS_URL"]
+        monkeypatch.setattr("modal._workflow.DEFAULT_WORKFLOWS_US_WEST_URL", west_url)
+        monkeypatch.setattr("modal._workflow.DEFAULT_WORKFLOWS_URL", east_url)
+        monkeypatch.setenv("MODAL_WORKFLOWS_URL", "")
+        assert _service_url() == east_url
+
+        wf = Workflow.from_name("app", "wf", environment_name="main", client=client)
+        west_run = await wf.start.aio(1, region="us-west")
+        west_wf = Workflow.from_name("app", "wf", environment_name="main", client=client, region="us-west")
+        assert (await west_wf.start.aio(2)).run_id == WEST_RUN_ID
+        assert await west_run.info.aio() == WEST_INFO
+        east_run = await west_wf.start.aio(3, region="us-east")
+        assert await east_run.info.aio() == INFO
+        assert await wf.get_run(WEST_RUN_ID).info.aio() == WEST_INFO
+        assert await west_wf.get_run(RUN_ID).info.aio() == INFO
+        assert await west_wf.list_runs.aio() == []
+        assert [(r.method, r.path) for r in west["requests"]] == [
+            ("POST", "/v1/runs"),
+            ("POST", "/v1/runs"),
+            ("GET", f"/v1/runs/{WEST_RUN_ID}"),
+            ("GET", f"/v1/runs/{WEST_RUN_ID}"),
+            ("GET", "/v1/runs"),
+        ]
+        assert west["bodies"][0]["region"] == "us-west" and west["bodies"][1]["region"] == "us-west"
+        assert [(r.method, r.path) for r in service["requests"]] == [
+            ("POST", "/v1/runs"),
+            ("GET", RUN_PATH),
+            ("GET", RUN_PATH),
+        ]
+        assert service["bodies"][0]["region"] == "us-east"
+
+        # Default us-east pickles stay on the 3- and 4-arg legacy wire shape, and legacy west run pickles route west.
+        assert wf.__reduce__()[1] == ("app", "main", "wf")
+        assert east_run.__reduce__()[1] == ("app", "main", "wf", RUN_ID)
+        assert await _unpickle("app", "main", "wf", WEST_RUN_ID).info.aio() == WEST_INFO
+        assert await pickle.loads(pickle.dumps(west_run)).info.aio() == WEST_INFO
+        assert await pickle.loads(pickle.dumps(west_wf)).list_runs.aio() == []
+
+    bad_region = cast(Any, "eu-west")
+    with pytest.raises(exception.InvalidError, match="'us-east' or 'us-west'"):
+        Workflow.from_name("app", "wf", region=bad_region)
+    with pytest.raises(exception.InvalidError, match="'us-east' or 'us-west'"):
+        await wf.start.aio(region=bad_region)
+    # A run ID from a region this SDK does not serve stays on the handle's region, for its service to refuse.
+    foreign = "rn-eu-west_01JFM2Q8R4K7P9V3X6Z8B1N4M2"
+    service["script"][f"/v1/runs/{foreign}"] = [400]
+    with pytest.raises(exception.InvalidError, match="unavailable"):
+        await wf.get_run(foreign).info.aio()
+    assert (service["requests"][-1].method, service["requests"][-1].path) == ("GET", f"/v1/runs/{foreign}")
