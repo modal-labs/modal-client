@@ -271,10 +271,22 @@ class _Fenced(ConflictError):
     pass
 
 
-def _service_url() -> str:
+StreamRegion = Literal["us-east", "us-west"]
+DEFAULT_STREAMS_US_WEST_URL = "https://modal-labs-streams--streams-service-us-west-proxy-direct.us-west.modal.direct"
+
+
+def _check_region(region: str) -> StreamRegion:
+    if region == "us-east":
+        return "us-east"
+    if region == "us-west":
+        return "us-west"
+    raise InvalidError(f"`region` must be 'us-east' or 'us-west', not {region!r}.")
+
+
+def _service_url(region: StreamRegion) -> str:
     url = config.get("streams_url")
     if not url or url == DEFAULT_STREAMS_URL:
-        return DEFAULT_STREAMS_URL
+        return DEFAULT_STREAMS_US_WEST_URL if region == "us-west" else DEFAULT_STREAMS_URL
     # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise InvalidError("`MODAL_STREAMS_URL` can only point at a streams service on localhost.")
@@ -509,6 +521,7 @@ class _StreamManager:
         created_before: datetime | str | None = None,
         environment_name: str = "",
         client: _Client | None = None,
+        region: StreamRegion = "us-east",
     ) -> builtins.list[StreamInfo]:
         """List the Streams in the workspace environment, with each one's state as `Stream.info` reports it.
 
@@ -523,10 +536,12 @@ class _StreamManager:
             created_before: Only include Streams created before this time.
             environment_name: Environment to list from; defaults to the active environment.
             client: Modal client to use; defaults to `Client.from_env()` when omitted.
+            region: Region the Streams live in; defaults to `us-east`.
 
         Returns:
             A `StreamInfo` for each Stream in the listing. Reference one with
-            `Stream.from_name(info.name, environment_name=environment_name)` to preserve the listed environment.
+            `Stream.from_name(info.name, environment_name=environment_name, region=region)` to preserve
+            the listed environment and region.
 
         Examples:
             ```python notest
@@ -570,7 +585,7 @@ class _StreamManager:
                 raise InvalidError(f"Timezone-aware '{name}' parameter must be in UTC.")
             query[f"{name}_us"] = round(dt.timestamp() * 1_000_000)
         # A handle with no name makes requests for the whole namespace, with the same credentials and retries.
-        handle = _Stream("", _get_environment_name(environment_name), False, None, client)
+        handle = _Stream("", _get_environment_name(environment_name), False, None, client, region=_check_region(region))
         infos: builtins.list[StreamInfo] = []
         cursor: str | None = None
         while max_objects is None or len(infos) < max_objects:
@@ -594,6 +609,7 @@ class _StreamManager:
         allow_missing: bool = False,
         environment_name: str | None = None,
         client: _Client | None = None,
+        region: StreamRegion = "us-east",
     ) -> None:
         """Delete a named Stream and all of its entries.
 
@@ -604,6 +620,7 @@ class _StreamManager:
             allow_missing: If True, do nothing when the Stream does not exist.
             environment_name: Environment to delete from; defaults to the active environment.
             client: Modal client to use; defaults to `Client.from_env()` when omitted.
+            region: Region the Stream lives in; defaults to `us-east`.
 
         Examples:
             ```python notest
@@ -612,7 +629,7 @@ class _StreamManager:
             Stream.objects.delete("my-stream")
             ```
         """
-        stream = _Stream.from_name(name, environment_name=environment_name, client=client)
+        stream = _Stream.from_name(name, environment_name=environment_name, client=client, region=region)
         try:
             # Not retried: a resent delete could remove a stream re-created under the same name meanwhile.
             await stream._call("DELETE", stream._path, retry=False)
@@ -655,6 +672,7 @@ class _Stream:
         client: _Client | None,
         token: str | None = None,
         metadata: Mapping[str, str] | None = None,
+        region: StreamRegion = "us-east",
     ):
         """mdmd:hidden"""
         self.name = name
@@ -665,6 +683,7 @@ class _Stream:
         self._metadata = dict(metadata or {})
         self._client = client
         self._token = token
+        self._region: StreamRegion = region
         self._incarnation: str | None = None
         self._gen: int | None = None
         self._exclusive = False
@@ -693,6 +712,7 @@ class _Stream:
                 self._incarnation,
                 self._gen,
                 self._exclusive,
+                *(() if self._region == "us-east" else (self._region,)),
             ),
         )
 
@@ -710,6 +730,7 @@ class _Stream:
         retention: timedelta | None = None,
         metadata: Mapping[str, str] | None = None,
         client: _Client | None = None,
+        region: StreamRegion = "us-east",
     ) -> "_Stream":
         """Reference a Stream by name; nothing is sent until its first use, which creates it if asked.
 
@@ -720,6 +741,9 @@ class _Stream:
         has an effect on a stream that already exists. `update_metadata`, `annotate` and
         `annotations` never create a stream.
 
+        `region` selects the region the Stream lives in, `us-east` or `us-west`; every request this handle
+        makes goes to that region's service, and a Stream is only visible in the region it was created in.
+
         Once this handle reaches a Stream, it stays with that Stream. If the Stream is deleted or expires,
         open a new handle to use another Stream with the same name.
         """
@@ -727,11 +751,17 @@ class _Stream:
         _check_metadata(metadata)
         _check_name(name)
         return _Stream(
-            name, _get_environment_name(environment_name), create_if_missing, retention, client, metadata=metadata
+            name,
+            _get_environment_name(environment_name),
+            create_if_missing,
+            retention,
+            client,
+            metadata=metadata,
+            region=_check_region(region),
         )
 
     @staticmethod
-    def from_token(token: str, *, name: str) -> "_Stream":
+    def from_token(token: str, *, name: str, region: StreamRegion = "us-east") -> "_Stream":
         """Reference the Stream named `name` with an access token from `Stream.create_token`, in place of Modal
         credentials.
 
@@ -739,11 +769,14 @@ class _Stream:
         `PermissionDeniedError`, and an expired token raises `AuthError`. A handle inside the Sandbox a
         token was created for (`sandbox=`) instead replaces the expired token with a new one and continues;
         the Sandbox must be created with `include_oidc_identity_token=True`.
+
+        `region` selects the region the Stream lives in, `us-east` or `us-west`, and must match the handle
+        that created `token`.
         """
         if not isinstance(token, str) or not token:
             raise InvalidError("`token` must be a non-empty string.")
         _check_name(name)
-        return _Stream(name, "", False, None, None, token)
+        return _Stream(name, "", False, None, None, token, region=_check_region(region))
 
     async def create_token(
         self,
@@ -848,7 +881,7 @@ class _Stream:
             try:
                 async with ClientSessionRegistry.get_session(unbounded=unbounded).request(
                     method,
-                    path if "://" in path else _service_url() + path,
+                    path if "://" in path else _service_url(self._region) + path,
                     json=body,
                     data=content,
                     params=params,
@@ -1137,7 +1170,7 @@ class _Stream:
                 f"It is unknown whether `acquire` took the stream '{self.name}'. "
                 "Call `acquire` again only if this writer should take over from any writer that acquired it since."
             ) from exc
-        handle = _Stream(self.name, self._environment_name, False, None, self._client, self._token)
+        handle = _Stream(self.name, self._environment_name, False, None, self._client, self._token, region=self._region)
         handle._bind_writer(data, headers)
         handle._exclusive = True
         return handle
@@ -1532,7 +1565,7 @@ class _Stream:
             token = self._token
             try:
                 async with ClientSessionRegistry.get_session(unbounded=True).get(
-                    _service_url() + self._path + "/events",
+                    _service_url(self._region) + self._path + "/events",
                     params=params,
                     headers=headers,
                     timeout=timeout,
@@ -1593,7 +1626,7 @@ class _Stream:
         body: dict[str, Any] = {"run_id": name, "parent_run_id": self.name, "fork_seq": at}
         if retention is not None:
             body["retention_s"] = int(retention.total_seconds())
-        fork = _Stream(name, self._environment_name, False, None, self._client)
+        fork = _Stream(name, self._environment_name, False, None, self._client, region=self._region)
         try:
             data, headers = await self._call("POST", "/v1/runs", body)
             fork._bind_writer(data, headers)
@@ -2166,8 +2199,9 @@ def _from_pickle(
     incarnation: str | None,
     gen: int | None,
     exclusive: bool,
+    region: StreamRegion = "us-east",
 ) -> Any:
-    stream = _Stream(name, environment_name, create_if_missing, retention, None, token, metadata)
+    stream = _Stream(name, environment_name, create_if_missing, retention, None, token, metadata, region)
     stream._incarnation = incarnation
     stream._gen = gen
     stream._exclusive = exclusive

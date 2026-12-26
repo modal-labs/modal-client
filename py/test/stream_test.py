@@ -719,6 +719,48 @@ async def test_default_environment_is_per_client(client, servicer, service, cred
 
 
 @pytest.mark.asyncio
+async def test_region(client, servicer, service, monkeypatch):
+    west = FakeStreamsService()
+    async with run_temporary_http_server(west.app) as west_url:
+        east_url = os.environ["MODAL_STREAMS_URL"]
+        # Both regional defaults point at a local service, so a request sent to the wrong region is observed.
+        monkeypatch.setattr("modal._stream.DEFAULT_STREAMS_US_WEST_URL", west_url)
+        monkeypatch.setattr("modal._stream.DEFAULT_STREAMS_URL", east_url)
+        monkeypatch.setenv("MODAL_STREAMS_URL", "")
+
+        stream = await Stream.from_name("s", create_if_missing=True, region="us-west", client=client).acquire.aio()
+        assert await stream.append.aio("a") == AppendResult(seq=1, deduped=False)
+        fork = await stream.fork.aio("f")
+        assert await fork.append.aio("b") == AppendResult(seq=2, deduped=False)
+        await fork.seal.aio()
+        token = await fork.create_token.aio(access="read")
+        from_token = Stream.from_token(token.token, name="f", region="us-west")
+        unpickled = pickle.loads(pickle.dumps(from_token))
+        assert [e.value async for e in unpickled.read.aio(follow=True)] == ["a", "b"]
+        assert [i.name for i in await Stream.objects.list.aio(client=client, region="us-west")] == ["f", "s"]
+        await Stream.objects.delete.aio("f", region="us-west", client=client)
+        assert not service.requests
+
+        monkeypatch.setattr("modal._stream.DEFAULT_STREAMS_US_WEST_URL", "https://streams-west.example.invalid")
+        monkeypatch.setenv("MODAL_STREAMS_URL", west_url)
+        assert (await Stream.from_name("s", region="us-west", client=client).info.aio()).last_seq == 1
+
+    bad_region = cast(Any, "eu-west")
+    for invalid_sync in (
+        lambda: Stream.from_name("s", region=bad_region),
+        lambda: Stream.from_token("tok", name="s", region=bad_region),
+    ):
+        with pytest.raises(InvalidError, match="'us-east' or 'us-west'"):
+            invalid_sync()
+    for invalid_async in (
+        lambda: Stream.objects.list.aio(client=client, region=bad_region),
+        lambda: Stream.objects.delete.aio("s", region=bad_region, client=client),
+    ):
+        with pytest.raises(InvalidError, match="'us-east' or 'us-west'"):
+            await invalid_async()
+
+
+@pytest.mark.asyncio
 async def test_name_limits(client, service):
     await Stream.from_name("n" * 64, create_if_missing=True, client=client).append.aio(1)
     for name in ["n" * 65, "", "a.b"]:
