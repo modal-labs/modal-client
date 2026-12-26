@@ -21,7 +21,7 @@ from ._object import _get_environment_name
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
-from .config import DEFAULT_DATABASES_URL, config
+from .config import DEFAULT_DATABASES_URL, DEFAULT_DATABASES_US_WEST_URL, config
 from .exception import AlreadyExistsError, InvalidError, NotFoundError, ServiceError
 
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
@@ -59,10 +59,21 @@ class _Transient(ServiceError):
     pass
 
 
-def _service_url() -> str:
+DatabaseRegion = Literal["us-east", "us-west"]
+
+
+def _check_region(region: str) -> DatabaseRegion:
+    if region == "us-east":
+        return "us-east"
+    if region == "us-west":
+        return "us-west"
+    raise InvalidError(f"`region` must be 'us-east' or 'us-west', not {region!r}.")
+
+
+def _service_url(region: DatabaseRegion) -> str:
     url = (config.get("databases_url") or "").rstrip("/")
     if not url or url == DEFAULT_DATABASES_URL:
-        return DEFAULT_DATABASES_URL
+        return DEFAULT_DATABASES_US_WEST_URL if region == "us-west" else DEFAULT_DATABASES_URL
     # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise InvalidError("`MODAL_DATABASES_URL` can only point at a database service on localhost.")
@@ -122,7 +133,7 @@ def _info(r: dict[str, Any]) -> DatabaseInfo:
 async def _request(handle: "_Database", method: str, path: str, **kwargs: Any) -> Any:
     import aiohttp
 
-    url, deadline, attempt = _service_url() + path, time.monotonic() + RETRY_DEADLINE_S, 0
+    url, deadline, attempt = _service_url(handle._region) + path, time.monotonic() + RETRY_DEADLINE_S, 0
     headers, params = kwargs.pop("headers", {}), kwargs.pop("params", None)
     session = ClientSessionRegistry.get_session()
     while True:
@@ -179,9 +190,17 @@ async def _connect_aio(self) -> Any:
 
 
 class _Database:
-    def __init__(self, name: str, environment_name: str, create_if_missing: bool, client: _Client | None):
+    def __init__(
+        self,
+        name: str,
+        environment_name: str,
+        create_if_missing: bool,
+        client: _Client | None,
+        region: DatabaseRegion,
+    ):
         self._name, self._environment_name = name, environment_name
         self._create_if_missing, self._client = create_if_missing, client
+        self._region: DatabaseRegion = region
         self._object_id: str | None = None
         self._lock = asyncio.Lock()
 
@@ -207,14 +226,21 @@ class _Database:
         environment_name: str | None = None,
         create_if_missing: bool = False,
         client: _Client | None = None,
+        region: DatabaseRegion = "us-east",
     ) -> "_Database":
-        """Reference the database named `name`; nothing is sent until first use."""
+        """Reference the database named `name`; nothing is sent until first use.
+
+        `region` selects the region the database lives in (`us-east` or `us-west`); a database is only visible in the
+        region it was created in.
+        """
         if not _NAME_RE.fullmatch(name):
             raise InvalidError(
                 f"Invalid database name: '{name}'. Names are 1-63 lowercase letters, digits or hyphens, "
                 "and cannot start or end with a hyphen."
             )
-        return _Database(name, _get_environment_name(environment_name), create_if_missing, client)
+        return _Database(
+            name, _get_environment_name(environment_name), create_if_missing, client, region=_check_region(region)
+        )
 
     async def _environment(self) -> str:
         if not self._environment_name:
@@ -252,7 +278,7 @@ class _Database:
     async def _bind(self, *, create: bool = False) -> str:
         if self._object_id is not None:
             return self._object_id
-        _service_url()  # An unusable address is refused before any environment or credential is fetched.
+        _service_url(self._region)  # An unusable address is refused before any environment or credential is fetched.
         async with self._lock:
             if self._object_id is None:
                 params = {"name": self.name, "environment_name": await self._environment()}
@@ -284,7 +310,7 @@ class _Database:
 
     async def delete(self, *, allow_missing: bool = False) -> None:
         # An unusable address, environment or credential is not a missing database, so it is resolved first.
-        _service_url()
+        _service_url(self._region)
         async with self._lock:
             await self._environment()
         try:
@@ -334,11 +360,19 @@ class _Database:
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
-        return _unpickle, (self.name, self._environment_name, self._create_if_missing, self._object_id)
+        return _unpickle, (
+            self.name,
+            self._environment_name,
+            self._create_if_missing,
+            self._object_id,
+            *(() if self._region == "us-east" else (self._region,)),
+        )
 
 
-def _unpickle(name: str, environment_name: str, create_if_missing: bool, object_id: str | None) -> Any:
-    handle = _Database(name, environment_name, create_if_missing, None)
+def _unpickle(
+    name: str, environment_name: str, create_if_missing: bool, object_id: str | None, region: DatabaseRegion = "us-east"
+) -> Any:
+    handle = _Database(name, environment_name, create_if_missing, None, region)
     handle._object_id = object_id
     return synchronizer._translate_out(handle)
 
@@ -354,13 +388,15 @@ class _DatabaseManager:
         idempotency_key: str | None = None,
         environment_name: str | None = None,
         client: _Client | None = None,
+        region: DatabaseRegion = "us-east",
     ) -> "_Database":
         """Create a database named `name` and return a handle to it.
 
         `idempotency_key` lets a request that is resent return the same database. With `allow_existing=True`, a
         database that already has this name is returned instead of raising `AlreadyExistsError`.
+        `region` selects the region the database lives in, `us-east` or `us-west`.
         """
-        handle = _Database.from_name(name, environment_name=environment_name, client=client)
+        handle = _Database.from_name(name, environment_name=environment_name, client=client, region=region)
         try:
             await handle._create(idempotency_key=idempotency_key)
         except AlreadyExistsError:
@@ -375,14 +411,19 @@ class _DatabaseManager:
         max_objects: int | None = None,
         environment_name: str | None = None,
         client: _Client | None = None,
+        region: DatabaseRegion = "us-east",
     ) -> builtins.list[DatabaseSummary]:
-        """List the databases of an environment, at most `max_objects` of them."""
+        """List the databases of an environment, at most `max_objects` of them.
+
+        `region` selects the region the databases live in, `us-east` or `us-west`.
+        """
+        validated_region = _check_region(region)
         if max_objects is not None and max_objects < 0:
             raise InvalidError("max_objects cannot be negative")
         if max_objects == 0:
             return []
         # A handle with no name only supplies the client and the environment used to authenticate.
-        handle = _Database("", _get_environment_name(environment_name), False, client)
+        handle = _Database("", _get_environment_name(environment_name), False, client, region=validated_region)
         params: dict[str, Any] = {"environment_name": await handle._environment()}
         rows: builtins.list[DatabaseSummary] = []
         while max_objects is None or len(rows) < max_objects:
@@ -400,9 +441,13 @@ class _DatabaseManager:
         allow_missing: bool = False,
         environment_name: str | None = None,
         client: _Client | None = None,
+        region: DatabaseRegion = "us-east",
     ) -> None:
-        """Delete the database named `name`. With `allow_missing=True`, a missing database is not an error."""
-        handle = _Database.from_name(name, environment_name=environment_name, client=client)
+        """Delete the database named `name`. With `allow_missing=True`, a missing database is not an error.
+
+        `region` selects the region the database lives in, `us-east` or `us-west`.
+        """
+        handle = _Database.from_name(name, environment_name=environment_name, client=client, region=region)
         await handle.delete(allow_missing=allow_missing)
 
 

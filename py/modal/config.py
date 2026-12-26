@@ -160,6 +160,7 @@ DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy-direct.
 DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy-direct.us-east.modal.direct"
 DEFAULT_WORKFLOWS_URL = "https://modal-labs-streams--workflows-service-api-direct.us-east.modal.direct"
 DEFAULT_DATABASES_URL = "https://modal-labs-streams--modal-db-db-proxy-direct.us-east.modal.direct"
+DEFAULT_DATABASES_US_WEST_URL = "https://modal-labs-streams--modal-db-us-west-db-proxy-direct.us-west.modal.direct"
 
 
 # Locate config file and read it

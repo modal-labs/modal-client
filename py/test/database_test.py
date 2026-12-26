@@ -8,7 +8,8 @@ import threading
 import types
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest_asyncio
@@ -17,7 +18,9 @@ from grpclib import GRPCError, Status
 
 from modal import exception
 from modal._database import Database
+from modal._utils.async_utils import synchronizer
 from modal._utils.http_utils import run_temporary_http_server
+from modal.client import _Client
 from modal_proto import api_pb2
 
 ID, OTHER_ID = "db-m9s346q3d25vt4f5v37e3s3e28", "db-01arz3ndde2tsv4rrffq69g5f2"
@@ -98,7 +101,8 @@ async def test_handle_lifecycle(client, service, credentials):
         db.object_id
     assert not service["requests"] and await db.hydrate.aio() is db and db.object_id == ID
     restored = pickle.loads(payload := pickle.dumps(db))  # a pickled handle keeps its ID and no credentials
-    assert restored.object_id == ID and not any(c.encode() in payload for c in credentials)
+    assert restored.object_id == ID and b"us-east" not in payload
+    assert not any(c.encode() in payload for c in credentials)
 
 
 async def test_delete_keeps_the_record_and_frees_the_name(client, service):
@@ -310,3 +314,56 @@ async def test_connect(client, service, driver, monkeypatch):
     with pytest.raises(ImportError, match="pip install"):
         await db.connect.aio()
     assert len(service["requests"]) == sent
+
+
+async def test_region(client, service, monkeypatch):
+    records: dict[str, dict[str, Any]] = {}
+    hits: list[tuple[str, str]] = []
+
+    async def west_serve(request):
+        hits.append((request.method, request.path))
+        if request.method == "POST":
+            oid = f"db-w-{len(records)}"
+            records[oid] = {**DETAIL, "id": oid, "name": (await request.json())["name"], "region": "us-west-2"}
+            return json_response({"id": oid}, status=202)
+        if request.path == CREATE:
+            return json_response({"databases": list(records.values()), "next_cursor": None})
+        if request.path == BY_NAME:
+            live = [i for i, d in records.items() if (d["name"], d["status"]) == (request.query["name"], "ready")]
+            return json_response({"id": live[0]}) if live else json_response(MISSING, status=404)
+        row = records[request.path.removeprefix(PATH)]
+        if request.method == "DELETE":
+            row.update(status="deleted", deleted_at="2026-12-26")
+        return json_response(row)
+
+    app = Application()
+    app.router.add_route("*", "/{path:.*}", west_serve)
+    async with run_temporary_http_server(app) as west_url:
+        monkeypatch.setattr("modal._database.DEFAULT_DATABASES_US_WEST_URL", west_url)
+        monkeypatch.setattr("modal._database.DEFAULT_DATABASES_URL", os.environ["MODAL_DATABASES_URL"])
+        in_west = dict(client=client, environment_name="main", region="us-west")
+
+        db = await Database.objects.create.aio("west-orders", **in_west)
+        restored = pickle.loads(pickle.dumps(db))
+        monkeypatch.setattr(_Client, "from_env", AsyncMock(return_value=synchronizer._translate_in(client)))
+        assert (await restored.info.aio()).name == "west-orders" and restored.object_id == db.object_id
+        assert [d.name for d in await Database.objects.list.aio(**in_west)] == ["west-orders"]
+        await Database.objects.delete.aio("west-orders", **in_west)
+        assert records[db.object_id]["status"] == "deleted" and not service["requests"]
+
+        sent = len(hits)
+        assert (await Database.from_name("orders", client=client, environment_name="main").info.aio()).id == ID
+        assert len(hits) == sent
+
+        monkeypatch.setenv("MODAL_DATABASES_URL", west_url)
+        monkeypatch.setattr("modal._database.DEFAULT_DATABASES_US_WEST_URL", "https://db-west.example.invalid")
+        assert len(await Database.objects.list.aio(**in_west)) == 1
+        monkeypatch.setenv("MODAL_DATABASES_URL", "https://evil.example.com")
+        with pytest.raises(exception.InvalidError, match="MODAL_DATABASES_URL"):
+            await Database.objects.list.aio(**in_west)
+
+    bad = cast(Any, "eu-west")
+    with pytest.raises(exception.InvalidError, match="'us-east' or 'us-west'"):
+        Database.from_name("orders", region=bad)
+    with pytest.raises(exception.InvalidError, match="'us-east' or 'us-west'"):
+        await Database.objects.list.aio(max_objects=0, client=client, region=bad)
