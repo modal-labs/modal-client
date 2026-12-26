@@ -1,6 +1,10 @@
 # Copyright Modal Labs 2026
+import asyncio
 import pickle
 import pytest
+import sys
+import threading
+import types
 import uuid
 from datetime import datetime
 from typing import Any
@@ -18,6 +22,7 @@ from modal_proto import api_pb2
 ID, OTHER_ID = "db-m9s346q3d25vt4f5v37e3s3e28", "db-01arz3ndde2tsv4rrffq69g5f2"
 KEY = "11111111-2222-4333-8444-555555555555"
 PATH, BY_NAME, CREATE = "/v1/databases/", "/v1/databases/by-name", "/v1/databases"
+INFO = PATH + ID + "/connection-info"
 MISSING, SECRET = {"code": "NOT_FOUND"}, "a-shared-secret-of-at-least-32-bytes"
 ERRORS = {400: exception.InvalidError, 401: exception.AuthError, 403: exception.PermissionDeniedError}
 ERRORS.update({404: exception.NotFoundError, 409: exception.ConflictError})
@@ -44,6 +49,8 @@ async def service(monkeypatch, servicer):
             if payload is None:
                 return Response(status=status)
             return json_response(payload, status=status, headers={"Location": path} if status == 302 else None)
+        if path.endswith("/connection-info"):
+            return json_response(st["connection"])
         if method == "POST":
             name = (await request.json())["name"]
             if any((d["name"], d["status"]) == (name, "ready") for d in st["records"].values()):
@@ -223,3 +230,79 @@ async def test_failures_errors_and_auth(client, service, monkeypatch):
             with pytest.raises(exception.InvalidError, match="MODAL_DATABASES_URL"):
                 await call()
     assert await db.hydrate.aio() is db and len(service["requests"]) == sent and len(service["ctx"].calls) == calls
+
+
+@pytest.fixture
+def driver(monkeypatch) -> list[tuple[Any, ...]]:
+    calls: list[tuple[Any, ...]] = []
+
+    def dial(**params: Any) -> str:
+        calls.append((threading.get_ident(), None, params))
+        return "connection"
+
+    async def dial_aio(**params: Any) -> str:
+        calls.append((threading.get_ident(), asyncio.get_running_loop(), params))
+        return "connection"
+
+    fake: Any = types.ModuleType("psycopg")
+    fake.connect, fake.AsyncConnection = dial, types.SimpleNamespace(connect=dial_aio)
+    monkeypatch.setitem(sys.modules, "psycopg", fake)
+    return calls
+
+
+async def test_connect(client, service, driver, monkeypatch):
+    db = Database.from_name("orders", client=client, environment_name="main")
+    main_thread, main_loop = threading.get_ident(), asyncio.get_running_loop()
+    service["connection"] = {
+        "host": "ep-1",
+        "port": 5432,
+        "database": "db",
+        "username": "app",
+        "password": "pw",
+        "sslmode": "require",
+        "options": "endpoint=ep-1",
+        "dsn": "postgresql://app:pw@ep-1/db",
+    }
+    sync_thread, connection = await asyncio.to_thread(lambda: (threading.get_ident(), db.connect()))
+    assert connection == "connection" and await db.connect.aio() == "connection"
+    expected = {
+        "host": "ep-1",
+        "port": 5432,
+        "dbname": "db",
+        "user": "app",
+        "password": "pw",
+        "sslmode": "require",
+        "options": "endpoint=ep-1",
+    }
+    assert driver == [(sync_thread, None, expected), (main_thread, main_loop, expected)]
+    assert [r[:2] for r in service["requests"]] == [("GET", BY_NAME), ("POST", INFO), ("POST", INFO)]
+    # Sync connect() refuses a running event loop rather than blocking it.
+    with pytest.raises(exception.InvalidError, match=r"connect\.aio\(\)"):
+        db.connect()
+    # A database still creating is polled until ready, including when it turns ready between requests.
+    service["responses"][INFO] = [(409, {"code": "FAILED_PRECONDITION", "message": "creating"})] * 2
+    service["responses"][PATH + ID] = [(200, {**DETAIL, "status": "creating"})]
+    assert await db.connect.aio() == "connection"
+    service["responses"][INFO] = [(409, {"code": "FAILED_PRECONDITION", "message": "deleting"})]
+    service["responses"][PATH + ID] = [(200, {**DETAIL, "status": "deleting"})]
+    with pytest.raises(exception.ConflictError, match="deleting"):
+        await db.connect.aio()
+    # The status check can answer after the deadline, which keeps the conflict instead of starting a retry.
+    before = len(service["requests"])
+    service["responses"][INFO] = [(409, {"code": "FAILED_PRECONDITION", "message": "creating"})]
+    service["responses"][PATH + ID] = [(200, {**DETAIL, "status": "ready"})]
+
+    def elapsed() -> float:
+        # Past the deadline once the status request has been sent.
+        return 60.0 if len(service["requests"]) > before + 1 else 0.0
+
+    with monkeypatch.context() as expired:
+        expired.setattr("modal._database.time", types.SimpleNamespace(monotonic=elapsed))
+        with pytest.raises(exception.ConflictError, match="creating"):
+            await db.connect.aio()
+    assert [r[:2] for r in service["requests"][before:]] == [("POST", INFO), ("GET", PATH + ID)]
+    sent = len(service["requests"])
+    monkeypatch.setitem(sys.modules, "psycopg", None)
+    with pytest.raises(ImportError, match="pip install"):
+        await db.connect.aio()
+    assert len(service["requests"]) == sent

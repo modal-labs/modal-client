@@ -11,10 +11,12 @@ from datetime import datetime
 from typing import Any, Literal
 
 from synchronicity import classproperty
+from synchronicity.combined_types import MethodWithAio
 
 from modal import exception
 
 from ._environments import _Environment
+from ._ipython import is_interactive_ipython
 from ._object import _get_environment_name
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
@@ -149,6 +151,33 @@ def _path(object_id: str) -> str:
     return "/v1/databases/" + urllib.parse.quote(object_id, safe="")
 
 
+def _psycopg() -> Any:
+    # Imported before any request, so a missing driver provisions nothing.
+    try:
+        import psycopg  # type: ignore[import-not-found]
+    except ImportError:
+        raise ImportError(
+            "Opening a database connection needs the psycopg driver. "
+            "Install it with: pip install 'psycopg[binary]>=3.2,<4'"
+        ) from None
+    return psycopg
+
+
+def _connect(self) -> Any:
+    psycopg = _psycopg()
+    if asyncio._get_running_loop() is not None and not is_interactive_ipython():
+        raise InvalidError(
+            "You can't run `Database.connect()` from an async function. Use `await Database.connect.aio()` instead."
+        )
+    return psycopg.connect(**self._connection_params())
+
+
+async def _connect_aio(self) -> Any:
+    psycopg = _psycopg()
+    params = await self._connection_params.aio()
+    return await psycopg.AsyncConnection.connect(**params)
+
+
 class _Database:
     def __init__(self, name: str, environment_name: str, create_if_missing: bool, client: _Client | None):
         self._name, self._environment_name = name, environment_name
@@ -263,6 +292,45 @@ class _Database:
         except NotFoundError:
             if not allow_missing:
                 raise
+
+    async def _connection_params(self) -> dict[str, Any]:
+        oid, deadline, attempt, saw_ready = (
+            await self._bind(create=True),
+            time.monotonic() + RETRY_DEADLINE_S,
+            0,
+            False,
+        )
+        while True:
+            attempt += 1
+            try:
+                out = await _request(self, "POST", _path(oid) + "/connection-info")
+                break
+            except exception.ConflictError:
+                if time.monotonic() >= deadline:
+                    raise
+                status = (await self.info()).status
+                # The status request can outlast the deadline, and every retry starts a new request budget.
+                if time.monotonic() >= deadline:
+                    raise
+                if status == "ready" and not saw_ready:
+                    saw_ready = True
+                    continue
+                delay = min(RETRY_BASE_DELAY_S * 2 ** (attempt - 1), RETRY_MAX_DELAY_S)
+                if status != "creating" or time.monotonic() + delay >= deadline:
+                    raise
+                await asyncio.sleep(delay)
+        # Unpacked so psycopg escapes each field and ignores arbitrary libpq options in the response's DSN.
+        return {
+            "host": out["host"],
+            "port": out["port"],
+            "dbname": out["database"],
+            "user": out["username"],
+            "password": out["password"],
+            "sslmode": out["sslmode"],
+            "options": out.get("options"),
+        }
+
+    connect = MethodWithAio(_connect, _connect_aio, synchronizer)
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
