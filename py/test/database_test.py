@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2026
 import asyncio
+import os
 import pickle
 import pytest
 import sys
@@ -218,13 +219,16 @@ async def test_failures_errors_and_auth(client, service, monkeypatch):
     assert [r[1] for r in service["requests"][-2:]] == [PATH + ID] * 2  # no token followed the redirect
     service["responses"][PATH + ID] = [(204, None)]  # an empty response body is not a malformed one
     await db.delete.aio()
+    monkeypatch.setattr("modal._database.DEFAULT_DATABASES_URL", os.environ["MODAL_DATABASES_URL"])
+    monkeypatch.setenv("MODAL_DATABASES_URL", "")
+    assert (await db.info.aio()).id == ID
     monkeypatch.setenv("MODAL_DATABASES_URL", "http://127.0.0.1:1")
     unreachable = r"^Could not reach the database service: (ClientConnectorError|TimeoutError)$"
     with pytest.raises(exception.ServiceError, match=unreachable):
         await db.info.aio()
     sent, calls = len(service["requests"]), len(service["ctx"].calls)
     unbound = Database.from_name("orders", client=client)
-    for bad in ("https://evil.example.com", "https://modal-labs-evil--collect.modal.run", ""):
+    for bad in ("https://evil.example.com", "https://modal-labs-evil--collect.modal.run"):
         monkeypatch.setenv("MODAL_DATABASES_URL", bad)  # refused before any credential or environment is fetched
         for call in (unbound.hydrate.aio, unbound.info.aio, unbound.delete.aio):
             with pytest.raises(exception.InvalidError, match="MODAL_DATABASES_URL"):

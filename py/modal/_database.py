@@ -21,7 +21,7 @@ from ._object import _get_environment_name
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
-from .config import config
+from .config import DEFAULT_DATABASES_URL, config
 from .exception import AlreadyExistsError, InvalidError, NotFoundError, ServiceError
 
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
@@ -61,9 +61,9 @@ class _Transient(ServiceError):
 
 def _service_url() -> str:
     url = (config.get("databases_url") or "").rstrip("/")
-    if not url:
-        raise InvalidError("No database service address is configured. Set `MODAL_DATABASES_URL` to one.")
-    # Requests carry Modal credentials, so they may only be sent to a service on this machine.
+    if not url or url == DEFAULT_DATABASES_URL:
+        return DEFAULT_DATABASES_URL
+    # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise InvalidError("`MODAL_DATABASES_URL` can only point at a database service on localhost.")
     return url
