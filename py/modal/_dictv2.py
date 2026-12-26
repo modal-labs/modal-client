@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from synchronicity.async_wrap import asynccontextmanager
 
@@ -22,13 +22,14 @@ from ._serialization import check_pickle_allowed, deserialize, serialize
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
-from .config import DEFAULT_KVQ_URL, config
+from .config import DEFAULT_KVQ_URL, DEFAULT_KVQ_US_WEST_URL, config
 
 ENVIRONMENT_HEADER = "x-kvq-environment"
 # Transient failures are retried for this long, which covers the KVQ service recovering from a restart.
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
 _NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _BAD_KEY_MSG = "DictV2 keys must be None, bool, int, str, bytes, or tuples of those"
+KvqRegion = Literal["us-east", "us-west"]
 
 
 def _encode_key(key: Any) -> bytes:
@@ -66,10 +67,18 @@ class _Transient(exception.ServiceError):
     pass
 
 
-def _service_url() -> str:
+def _check_region(region: str) -> KvqRegion:
+    if region == "us-east":
+        return "us-east"
+    if region == "us-west":
+        return "us-west"
+    raise exception.InvalidError(f"`region` must be 'us-east' or 'us-west', not {region!r}.")
+
+
+def _service_url(region: KvqRegion) -> str:
     url = (config.get("kvq_url") or "").rstrip("/")
     if not url or url == DEFAULT_KVQ_URL:
-        return DEFAULT_KVQ_URL
+        return DEFAULT_KVQ_US_WEST_URL if region == "us-west" else DEFAULT_KVQ_URL
     # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise exception.InvalidError("`MODAL_KVQ_URL` can only point at a KVQ service on localhost.")
@@ -125,20 +134,23 @@ class _LockGrant:
 class _DictV2:
     """Named dictionary with versioned writes and keyed locks (internal to Modal)."""
 
-    def __init__(self, name: str, environment_name: str, client: _Client | None):
+    def __init__(self, name: str, environment_name: str, client: _Client | None, region: KvqRegion):
         self._name = name
         self._path = f"/v1/dicts/{urllib.parse.quote(name, safe='')}"
         self._environment_name, self._client = environment_name, client
+        self._region: KvqRegion = region
 
     @property
     def name(self) -> str:
         return self._name
 
     @staticmethod
-    def from_name(name: str, *, environment_name: str | None = None, client: _Client | None = None) -> "_DictV2":
+    def from_name(
+        name: str, *, environment_name: str | None = None, client: _Client | None = None, region: KvqRegion = "us-east"
+    ) -> "_DictV2":
         if not _NAME_RE.fullmatch(name) or name in (".", ".."):
             raise exception.InvalidError(f"Invalid DictV2 name: '{name}'.")
-        return _DictV2(name, _get_environment_name(environment_name), client)
+        return _DictV2(name, _get_environment_name(environment_name), client, region=_check_region(region))
 
     @staticmethod
     def _key_b64(key: Any) -> str:
@@ -149,7 +161,7 @@ class _DictV2:
     ) -> tuple[bytes, int]:
         import aiohttp
 
-        url = _service_url() + self._path + "/" + route
+        url = _service_url(self._region) + self._path + "/" + route
         deadline = time.monotonic() + max(RETRY_DEADLINE_S, timeout_s)
         timeout = aiohttp.ClientTimeout(total=timeout_s)
         attempt = 0
@@ -272,11 +284,16 @@ class _DictV2:
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
-        return _from_pickle, (self._name, self._environment_name)
+        # Omitting the default region keeps pickles readable by SDKs that predate regional KVQ.
+        return _from_pickle, (
+            self._name,
+            self._environment_name,
+            *(() if self._region == "us-east" else (self._region,)),
+        )
 
 
-def _from_pickle(name: str, environment_name: str) -> Any:
-    return synchronizer._translate_out(_DictV2.from_name(name, environment_name=environment_name))
+def _from_pickle(name: str, environment_name: str, region: KvqRegion = "us-east") -> Any:
+    return synchronizer._translate_out(_DictV2.from_name(name, environment_name=environment_name, region=region))
 
 
 LockGrant = synchronize_api(_LockGrant, target_module=__name__)

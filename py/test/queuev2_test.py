@@ -1,14 +1,17 @@
 # Copyright Modal Labs 2026
+import asyncio
 import base64
 import pickle
 import pytest
 import time
+from typing import Any, cast
 from unittest.mock import patch
 
 import aiohttp.web
 import pytest_asyncio
 
 from modal._queuev2 import QueueV2
+from modal._serialization import serialize
 from modal._utils.http_utils import ClientSessionRegistry, run_temporary_http_server
 from modal.exception import (
     AuthError,
@@ -172,6 +175,8 @@ async def test_refusals_validation_and_pickle(client, servicer, credentials, ser
     for name in ("", ".", "..", "n" * 129, "a/b", "a\n"):
         with pytest.raises(InvalidError, match="1-128"):
             QueueV2.from_name(name)
+    with pytest.raises(InvalidError, match="'us-east' or 'us-west'"):
+        QueueV2.from_name("jobs", region=cast(Any, "eu-west"))
     monkeypatch.setenv("MODAL_ALLOW_PICKLE", "0")
     with pytest.raises(InvalidError, match="allow_pickle"):
         await queue.get.aio()
@@ -199,3 +204,30 @@ async def test_refusals_validation_and_pickle(client, servicer, credentials, ser
     monkeypatch.setenv("MODAL_KVQ_URL", "http://127.0.0.1:1")
     with pytest.raises(ClientClosed):
         await queue.put.aio(1)
+
+
+async def test_region(client, set_env_client, monkeypatch):
+    east, west = FakeQueueService(), FakeQueueService()
+    async with run_temporary_http_server(east.app) as east_url, run_temporary_http_server(west.app) as west_url:
+        monkeypatch.setenv("MODAL_KVQ_URL", "")
+        monkeypatch.setattr("modal._queuev2.DEFAULT_KVQ_URL", east_url)
+        monkeypatch.setattr("modal._queuev2.DEFAULT_KVQ_US_WEST_URL", west_url)
+        east_q = QueueV2.from_name("jobs", environment_name="dev", client=client)
+        west_q = QueueV2.from_name("jobs", environment_name="dev", client=client, region="us-west")
+        await asyncio.gather(east_q.put.aio("east"), west_q.put.aio("west"))
+        east_msg = await east_q.get.aio()
+        await east_msg.ack.aio()
+        restored, message = pickle.loads(pickle.dumps((west_q, await west_q.get.aio())))
+        await message.ack.aio()
+        await restored.put.aio("again")
+        assert (east_msg.value, message.value) == ("east", "west")
+        assert [m["payload_b64"] for m in west.ready] == [base64.b64encode(serialize("again")).decode()]
+        assert not east.leased and not east.ready
+        old_bytes = base64.b64decode("gASVMAAAAAAAAACMDm1vZGFsLl9xdWV1ZXYylIwHUXVldWVWMpSTlIwEam9ic5SMA2RldpROh5RSlC4=")
+        assert pickle.dumps(east_q, protocol=4) == old_bytes
+        monkeypatch.setattr("modal._queuev2.DEFAULT_KVQ_US_WEST_URL", "https://kvq-west.example.invalid")
+        await pickle.loads(old_bytes).put.aio("old")
+        monkeypatch.setenv("MODAL_KVQ_URL", west_url)
+        await west_q.put.aio("via-env")
+        assert [base64.b64decode(m["payload_b64"]) for m in east.ready] == [serialize("old")]
+        assert [base64.b64decode(m["payload_b64"]) for m in west.ready][-1] == serialize("via-env")

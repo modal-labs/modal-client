@@ -158,6 +158,7 @@ from .exception import AuthError, InvalidError, NotFoundError
 DEFAULT_SERVER_URL = "https://api.modal.com,https://api.modal2.com"
 DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy-direct.us-east.modal.direct"
 DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy-direct.us-east.modal.direct"
+DEFAULT_KVQ_US_WEST_URL = "https://modal-labs-streams--kvq-service-us-west-proxy-direct.us-west.modal.direct"
 DEFAULT_WORKFLOWS_URL = "https://modal-labs-streams--workflows-service-api-direct.us-east.modal.direct"
 DEFAULT_DATABASES_URL = "https://modal-labs-streams--modal-db-db-proxy-direct.us-east.modal.direct"
 DEFAULT_DATABASES_US_WEST_URL = "https://modal-labs-streams--modal-db-us-west-db-proxy-direct.us-west.modal.direct"

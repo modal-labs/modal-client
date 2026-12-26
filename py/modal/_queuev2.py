@@ -10,13 +10,14 @@ import time
 import urllib.parse
 from typing import Any
 
+from ._dictv2 import KvqRegion, _check_region
 from ._environments import _Environment
 from ._object import _get_environment_name
 from ._serialization import check_pickle_allowed, deserialize, serialize
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
-from .config import DEFAULT_KVQ_URL
+from .config import DEFAULT_KVQ_URL, DEFAULT_KVQ_US_WEST_URL
 from .exception import (
     AuthError,
     ClientClosed,
@@ -38,10 +39,10 @@ class _Transient(ServiceError):
     pass
 
 
-def _service_url() -> str:
+def _service_url(region: KvqRegion) -> str:
     url = os.environ.get("MODAL_KVQ_URL", "").rstrip("/")
     if not url or url == DEFAULT_KVQ_URL:
-        return DEFAULT_KVQ_URL
+        return DEFAULT_KVQ_US_WEST_URL if region == "us-west" else DEFAULT_KVQ_URL
     # Requests carry Modal credentials, so they may only be redirected to a service on this machine.
     if urllib.parse.urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1"):
         raise InvalidError("`MODAL_KVQ_URL` can only point at a KVQ service on localhost.")
@@ -153,24 +154,29 @@ class _QueueV2Message:
 class _QueueV2:
     """Named durable queue that leases each value to one consumer at a time (internal to Modal)."""
 
-    def __init__(self, name: str, environment_name: str, client: _Client | None):
+    def __init__(self, name: str, environment_name: str, client: _Client | None, region: KvqRegion = "us-east"):
         """mdmd:hidden"""
         self._name = name
         self._path = f"/v1/queues/{urllib.parse.quote(name, safe='')}"
         self._environment_name = environment_name
         self._client = client
+        self._region: KvqRegion = _check_region(region)
 
     @synchronizer.no_io_translation
     def __reduce__(self) -> tuple[Any, ...]:
-        return QueueV2, (self._name, self._environment_name, None)
+        # Omitting the default region keeps pickles readable by SDKs that predate regional KVQ.
+        region = () if self._region == "us-east" else (self._region,)
+        return QueueV2, (self._name, self._environment_name, None, *region)
 
     @staticmethod
-    def from_name(name: str, *, environment_name: str | None = None, client: _Client | None = None) -> "_QueueV2":
+    def from_name(
+        name: str, *, environment_name: str | None = None, client: _Client | None = None, region: KvqRegion = "us-east"
+    ) -> "_QueueV2":
         if name in (".", "..") or not _NAME_RE.fullmatch(name):
             raise InvalidError(
                 f"Invalid QueueV2 name: '{name}'. Names are 1-128 letters, digits, '.', '_' and '-', not '.' or '..'."
             )
-        return _QueueV2(name, _get_environment_name(environment_name), client)
+        return _QueueV2(name, _get_environment_name(environment_name), client, region=_check_region(region))
 
     async def _headers(self) -> dict[str, str]:
         if self._client is None:
@@ -189,7 +195,7 @@ class _QueueV2:
         """Returns the answer and the wall-clock time in milliseconds at which the answered request was sent."""
         import aiohttp
 
-        url = f"{_service_url()}{self._path}/{operation}"
+        url = f"{_service_url(self._region)}{self._path}/{operation}"
         now, wait_s = time.monotonic(), max(wait_ms, 0) / 1000
         wait_deadline = now + wait_s
         deadline = now + RETRY_DEADLINE_S + wait_s

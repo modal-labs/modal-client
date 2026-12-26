@@ -4,6 +4,7 @@ import base64
 import json
 import pickle
 import pytest
+from typing import Any, cast
 
 import aiohttp.web
 import pytest_asyncio
@@ -164,6 +165,8 @@ async def test_auth_retry_validation_and_pickle(client, servicer, credentials, s
             await d.get_entry.aio("k")
     for bad in ("", ".", "..", "../admin", "d/unlock#", "n" * 129):
         pytest.raises(InvalidError, DictV2.from_name, bad)
+    with pytest.raises(InvalidError, match="'us-east' or 'us-west'"):
+        DictV2.from_name("d", region=cast(Any, "eu-west"))
     for bad_url in ("https://evil.example.com", "https://modal-labs-attacker--x.modal.run"):
         monkeypatch.setenv("MODAL_KVQ_URL", bad_url)
         with pytest.raises(InvalidError, match="MODAL_KVQ_URL"):
@@ -200,6 +203,32 @@ async def test_get_entry_returns_public_handles(client, service):
     await d.put.aio("k", {"handles": [handle]})
     entry = await d.get_entry.aio("k")
     assert type(entry.value["handles"][0]) is Dict
+
+
+@pytest.mark.asyncio
+async def test_region(client, set_env_client, monkeypatch):
+    east, west = FakeKvq(), FakeKvq()
+    apps = [aiohttp.web.Application() for _ in (east, west)]
+    for app, fake in zip(apps, (east, west)):
+        app.add_routes([aiohttp.web.post("/v1/dicts/d/{tail}", fake.route)])
+    async with run_temporary_http_server(apps[0]) as east_url, run_temporary_http_server(apps[1]) as west_url:
+        monkeypatch.setenv("MODAL_KVQ_URL", "")
+        monkeypatch.setattr("modal._dictv2.DEFAULT_KVQ_URL", east_url)
+        monkeypatch.setattr("modal._dictv2.DEFAULT_KVQ_US_WEST_URL", west_url)
+        d, w = DictV2.from_name("d", client=client), DictV2.from_name("d", client=client, region="us-west")
+        await asyncio.gather(d.put.aio("k", "east"), w.put.aio("k", "west"))
+        assert (await d.get.aio("k"), await w.get.aio("k")) == ("east", "west")
+        restored = pickle.loads(pickle.dumps(w))
+        async with w.lock.aio("k") as grant:
+            await restored.put.aio("k", 2, lock=pickle.loads(pickle.dumps(grant)))
+        assert (await restored.get.aio("k"), await d.get.aio("k"), west.locks) == (2, "east", {})
+        old_bytes = base64.b64decode("gASVMAAAAAAAAACMDW1vZGFsLl9kaWN0djKUjAxfZnJvbV9waWNrbGWUk5SMAWSUjANkZXaUhpRSlC4=")
+        assert pickle.dumps(DictV2.from_name("d", environment_name="dev"), protocol=4) == old_bytes
+        monkeypatch.setattr("modal._dictv2.DEFAULT_KVQ_US_WEST_URL", "https://kvq-west.example.invalid")
+        await pickle.loads(old_bytes).put.aio("old", 1)
+        monkeypatch.setenv("MODAL_KVQ_URL", west_url)
+        await w.put.aio("via-env", 1)
+        assert _encode_key("old") in east.entries and _encode_key("via-env") in west.entries
 
 
 @pytest.mark.asyncio
