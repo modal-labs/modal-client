@@ -16,6 +16,7 @@ from modal._utils.http_utils import run_temporary_http_server
 from modal_proto import api_pb2
 
 ID, OTHER_ID = "db-m9s346q3d25vt4f5v37e3s3e28", "db-01arz3ndde2tsv4rrffq69g5f2"
+KEY = "11111111-2222-4333-8444-555555555555"
 PATH, BY_NAME, CREATE = "/v1/databases/", "/v1/databases/by-name", "/v1/databases"
 MISSING, SECRET = {"code": "NOT_FOUND"}, "a-shared-secret-of-at-least-32-bytes"
 ERRORS = {400: exception.InvalidError, 401: exception.AuthError, 403: exception.PermissionDeniedError}
@@ -44,9 +45,22 @@ async def service(monkeypatch, servicer):
                 return Response(status=status)
             return json_response(payload, status=status, headers={"Location": path} if status == 302 else None)
         if method == "POST":
+            name = (await request.json())["name"]
+            if any((d["name"], d["status"]) == (name, "ready") for d in st["records"].values()):
+                return json_response({"code": "ALREADY_EXISTS", "message": "exists"}, status=409)
             oid = f"db-created-{len(st['records'])}"
-            st["records"][oid] = {**DETAIL, "id": oid, "name": (await request.json())["name"]}
+            st["records"][oid] = {**DETAIL, "id": oid, "name": name}
             return json_response({"id": oid}, status=202)
+        if method == "GET" and path == CREATE:
+            if "page_size" in query and not 1 <= int(query["page_size"]) <= 100:
+                return json_response({"message": "page_size must be 1 to 100"}, status=400)
+            keys = ("id", "name", "environment_name", "size", "durability", "region", "status", "created_at")
+            rows = [{k: d[k] for k in keys} for _, d in sorted(st["records"].items())]
+            limit = int(query["page_size"]) if "page_size" in query else 1
+            start = next((n + 1 for n, r in enumerate(rows) if r["id"] == query.get("cursor")), 0)
+            page = rows[start : start + limit]
+            cursor = page[-1]["id"] if start + limit < len(rows) else None
+            return json_response({"databases": page, "next_cursor": cursor})
         if path == BY_NAME:
             live = [i for i, d in st["records"].items() if (d["name"], d["status"]) == (query["name"], "ready")]
             return json_response({"id": live[0]}) if live else json_response(MISSING, status=404)
@@ -97,6 +111,62 @@ async def test_delete_keeps_the_record_and_frees_the_name(client, service):
     service["ctx"].add_response("EnvironmentGetOrCreate", GRPCError(Status.NOT_FOUND, "no such environment"))
     with pytest.raises(exception.NotFoundError, match="no such environment"):  # not a missing database
         await Database.from_name("orders", client=client).delete.aio(allow_missing=True)
+
+
+async def test_objects_create(client, service):
+    # A create that fails once is resent with the same key and body, so it creates one database.
+    service["responses"][CREATE] = [(503, {"message": "unavailable"})]
+    db = await Database.objects.create.aio("extra", client=client, environment_name="main", idempotency_key=KEY)
+    first, second = service["requests"]
+    assert first[1:] == second[1:] and first[3]["Idempotency-Key"] == KEY
+    assert (db.name, db.object_id) == ("extra", "db-created-1") and len(service["records"]) == 2
+    with pytest.raises(exception.AlreadyExistsError):
+        await Database.objects.create.aio("orders", client=client, environment_name="main")
+    # With `allow_existing`, a name clash is resolved by looking up the database that holds the name.
+    existing = await Database.objects.create.aio("orders", client=client, environment_name="main", allow_existing=True)
+    assert existing.object_id == ID
+    assert [r[0] for r in service["requests"][2:]] == ["POST", "POST", "GET"]
+    # A non-string or malformed key is refused before anything is sent; valid keys are normalized.
+    sent = len(service["requests"])
+    for bad in ("not-a-uuid", uuid.uuid4()):
+        with pytest.raises(exception.InvalidError, match="idempotency_key"):
+            await Database.objects.create.aio("x", client=client, environment_name="main", idempotency_key=bad)  # type: ignore[arg-type]
+    assert len(service["requests"]) == sent
+    await Database.objects.create.aio("upper", client=client, environment_name="main", idempotency_key=KEY.upper())
+    assert service["requests"][-1][3]["Idempotency-Key"] == KEY
+
+
+async def test_objects_list(client, service):
+    await Database.objects.create.aio("extra", client=client, environment_name="main")
+    service["requests"].clear()
+    # A listing follows the cursor to a second page without sending a client-side page limit.
+    listed = await Database.objects.list.aio(client=client, environment_name="main")
+    assert [(d.name, d.id) for d in listed] == [("extra", "db-created-1"), ("orders", ID)]
+    pages = [(q.get("page_size"), q.get("cursor")) for _, _, q, _ in service["requests"]]
+    assert pages == [(None, None), (None, "db-created-1")]
+    service["requests"].clear()
+    # A limit stops early and accepts values above the server page cap without sending page_size.
+    one = await Database.objects.list.aio(max_objects=1, client=client, environment_name="main")
+    assert [d.name for d in one] == ["extra"] and one[0].status == "ready"
+    many = await Database.objects.list.aio(max_objects=101, client=client, environment_name="main")
+    assert [d.name for d in many] == ["extra", "orders"]
+    sent, calls = len(service["requests"]), len(service["ctx"].calls)
+    assert await Database.objects.list.aio(max_objects=0, client=client) == []
+    assert len(service["requests"]) == sent and len(service["ctx"].calls) == calls
+    assert all("page_size" not in q for _, _, q, _ in service["requests"])
+
+
+async def test_objects_delete(client, service):
+    await Database.objects.create.aio("extra", client=client, environment_name="main")
+    service["requests"].clear()
+    await Database.objects.delete.aio("extra", client=client, environment_name="main")
+    assert [r[:2] for r in service["requests"]] == [("GET", BY_NAME), ("DELETE", PATH + "db-created-1")]
+    assert service["records"]["db-created-1"]["status"] == "deleted"
+    # Deleting a missing database raises by default, and `allow_missing` makes it a no-op.
+    with pytest.raises(exception.NotFoundError):
+        await Database.objects.delete.aio("extra", client=client, environment_name="main")
+    await Database.objects.delete.aio("extra", allow_missing=True, client=client, environment_name="main")
+    assert [r[0] for r in service["requests"][-2:]] == ["GET", "GET"]
 
 
 async def test_create_clash_and_idempotency(client, service):

@@ -1,5 +1,6 @@
 # Copyright Modal Labs 2026
 import asyncio
+import builtins
 import json
 import re
 import time
@@ -8,6 +9,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
+
+from synchronicity import classproperty
 
 from modal import exception
 
@@ -31,7 +34,7 @@ class Endpoint:
 
 
 @dataclass(frozen=True)
-class DatabaseInfo:
+class DatabaseSummary:
     id: str
     name: str
     environment_name: str
@@ -40,6 +43,10 @@ class DatabaseInfo:
     region: str
     status: Literal["creating", "ready", "unavailable", "failed", "deleting", "deleted"]
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class DatabaseInfo(DatabaseSummary):
     pg_version: int
     deleted_at: datetime | None
     current_operation_id: str | None
@@ -77,6 +84,19 @@ def _error_for(status: int, body: bytes) -> Exception:
     errs = {400: InvalidError, 401: exception.AuthError, 403: exception.PermissionDeniedError}
     errs.update({404: NotFoundError, 409: exception.ConflictError})
     return errs.get(status, ServiceError)(msg)
+
+
+def _summary(r: dict[str, Any]) -> DatabaseSummary:
+    return DatabaseSummary(
+        id=r["id"],
+        name=r["name"],
+        environment_name=r["environment_name"],
+        size=r["size"],
+        durability=r["durability"],
+        region=r["region"],
+        status=r["status"],
+        created_at=datetime.fromisoformat(r["created_at"]),
+    )
 
 
 def _info(r: dict[str, Any]) -> DatabaseInfo:
@@ -140,6 +160,11 @@ class _Database:
     def name(self) -> str:
         return self._name
 
+    @classproperty
+    @classmethod
+    def objects(cls) -> "_DatabaseManager":
+        return _DatabaseManager()
+
     @property
     def object_id(self) -> str:
         if self._object_id is None:
@@ -175,13 +200,23 @@ class _Database:
         manager = self._client._environment_auth_token_manager(await self._environment())
         held, token = manager._token, await manager.get_token()
         if token == held and manager._is_expired():
-            raise ServiceError(f"Database '{self.name}': Modal could not renew this client's expired credentials")
+            prefix = f"Database '{self.name}'" if self.name else "Databases"
+            raise ServiceError(f"{prefix}: Modal could not renew this client's expired credentials")
         return {"Authorization": f"Bearer {token}"}
 
-    async def _create(self) -> str:
+    async def _create(self, *, idempotency_key: str | None = None) -> str:
+        if idempotency_key is None:
+            key = str(uuid.uuid4())
+        else:
+            if not isinstance(idempotency_key, str):
+                raise InvalidError("`idempotency_key` must be a UUID string, such as `str(uuid.uuid4())`.")
+            try:
+                key = str(uuid.UUID(idempotency_key))
+            except ValueError:
+                raise InvalidError("`idempotency_key` must be a UUID string, such as `str(uuid.uuid4())`.") from None
         body = {"name": self.name, "environment_name": await self._environment(), "size": "small"}
         # One key for all attempts lets a create resent after a lost response return the same database.
-        out = await _request(self, "POST", "/v1/databases", json=body, headers={"Idempotency-Key": str(uuid.uuid4())})
+        out = await _request(self, "POST", "/v1/databases", json=body, headers={"Idempotency-Key": key})
         self._object_id = oid = str(out["id"])
         return oid
 
@@ -240,4 +275,68 @@ def _unpickle(name: str, environment_name: str, create_if_missing: bool, object_
     return synchronizer._translate_out(handle)
 
 
+class _DatabaseManager:
+    """Namespace with methods for managing the databases of an environment."""
+
+    async def create(
+        self,
+        name: str,
+        *,
+        allow_existing: bool = False,
+        idempotency_key: str | None = None,
+        environment_name: str | None = None,
+        client: _Client | None = None,
+    ) -> "_Database":
+        """Create a database named `name` and return a handle to it.
+
+        `idempotency_key` lets a request that is resent return the same database. With `allow_existing=True`, a
+        database that already has this name is returned instead of raising `AlreadyExistsError`.
+        """
+        handle = _Database.from_name(name, environment_name=environment_name, client=client)
+        try:
+            await handle._create(idempotency_key=idempotency_key)
+        except AlreadyExistsError:
+            if not allow_existing:
+                raise
+            await handle._bind()
+        return handle
+
+    async def list(
+        self,
+        *,
+        max_objects: int | None = None,
+        environment_name: str | None = None,
+        client: _Client | None = None,
+    ) -> builtins.list[DatabaseSummary]:
+        """List the databases of an environment, at most `max_objects` of them."""
+        if max_objects is not None and max_objects < 0:
+            raise InvalidError("max_objects cannot be negative")
+        if max_objects == 0:
+            return []
+        # A handle with no name only supplies the client and the environment used to authenticate.
+        handle = _Database("", _get_environment_name(environment_name), False, client)
+        params: dict[str, Any] = {"environment_name": await handle._environment()}
+        rows: builtins.list[DatabaseSummary] = []
+        while max_objects is None or len(rows) < max_objects:
+            page = await _request(handle, "GET", "/v1/databases", params=params)
+            rows += [_summary(r) for r in page["databases"]]
+            if not page.get("next_cursor"):
+                break
+            params["cursor"] = page["next_cursor"]
+        return rows[:max_objects]
+
+    async def delete(
+        self,
+        name: str,
+        *,
+        allow_missing: bool = False,
+        environment_name: str | None = None,
+        client: _Client | None = None,
+    ) -> None:
+        """Delete the database named `name`. With `allow_missing=True`, a missing database is not an error."""
+        handle = _Database.from_name(name, environment_name=environment_name, client=client)
+        await handle.delete(allow_missing=allow_missing)
+
+
 Database = synchronize_api(_Database, target_module=__name__)
+DatabaseManager = synchronize_api(_DatabaseManager, target_module=__name__)
