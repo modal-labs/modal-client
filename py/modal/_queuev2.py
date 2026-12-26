@@ -16,6 +16,7 @@ from ._serialization import check_pickle_allowed, deserialize, serialize
 from ._utils.async_utils import synchronize_api, synchronizer
 from ._utils.http_utils import ClientSessionRegistry
 from .client import _Client
+from .config import DEFAULT_KVQ_URL
 from .exception import (
     AuthError,
     ClientClosed,
@@ -27,7 +28,6 @@ from .exception import (
     ServiceError,
 )
 
-DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy.us-east.modal.run"
 ENVIRONMENT_HEADER = "x-kvq-environment"
 # Transient failures are retried for this long, which covers the KVQ service recovering from a restart.
 RETRY_DEADLINE_S, RETRY_BASE_DELAY_S, RETRY_MAX_DELAY_S, REQUEST_TIMEOUT_S = 60.0, 0.1, 5.0, 30.0
