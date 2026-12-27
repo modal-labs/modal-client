@@ -28487,10 +28487,11 @@ func (b0 FileEntry_builder) Build() *FileEntry {
 }
 
 type FlashContainerDeregisterRequest struct {
-	state                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_ServiceName string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	state                            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_ServiceName           string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3"`
+	xxx_hidden_IsFinalDeregistration bool                   `protobuf:"varint,2,opt,name=is_final_deregistration,json=isFinalDeregistration,proto3"`
+	unknownFields                    protoimpl.UnknownFields
+	sizeCache                        protoimpl.SizeCache
 }
 
 func (x *FlashContainerDeregisterRequest) Reset() {
@@ -28525,14 +28526,26 @@ func (x *FlashContainerDeregisterRequest) GetServiceName() string {
 	return ""
 }
 
+func (x *FlashContainerDeregisterRequest) GetIsFinalDeregistration() bool {
+	if x != nil {
+		return x.xxx_hidden_IsFinalDeregistration
+	}
+	return false
+}
+
 func (x *FlashContainerDeregisterRequest) SetServiceName(v string) {
 	x.xxx_hidden_ServiceName = v
+}
+
+func (x *FlashContainerDeregisterRequest) SetIsFinalDeregistration(v bool) {
+	x.xxx_hidden_IsFinalDeregistration = v
 }
 
 type FlashContainerDeregisterRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	ServiceName string
+	ServiceName           string
+	IsFinalDeregistration bool
 }
 
 func (b0 FlashContainerDeregisterRequest_builder) Build() *FlashContainerDeregisterRequest {
@@ -28540,6 +28553,7 @@ func (b0 FlashContainerDeregisterRequest_builder) Build() *FlashContainerDeregis
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_ServiceName = b.ServiceName
+	x.xxx_hidden_IsFinalDeregistration = b.IsFinalDeregistration
 	return m0
 }
 
@@ -28660,14 +28674,15 @@ func (b0 FlashContainerListResponse_builder) Build() *FlashContainerListResponse
 }
 
 type FlashContainerRegisterRequest struct {
-	state                  protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_ServiceName string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3"`
-	xxx_hidden_Priority    uint32                 `protobuf:"varint,2,opt,name=priority,proto3"`
-	xxx_hidden_Weight      uint32                 `protobuf:"varint,3,opt,name=weight,proto3"`
-	xxx_hidden_Host        string                 `protobuf:"bytes,4,opt,name=host,proto3"`
-	xxx_hidden_Port        uint32                 `protobuf:"varint,5,opt,name=port,proto3"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	state                            protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_ServiceName           string                 `protobuf:"bytes,1,opt,name=service_name,json=serviceName,proto3"`
+	xxx_hidden_Priority              uint32                 `protobuf:"varint,2,opt,name=priority,proto3"`
+	xxx_hidden_Weight                uint32                 `protobuf:"varint,3,opt,name=weight,proto3"`
+	xxx_hidden_Host                  string                 `protobuf:"bytes,4,opt,name=host,proto3"`
+	xxx_hidden_Port                  uint32                 `protobuf:"varint,5,opt,name=port,proto3"`
+	xxx_hidden_IsInitialRegistration bool                   `protobuf:"varint,6,opt,name=is_initial_registration,json=isInitialRegistration,proto3"`
+	unknownFields                    protoimpl.UnknownFields
+	sizeCache                        protoimpl.SizeCache
 }
 
 func (x *FlashContainerRegisterRequest) Reset() {
@@ -28730,6 +28745,13 @@ func (x *FlashContainerRegisterRequest) GetPort() uint32 {
 	return 0
 }
 
+func (x *FlashContainerRegisterRequest) GetIsInitialRegistration() bool {
+	if x != nil {
+		return x.xxx_hidden_IsInitialRegistration
+	}
+	return false
+}
+
 func (x *FlashContainerRegisterRequest) SetServiceName(v string) {
 	x.xxx_hidden_ServiceName = v
 }
@@ -28750,14 +28772,19 @@ func (x *FlashContainerRegisterRequest) SetPort(v uint32) {
 	x.xxx_hidden_Port = v
 }
 
+func (x *FlashContainerRegisterRequest) SetIsInitialRegistration(v bool) {
+	x.xxx_hidden_IsInitialRegistration = v
+}
+
 type FlashContainerRegisterRequest_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	ServiceName string
-	Priority    uint32
-	Weight      uint32
-	Host        string
-	Port        uint32
+	ServiceName           string
+	Priority              uint32
+	Weight                uint32
+	Host                  string
+	Port                  uint32
+	IsInitialRegistration bool
 }
 
 func (b0 FlashContainerRegisterRequest_builder) Build() *FlashContainerRegisterRequest {
@@ -28769,14 +28796,16 @@ func (b0 FlashContainerRegisterRequest_builder) Build() *FlashContainerRegisterR
 	x.xxx_hidden_Weight = b.Weight
 	x.xxx_hidden_Host = b.Host
 	x.xxx_hidden_Port = b.Port
+	x.xxx_hidden_IsInitialRegistration = b.IsInitialRegistration
 	return m0
 }
 
 type FlashContainerRegisterResponse struct {
-	state          protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_Url string                 `protobuf:"bytes,1,opt,name=url,proto3"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                             protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_Url                    string                 `protobuf:"bytes,1,opt,name=url,proto3"`
+	xxx_hidden_SpannerRegisterSuccess bool                   `protobuf:"varint,2,opt,name=spanner_register_success,json=spannerRegisterSuccess,proto3"`
+	unknownFields                     protoimpl.UnknownFields
+	sizeCache                         protoimpl.SizeCache
 }
 
 func (x *FlashContainerRegisterResponse) Reset() {
@@ -28811,14 +28840,26 @@ func (x *FlashContainerRegisterResponse) GetUrl() string {
 	return ""
 }
 
+func (x *FlashContainerRegisterResponse) GetSpannerRegisterSuccess() bool {
+	if x != nil {
+		return x.xxx_hidden_SpannerRegisterSuccess
+	}
+	return false
+}
+
 func (x *FlashContainerRegisterResponse) SetUrl(v string) {
 	x.xxx_hidden_Url = v
+}
+
+func (x *FlashContainerRegisterResponse) SetSpannerRegisterSuccess(v bool) {
+	x.xxx_hidden_SpannerRegisterSuccess = v
 }
 
 type FlashContainerRegisterResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
-	Url string
+	Url                    string
+	SpannerRegisterSuccess bool
 }
 
 func (b0 FlashContainerRegisterResponse_builder) Build() *FlashContainerRegisterResponse {
@@ -28826,6 +28867,7 @@ func (b0 FlashContainerRegisterResponse_builder) Build() *FlashContainerRegister
 	b, x := &b0, m0
 	_, _ = b, x
 	x.xxx_hidden_Url = b.Url
+	x.xxx_hidden_SpannerRegisterSuccess = b.SpannerRegisterSuccess
 	return m0
 }
 
@@ -89021,9 +89063,10 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\aSYMLINK\x10\x03\x12\b\n" +
 	"\x04FIFO\x10\x04\x12\n" +
 	"\n" +
-	"\x06SOCKET\x10\x05\"D\n" +
+	"\x06SOCKET\x10\x05\"|\n" +
 	"\x1fFlashContainerDeregisterRequest\x12!\n" +
-	"\fservice_name\x18\x01 \x01(\tR\vserviceName\"<\n" +
+	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x126\n" +
+	"\x17is_final_deregistration\x18\x02 \x01(\bR\x15isFinalDeregistration\"<\n" +
 	"\x19FlashContainerListRequest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\"\xbe\x01\n" +
@@ -89034,15 +89077,17 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\tContainer\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x03 \x01(\rR\x04port\"\x9e\x01\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\"\xd6\x01\n" +
 	"\x1dFlashContainerRegisterRequest\x12!\n" +
 	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x12\x1a\n" +
 	"\bpriority\x18\x02 \x01(\rR\bpriority\x12\x16\n" +
 	"\x06weight\x18\x03 \x01(\rR\x06weight\x12\x12\n" +
 	"\x04host\x18\x04 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x05 \x01(\rR\x04port\"2\n" +
+	"\x04port\x18\x05 \x01(\rR\x04port\x126\n" +
+	"\x17is_initial_registration\x18\x06 \x01(\bR\x15isInitialRegistration\"l\n" +
 	"\x1eFlashContainerRegisterResponse\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"f\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x128\n" +
+	"\x18spanner_register_success\x18\x02 \x01(\bR\x16spannerRegisterSuccess\"f\n" +
 	"\x19FlashProxyUpstreamRequest\x12+\n" +
 	"\x11upstream_requests\x18\x01 \x01(\rR\x10upstreamRequests\x12\x1c\n" +
 	"\ttimestamp\x18\x02 \x01(\x01R\ttimestamp\"g\n" +

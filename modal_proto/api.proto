@@ -2370,6 +2370,7 @@ message FileEntry {
 
 message FlashContainerDeregisterRequest {
   string service_name = 1;
+  bool is_final_deregistration = 2;
 }
 
 message FlashContainerListRequest {
@@ -2391,10 +2392,12 @@ message FlashContainerRegisterRequest {
   uint32 weight = 3;
   string host = 4;
   uint32 port = 5;
+  bool is_initial_registration = 6;
 }
 
 message FlashContainerRegisterResponse {
   string url = 1;
+  bool spanner_register_success = 2;
 }
 
 message FlashProxyUpstreamRequest {
