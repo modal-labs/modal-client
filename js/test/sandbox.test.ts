@@ -3278,6 +3278,23 @@ test("buildTaskExecStartRequestProto defaults", () => {
   expect(req.runtimeDebug).toBe(false);
 });
 
+test("buildTaskExecStartRequestProto with awaitReadiness", () => {
+  const defaultReq = buildTaskExecStartRequestProto("task-123", "exec-456", [
+    "bash",
+  ]);
+  expect(defaultReq.awaitReadiness).toBeUndefined();
+
+  for (const awaitReadiness of [false, true]) {
+    const req = buildTaskExecStartRequestProto(
+      "task-123",
+      "exec-456",
+      ["bash"],
+      { awaitReadiness },
+    );
+    expect(req.awaitReadiness).toBe(awaitReadiness);
+  }
+});
+
 test("buildTaskExecStartRequestProto with stdout ignore", () => {
   const req = buildTaskExecStartRequestProto("task-123", "exec-456", ["bash"], {
     stdout: "ignore",

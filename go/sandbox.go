@@ -1161,6 +1161,10 @@ type SandboxExecParams struct {
 	// PTY defines whether to enable a PTY for the command. When enabled, all output (stdout and
 	// stderr from the process) is multiplexed into stdout, and the stderr stream is effectively empty.
 	PTY bool
+
+	// awaitReadiness controls whether to wait for the Sandbox to become ready before starting the command.
+	// When nil, the default depends on the type of Sandbox.
+	awaitReadiness *bool
 }
 
 // validateExecArgs checks if command arguments exceed ARG_MAX.
@@ -1269,16 +1273,17 @@ func buildTaskExecStartRequestProto(taskID, execID string, command []string, par
 	}
 
 	builder := pb.TaskExecStartRequest_builder{
-		TaskId:        taskID,
-		ExecId:        execID,
-		CommandArgs:   command,
-		StdoutConfig:  stdoutConfig,
-		StderrConfig:  stderrConfig,
-		Workdir:       nil,
-		SecretSources: sources,
-		PtyInfo:       ptyInfo,
-		RuntimeDebug:  false,
-		ContainerId:   containerID,
+		TaskId:         taskID,
+		ExecId:         execID,
+		CommandArgs:    command,
+		StdoutConfig:   stdoutConfig,
+		StderrConfig:   stderrConfig,
+		Workdir:        nil,
+		SecretSources:  sources,
+		PtyInfo:        ptyInfo,
+		RuntimeDebug:   false,
+		ContainerId:    containerID,
+		AwaitReadiness: params.awaitReadiness,
 	}
 
 	if params.Workdir != "" {

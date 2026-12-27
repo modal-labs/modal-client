@@ -1167,6 +1167,18 @@ export type SandboxExecParams = {
   pty?: boolean;
 };
 
+/**
+ * {@link SandboxExecParams} with options that only the SDK sets.
+ * @internal @hidden
+ */
+export type SandboxExecInternalParams = SandboxExecParams & {
+  /**
+   * Whether to wait for the Sandbox to become ready before starting the
+   * command. When unset, the default depends on the type of Sandbox.
+   */
+  awaitReadiness?: boolean;
+};
+
 /** Options for {@link ProcessService#get ProcessService.get()}. */
 export type ProcessGetParams = {
   /** Output and input mode; defaults to text, as for Sandbox.exec(). */
@@ -1526,7 +1538,7 @@ export function buildTaskExecStartRequestProto(
   taskId: string,
   execId: string,
   command: string[],
-  params?: SandboxExecParams,
+  params?: SandboxExecInternalParams,
   containerId?: string,
 ): TaskExecStartRequest {
   checkForRenamedParams(params, { timeout: "timeoutMs" });
@@ -1579,6 +1591,7 @@ export function buildTaskExecStartRequestProto(
     ptyInfo,
     runtimeDebug: false,
     containerId: containerId ?? "",
+    awaitReadiness: params?.awaitReadiness,
   });
 }
 
@@ -1847,7 +1860,7 @@ export class Sandbox {
 
   async #execInternal(
     command: string[],
-    params: SandboxExecParams | undefined,
+    params: SandboxExecInternalParams | undefined,
     containerId?: string,
   ): Promise<ContainerProcess> {
     this.#ensureAttached();

@@ -8,7 +8,7 @@ import string
 import time
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, AsyncIterator, BinaryIO, Optional, Union, cast
+from typing import TYPE_CHECKING, AsyncIterator, BinaryIO, Literal, Optional, Union, cast, overload
 
 if TYPE_CHECKING:
     import modal.sandbox._sandbox
@@ -34,6 +34,7 @@ from .._utils.sandbox_fs_utils import (
     translate_exec_errors,
     validate_absolute_remote_path,
 )
+from ..container_process import _ContainerProcess
 from ..exception import ConflictError
 from ..types import FileInfo, FileType, FileWatchEvent, FileWatchEventType
 
@@ -80,6 +81,28 @@ class _SandboxFilesystem:
 
         # Use a weakref proxy to avoid circular references between Sandbox/SidecarContainer and SandboxFilesystem.
         self._container = cast(_Sandbox | _SidecarContainer, weakref.proxy(container))
+
+    @overload
+    async def _exec_fs_tools(
+        self, command: str, *, text: Literal[True] = True, bufsize: Literal[-1, 1] = -1
+    ) -> _ContainerProcess[str]: ...
+
+    @overload
+    async def _exec_fs_tools(
+        self, command: str, *, text: Literal[False], bufsize: Literal[-1, 1] = -1
+    ) -> _ContainerProcess[bytes]: ...
+
+    async def _exec_fs_tools(
+        self, command: str, *, text: bool = True, bufsize: Literal[-1, 1] = -1
+    ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
+        """Run the fs-tools binary in the container, which implements the filesystem operations.
+
+        This doesn't wait for the Sandbox to be ready, so the operations can set up files that its readiness
+        probe checks.
+        """
+        return await self._container._exec(
+            _SANDBOX_FS_TOOLS_PATH, command, text=text, bufsize=bufsize, await_readiness=False
+        )
 
     async def copy_from_local(self, local_path: str | os.PathLike, remote_path: str) -> None:
         """Copy a local file into the Sandbox.
@@ -159,9 +182,7 @@ class _SandboxFilesystem:
         t0 = time.monotonic()
         try:
             with translate_exec_errors("copy_to_local", remote_path):
-                process = await self._container.exec(
-                    _SANDBOX_FS_TOOLS_PATH, make_read_file_command(remote_path), text=False
-                )
+                process = await self._exec_fs_tools(make_read_file_command(remote_path), text=False)
 
                 async def stream_stdout_to_file() -> int:
                     total = 0
@@ -213,7 +234,7 @@ class _SandboxFilesystem:
 
         t0 = time.monotonic()
         with translate_exec_errors("list_files", remote_path):
-            process = await self._container.exec(_SANDBOX_FS_TOOLS_PATH, make_list_files_command(remote_path))
+            process = await self._exec_fs_tools(make_list_files_command(remote_path))
             stdout, stderr, returncode = await asyncio.gather(
                 process.stdout.read(), process.stderr.read(), process.wait()
             )
@@ -271,9 +292,7 @@ class _SandboxFilesystem:
         validate_absolute_remote_path(remote_path, "make_directory")
 
         with translate_exec_errors("make_directory", remote_path):
-            process = await self._container.exec(
-                _SANDBOX_FS_TOOLS_PATH, make_make_directory_command(remote_path, create_parents)
-            )
+            process = await self._exec_fs_tools(make_make_directory_command(remote_path, create_parents))
             stderr, returncode = await asyncio.gather(process.stderr.read(), process.wait())
 
         if returncode != 0:
@@ -308,9 +327,7 @@ class _SandboxFilesystem:
 
         t0 = time.monotonic()
         with translate_exec_errors("read_bytes", remote_path):
-            process = await self._container.exec(
-                _SANDBOX_FS_TOOLS_PATH, make_read_file_command(remote_path), text=False
-            )
+            process = await self._exec_fs_tools(make_read_file_command(remote_path), text=False)
             stdout, stderr, returncode = await asyncio.gather(
                 process.stdout.read(), process.stderr.read(), process.wait()
             )
@@ -351,7 +368,7 @@ class _SandboxFilesystem:
 
         t0 = time.monotonic()
         with translate_exec_errors("read_text", remote_path):
-            process = await self._container.exec(_SANDBOX_FS_TOOLS_PATH, make_read_file_command(remote_path))
+            process = await self._exec_fs_tools(make_read_file_command(remote_path))
             stdout, stderr, returncode = await asyncio.gather(
                 process.stdout.read(), process.stderr.read(), process.wait()
             )
@@ -405,7 +422,7 @@ class _SandboxFilesystem:
         validate_absolute_remote_path(remote_path, "remove")
 
         with translate_exec_errors("remove", remote_path):
-            process = await self._container.exec(_SANDBOX_FS_TOOLS_PATH, make_remove_command(remote_path, recursive))
+            process = await self._exec_fs_tools(make_remove_command(remote_path, recursive))
             stderr, returncode = await asyncio.gather(process.stderr.read(), process.wait())
 
         if returncode != 0:
@@ -440,7 +457,7 @@ class _SandboxFilesystem:
 
         t0 = time.monotonic()
         with translate_exec_errors("stat", remote_path):
-            process = await self._container.exec(_SANDBOX_FS_TOOLS_PATH, make_stat_command(remote_path))
+            process = await self._exec_fs_tools(make_stat_command(remote_path))
             stdout, stderr, returncode = await asyncio.gather(
                 process.stdout.read(), process.stderr.read(), process.wait()
             )
@@ -516,8 +533,7 @@ class _SandboxFilesystem:
         validate_absolute_remote_path(remote_path, "watch")
 
         with translate_exec_errors("watch", remote_path):
-            process = await self._container.exec(
-                _SANDBOX_FS_TOOLS_PATH,
+            process = await self._exec_fs_tools(
                 make_watch_command(
                     remote_path,
                     recursive=recursive,
@@ -627,7 +643,7 @@ class _SandboxFilesystem:
         Returns the number of bytes streamed.
         """
         with translate_exec_errors(op_name, remote_path):
-            process = await self._container.exec(_SANDBOX_FS_TOOLS_PATH, make_write_file_command(remote_path))
+            process = await self._exec_fs_tools(make_write_file_command(remote_path))
             async with TaskContext() as tc:
                 # Wait for exit concurrently with the stdin stream, so the request is
                 # already in flight when the upload finishes instead of costing another

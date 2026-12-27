@@ -56,7 +56,7 @@ import type { ExperimentalOutboundPolicy } from "./experimental_outbound_policy"
 import {
   ContainerProcess,
   type SandboxCreateConnectCredentials,
-  type SandboxExecParams,
+  type SandboxExecInternalParams,
   type SandboxExperimentalGetExitSnapshotParams,
   type SandboxFromNameParams,
   type SandboxListParams,
@@ -1164,7 +1164,7 @@ export async function startExecViaTcr(
 export async function execViaTcr(
   impl: SandboxImpl,
   command: string[],
-  params: SandboxExecParams | undefined,
+  params: SandboxExecInternalParams | undefined,
   containerId?: string,
 ): Promise<ContainerProcess> {
   validateExecArgs(command);

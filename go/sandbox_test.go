@@ -747,6 +747,23 @@ func TestTaskExecStartRequestProto_DefaultValues(t *testing.T) {
 	g.Expect(req.GetStderrConfig()).To(gomega.Equal(pb.TaskExecStderrConfig_TASK_EXEC_STDERR_CONFIG_PIPE))
 }
 
+func TestTaskExecStartRequestProto_WithAwaitReadiness(t *testing.T) {
+	g := gomega.NewWithT(t)
+
+	req, err := buildTaskExecStartRequestProto("task-123", "exec-456", []string{"bash"}, SandboxExecParams{}, "")
+	g.Expect(err).ToNot(gomega.HaveOccurred())
+	g.Expect(req.HasAwaitReadiness()).To(gomega.BeFalse())
+
+	for _, awaitReadiness := range []bool{false, true} {
+		req, err = buildTaskExecStartRequestProto("task-123", "exec-456", []string{"bash"}, SandboxExecParams{
+			awaitReadiness: &awaitReadiness,
+		}, "")
+		g.Expect(err).ToNot(gomega.HaveOccurred())
+		g.Expect(req.HasAwaitReadiness()).To(gomega.BeTrue())
+		g.Expect(req.GetAwaitReadiness()).To(gomega.Equal(awaitReadiness))
+	}
+}
+
 func TestTaskExecStartRequestProto_WithStdoutIgnore(t *testing.T) {
 	g := gomega.NewWithT(t)
 

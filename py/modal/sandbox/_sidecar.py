@@ -146,7 +146,33 @@ class _SidecarContainer:
         # process) is multiplexed into stdout, and the stderr stream is effectively empty.
         pty: bool = False,
     ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
-        pty_info = default_pty_info() if pty else None
+        return await self._exec(
+            *args,
+            pty_info=default_pty_info() if pty else None,
+            stdout=stdout,
+            stderr=stderr,
+            timeout=timeout,
+            workdir=workdir,
+            env=env,
+            secrets=secrets,
+            text=text,
+            bufsize=bufsize,
+        )
+
+    async def _exec(
+        self,
+        *args: str,
+        pty_info: api_pb2.PTYInfo | None = None,
+        stdout: StreamType = StreamType.PIPE,
+        stderr: StreamType = StreamType.PIPE,
+        timeout: int | None = None,
+        workdir: str | None = None,
+        env: dict[str, str | None] | None = None,
+        secrets: Collection[_Secret] | None = None,
+        text: bool = True,
+        bufsize: Literal[-1, 1] = -1,
+        await_readiness: bool | None = None,
+    ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
         return await self._sandbox._exec(
             *args,
             pty_info=pty_info,
@@ -159,6 +185,7 @@ class _SidecarContainer:
             text=text,
             bufsize=bufsize,
             container_id=self._container_id,
+            await_readiness=await_readiness,
         )
 
     @property

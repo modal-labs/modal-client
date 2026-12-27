@@ -172,6 +172,14 @@ type SandboxFilesystemStatParams struct{}
 // SandboxFilesystemWriteParams holds optional parameters for [SandboxFilesystem.WriteBytes] and [SandboxFilesystem.WriteText].
 type SandboxFilesystemWriteParams struct{}
 
+// exec runs a command that implements a filesystem operation. It doesn't wait
+// for the Sandbox to be ready, so filesystem operations can set up files that
+// its readiness probe checks.
+func (fsys *SandboxFilesystem) exec(ctx context.Context, command []string) (*ContainerProcess, error) {
+	awaitReadiness := false
+	return fsys.sandbox.execForFilesystem(ctx, command, &SandboxExecParams{awaitReadiness: &awaitReadiness})
+}
+
 // CopyFromLocal copies a local file into the Sandbox.
 //
 // remotePath must be an absolute path to a file in the Sandbox.
@@ -201,7 +209,7 @@ func (fsys *SandboxFilesystem) CopyFromLocal(ctx context.Context, localPath, rem
 	execCtx, cancelExec := context.WithCancel(ctx)
 	defer cancelExec()
 
-	cp, err := fsys.sandbox.execForFilesystem(execCtx, []string{sandboxFsToolsPath, makeWriteFileCommand(remotePath)}, nil)
+	cp, err := fsys.exec(execCtx, []string{sandboxFsToolsPath, makeWriteFileCommand(remotePath)})
 	if err != nil {
 		return translateExecError(ctx, fsys.logger, "CopyFromLocal", remotePath, err)
 	}
@@ -257,7 +265,7 @@ func (fsys *SandboxFilesystem) CopyToLocal(ctx context.Context, remotePath, loca
 		return err
 	}
 
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeReadFileCommand(remotePath)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeReadFileCommand(remotePath)})
 	if err != nil {
 		return translateExecError(ctx, fsys.logger, "CopyToLocal", remotePath, err)
 	}
@@ -314,7 +322,7 @@ func (fsys *SandboxFilesystem) ListFiles(ctx context.Context, remotePath string,
 	if err := validateAbsoluteRemotePath(remotePath, "ListFiles"); err != nil {
 		return nil, err
 	}
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeListFilesCommand(remotePath)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeListFilesCommand(remotePath)})
 	if err != nil {
 		return nil, translateExecError(ctx, fsys.logger, "ListFiles", remotePath, err)
 	}
@@ -361,7 +369,7 @@ func (fsys *SandboxFilesystem) MakeDirectory(ctx context.Context, remotePath str
 		return err
 	}
 	createParents := params == nil || params.CreateParents == nil || *params.CreateParents
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeMakeDirectoryCommand(remotePath, createParents)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeMakeDirectoryCommand(remotePath, createParents)})
 	if err != nil {
 		return translateExecError(ctx, fsys.logger, "MakeDirectory", remotePath, err)
 	}
@@ -386,7 +394,7 @@ func (fsys *SandboxFilesystem) MakeDirectory(ctx context.Context, remotePath str
 }
 
 func (fsys *SandboxFilesystem) readFile(ctx context.Context, operation, remotePath string, _ *SandboxFilesystemReadParams) ([]byte, error) {
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeReadFileCommand(remotePath)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeReadFileCommand(remotePath)})
 	if err != nil {
 		return nil, translateExecError(ctx, fsys.logger, operation, remotePath, err)
 	}
@@ -458,7 +466,7 @@ func (fsys *SandboxFilesystem) Remove(ctx context.Context, remotePath string, pa
 	if params == nil {
 		params = &SandboxFilesystemRemoveParams{}
 	}
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeRemoveCommand(remotePath, params.Recursive)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeRemoveCommand(remotePath, params.Recursive)})
 	if err != nil {
 		return translateExecError(ctx, fsys.logger, "Remove", remotePath, err)
 	}
@@ -496,7 +504,7 @@ func (fsys *SandboxFilesystem) Stat(ctx context.Context, remotePath string, para
 	if err := validateAbsoluteRemotePath(remotePath, "Stat"); err != nil {
 		return nil, err
 	}
-	cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeStatCommand(remotePath)}, nil)
+	cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeStatCommand(remotePath)})
 	if err != nil {
 		return nil, translateExecError(ctx, fsys.logger, "Stat", remotePath, err)
 	}
@@ -579,7 +587,7 @@ func (fsys *SandboxFilesystem) Watch(
 	// the returned sequence. A sequence that is never ranged over starts no
 	// remote process.
 	return func(yield func(FileWatchEvent, error) bool) {
-		cp, err := fsys.sandbox.execForFilesystem(ctx, []string{sandboxFsToolsPath, makeWatchCommand(remotePath, params.Recursive, filterStrings, timeoutSecs)}, nil)
+		cp, err := fsys.exec(ctx, []string{sandboxFsToolsPath, makeWatchCommand(remotePath, params.Recursive, filterStrings, timeoutSecs)})
 		if err != nil {
 			yield(FileWatchEvent{}, translateExecError(ctx, fsys.logger, "Watch", remotePath, err))
 			return
@@ -671,7 +679,7 @@ func (fsys *SandboxFilesystem) writeFile(ctx context.Context, operation string, 
 	execCtx, cancelExec := context.WithCancel(ctx)
 	defer cancelExec()
 
-	cp, err := fsys.sandbox.execForFilesystem(execCtx, []string{sandboxFsToolsPath, makeWriteFileCommand(remotePath)}, nil)
+	cp, err := fsys.exec(execCtx, []string{sandboxFsToolsPath, makeWriteFileCommand(remotePath)})
 	if err != nil {
 		return translateExecError(ctx, fsys.logger, operation, remotePath, err)
 	}

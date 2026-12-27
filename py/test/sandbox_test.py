@@ -3929,6 +3929,15 @@ def test_sandbox_exec_secret_ordering_named_after_local(app, servicer, client):
     assert _secret_sources(exec_start_request.secret_sources) == [{"K": "local", "LOCAL_ONLY": "yes"}, secret.object_id]
 
 
+@skip_non_subprocess
+def test_sandbox_exec_leaves_await_readiness_unset(app, servicer):
+    sb = Sandbox.create("sleep", "infinity", app=app)
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        sb.exec("echo", "hello").wait()
+    (req,) = tcr_ctx.get_requests("TaskExecStart")
+    assert not req.HasField("await_readiness")
+
+
 def test_mount_image(servicer, client, app):
     """Test mounting an image at a path in the sandbox."""
     sb = Sandbox.create(app=app)

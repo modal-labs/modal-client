@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 
 import { ClientError, Status } from "nice-grpc";
 
-import type { ContainerProcess, SandboxExecParams } from "./sandbox";
+import type { ContainerProcess, SandboxExecInternalParams } from "./sandbox";
 import {
   STREAMING_STDIN_CHUNK_SIZE,
   type StdinSource,
@@ -182,13 +182,24 @@ function toUint8Array(data: Uint8Array | ArrayBuffer | Buffer): Uint8Array {
 
 /** Namespace for Sandbox filesystem APIs. */
 export class SandboxFilesystem {
+  readonly #exec: (
+    command: string[],
+    params?: SandboxExecInternalParams,
+  ) => Promise<ContainerProcess>;
+
   /** @ignore */
   constructor(
-    private readonly exec: (
+    exec: (
       command: string[],
-      params?: SandboxExecParams,
+      params?: SandboxExecInternalParams,
     ) => Promise<ContainerProcess>,
-  ) {}
+  ) {
+    // Runs the commands that implement the filesystem operations. These don't
+    // wait for the Sandbox to be ready, so they can set up files that its
+    // readiness probe checks.
+    this.#exec = (command, params) =>
+      exec(command, { ...params, awaitReadiness: false });
+  }
 
   /**
    * Copy a local file into the Sandbox.
@@ -243,7 +254,7 @@ export class SandboxFilesystem {
 
     try {
       await translateExecErrors("copyToLocal", remotePath, async () => {
-        const process = await this.exec(
+        const process = await this.#exec(
           [SANDBOX_FS_TOOLS_PATH, makeReadFileCommand(remotePath)],
           { mode: "binary" },
         );
@@ -285,7 +296,7 @@ export class SandboxFilesystem {
       "listFiles",
       remotePath,
       async () => {
-        const process = await this.exec(
+        const process = await this.#exec(
           [SANDBOX_FS_TOOLS_PATH, makeListFilesCommand(remotePath)],
           { mode: "text" },
         );
@@ -327,7 +338,7 @@ export class SandboxFilesystem {
     const createParents = options?.createParents ?? true;
 
     await translateExecErrors("makeDirectory", remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [
           SANDBOX_FS_TOOLS_PATH,
           makeMakeDirectoryCommand(remotePath, createParents),
@@ -358,7 +369,7 @@ export class SandboxFilesystem {
     validateAbsoluteRemotePath(remotePath, "readBytes");
 
     return translateExecErrors("readBytes", remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [SANDBOX_FS_TOOLS_PATH, makeReadFileCommand(remotePath)],
         { mode: "binary" },
       );
@@ -387,7 +398,7 @@ export class SandboxFilesystem {
     validateAbsoluteRemotePath(remotePath, "readText");
 
     return translateExecErrors("readText", remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [SANDBOX_FS_TOOLS_PATH, makeReadFileCommand(remotePath)],
         { mode: "text" },
       );
@@ -424,7 +435,7 @@ export class SandboxFilesystem {
     const recursive = options?.recursive ?? false;
 
     await translateExecErrors("remove", remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [SANDBOX_FS_TOOLS_PATH, makeRemoveCommand(remotePath, recursive)],
         { mode: "binary" },
       );
@@ -453,7 +464,7 @@ export class SandboxFilesystem {
     validateAbsoluteRemotePath(remotePath, "stat");
 
     const stdout = await translateExecErrors("stat", remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [SANDBOX_FS_TOOLS_PATH, makeStatCommand(remotePath)],
         { mode: "text" },
       );
@@ -506,7 +517,7 @@ export class SandboxFilesystem {
     const { filter, recursive = false, timeoutMs } = params;
 
     const process = await translateExecErrors("watch", remotePath, () =>
-      this.exec(
+      this.#exec(
         [
           SANDBOX_FS_TOOLS_PATH,
           makeWatchCommand(remotePath, {
@@ -612,7 +623,7 @@ export class SandboxFilesystem {
     opName: string,
   ): Promise<void> {
     await translateExecErrors(opName, remotePath, async () => {
-      const process = await this.exec(
+      const process = await this.#exec(
         [SANDBOX_FS_TOOLS_PATH, makeWriteFileCommand(remotePath)],
         { mode: "binary" },
       );

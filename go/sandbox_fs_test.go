@@ -2,7 +2,9 @@ package modal
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/onsi/gomega"
@@ -98,4 +100,39 @@ func TestSandboxFsWriteTextErrorsOnRelativeRemotePath(t *testing.T) {
 	g := gomega.NewWithT(t)
 	err := newValidationFilesystem().WriteText(context.Background(), "data", "relative/path.txt", nil)
 	g.Expect(err).To(gomega.BeAssignableToTypeOf(InvalidError{}))
+}
+
+// recordingSandbox satisfies sandboxForFilesystem, records the exec params of
+// each call, and fails every exec.
+type recordingSandbox struct {
+	mu     sync.Mutex
+	params []*SandboxExecParams
+}
+
+func (r *recordingSandbox) execForFilesystem(_ context.Context, _ []string, params *SandboxExecParams) (*ContainerProcess, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.params = append(r.params, params)
+	return nil, errors.New("exec failed")
+}
+
+func TestSandboxFsOperationsDoNotAwaitReadiness(t *testing.T) {
+	t.Parallel()
+	g := gomega.NewWithT(t)
+	ctx := context.Background()
+	sb := &recordingSandbox{}
+	fsys := &SandboxFilesystem{sandbox: sb, logger: slog.Default()}
+
+	_, _ = fsys.ListFiles(ctx, "/tmp", nil)
+	_ = fsys.MakeDirectory(ctx, "/tmp/d", nil)
+	_, _ = fsys.ReadText(ctx, "/tmp/f", nil)
+	_ = fsys.Remove(ctx, "/tmp/f", nil)
+	_, _ = fsys.Stat(ctx, "/tmp/f", nil)
+	_ = fsys.WriteText(ctx, "data", "/tmp/f", nil)
+
+	g.Expect(sb.params).To(gomega.HaveLen(6))
+	for _, params := range sb.params {
+		g.Expect(params).ToNot(gomega.BeNil())
+		g.Expect(params.awaitReadiness).To(gomega.HaveValue(gomega.BeFalse()))
+	}
 }

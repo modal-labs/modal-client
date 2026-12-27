@@ -1359,6 +1359,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
         bufsize: Literal[-1, 1] = -1,
         container_id: str | None = None,
         exec_id: str | None = None,
+        await_readiness: bool | None = None,
     ) -> _ContainerProcess[bytes] | _ContainerProcess[str]:
         """Private method used internally.
 
@@ -1416,6 +1417,7 @@ class _Sandbox(_Object, type_prefixes=("sb", "sx")):
             pty_info=pty_info,
             runtime_debug=config.get("function_runtime_debug"),
             container_id=container_id or "",
+            await_readiness=await_readiness,
         )
         command_router_client = await self._impl.start_exec(start_req)
 

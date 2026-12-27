@@ -26,6 +26,7 @@ import {
   resolveTtlSeconds,
   validateExecArgs,
   validateWorkdir,
+  type SandboxExecInternalParams,
   type SandboxExecParams,
   type SandboxMountImageParams,
   type SandboxSnapshotDirectoryParams,
@@ -86,7 +87,7 @@ type SandboxSidecarAccess = {
   create(request: SidecarCreateRequest): Promise<SidecarCreateResult>;
   exec(
     command: string[],
-    params: SandboxExecParams | undefined,
+    params: SandboxExecInternalParams | undefined,
     containerId: string,
   ): Promise<ContainerProcess>;
   commandRouter(

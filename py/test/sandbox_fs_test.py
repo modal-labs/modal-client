@@ -1732,3 +1732,15 @@ def test_sandbox_fs_v2_read_write_bytes(sandbox_v2, sandbox_fs_tools, tmp_path):
     path = str(tmp_path / "v2-blob.bin")
     sandbox_v2.filesystem.write_bytes(b"\x00\x01\x02", path)
     assert sandbox_v2.filesystem.read_bytes(path) == b"\x00\x01\x02"
+
+
+@skip_non_subprocess
+def test_sandbox_fs_operations_do_not_await_readiness(servicer, sandbox, sandbox_fs_tools, tmp_path):
+    path = str(tmp_path / "no_await.txt")
+    with servicer.task_command_router.intercept() as tcr_ctx:
+        sandbox.filesystem.write_text("hello\n", path)
+        assert sandbox.filesystem.read_text(path) == "hello\n"
+        assert sandbox.filesystem.stat(path).size == 6
+    requests = tcr_ctx.get_requests("TaskExecStart")
+    assert len(requests) == 3
+    assert all(req.HasField("await_readiness") and not req.await_readiness for req in requests)

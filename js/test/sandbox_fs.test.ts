@@ -11,6 +11,7 @@ import {
   expandWatchFilter,
   type FileWatchEvent,
 } from "../src/sandbox_fs";
+import type { SandboxExecInternalParams } from "../src/sandbox";
 
 // ---------------------------------------------------------------------------
 // Unit tests that throw before exec
@@ -62,6 +63,26 @@ test("SandboxFsWatchErrorsOnRelativeRemotePath", async () => {
   const watch = fs.watch("relative/path");
   const iter = watch[Symbol.asyncIterator]();
   await expect(iter.next()).rejects.toThrow(InvalidError);
+});
+
+test("SandboxFsOperationsDoNotAwaitReadiness", async () => {
+  const execParams: (SandboxExecInternalParams | undefined)[] = [];
+  const recordingFs = new SandboxFilesystem(async (_command, params) => {
+    execParams.push(params);
+    throw new Error("exec failed");
+  });
+
+  await expect(recordingFs.listFiles("/tmp")).rejects.toThrow();
+  await expect(recordingFs.makeDirectory("/tmp/d")).rejects.toThrow();
+  await expect(recordingFs.readText("/tmp/f")).rejects.toThrow();
+  await expect(recordingFs.remove("/tmp/f")).rejects.toThrow();
+  await expect(recordingFs.stat("/tmp/f")).rejects.toThrow();
+  await expect(recordingFs.writeText("data", "/tmp/f")).rejects.toThrow();
+
+  expect(execParams).toHaveLength(6);
+  for (const params of execParams) {
+    expect(params?.awaitReadiness).toBe(false);
+  }
 });
 
 test("expandWatchFilter expands Modify to include Rust rename variants", () => {
