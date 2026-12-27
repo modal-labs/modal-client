@@ -5881,6 +5881,8 @@ message TaskClusterHelloRequest {
   string task_id = 1;
   string container_ip = 2;
   string imex_host_ip = 3;
+  // IPv4 addresses of the RDMA interfaces that this task gets
+  repeated string rdma_ips = 4;
 }
 
 message TaskClusterHelloResponse {
@@ -5894,6 +5896,8 @@ message TaskClusterHelloResponse {
   repeated string imex_peer_ips = 5;
   // GPU-memory-fabric labels, ordered by cluster rank
   repeated string fabric_ids = 6;
+  // The rdma_ips of all ranks in no particular order. Empty unless every rank sent some.
+  repeated string rdma_ips = 7;
 }
 
 message TaskCurrentInputsResponse {
