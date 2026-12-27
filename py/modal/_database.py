@@ -6,6 +6,7 @@ import re
 import time
 import urllib.parse
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -53,6 +54,13 @@ class DatabaseInfo(DatabaseSummary):
     deleted_at: datetime | None
     current_operation_id: str | None
     endpoint: Endpoint | None
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    rows: list[dict[str, Any]]
+    command: str
+    row_count: int
 
 
 class _Transient(ServiceError):
@@ -162,6 +170,22 @@ def _path(object_id: str) -> str:
     return "/v1/databases/" + urllib.parse.quote(object_id, safe="")
 
 
+def _pg_text_param(value: Any) -> Any:
+    # The SQL endpoint reads each parameter as its Postgres text form, except for the values whose text form
+    # is not what Postgres parses: byte strings, arrays and objects.
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return "\\x" + bytes(value).hex()
+    if isinstance(value, (list, tuple)):
+        return [_pg_text_param(v) for v in value]
+    if isinstance(value, dict):
+        return value
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
 def _psycopg() -> Any:
     # Imported before any request, so a missing driver provisions nothing.
     try:
@@ -202,6 +226,7 @@ class _Database:
         self._create_if_missing, self._client = create_if_missing, client
         self._region: DatabaseRegion = region
         self._object_id: str | None = None
+        self._sql_dsn: str | None = None
         self._lock = asyncio.Lock()
 
     @property
@@ -318,6 +343,8 @@ class _Database:
         except NotFoundError:
             if not allow_missing:
                 raise
+        finally:
+            self._sql_dsn = None
 
     async def _connection_params(self) -> dict[str, Any]:
         oid, deadline, attempt, saw_ready = (
@@ -355,6 +382,68 @@ class _Database:
             "sslmode": out["sslmode"],
             "options": out.get("options"),
         }
+
+    async def _sql_connection_string(self) -> str:
+        if self._client is not None and self._client.is_closed():
+            raise exception.ClientClosed(id(self._client))
+        if self._sql_dsn is not None:
+            return self._sql_dsn
+        out = await self._connection_params()
+        options = out["options"] or ""
+        endpoint = next((t.removeprefix("endpoint=") for t in options.split() if t.startswith("endpoint=")), None)
+        if endpoint:
+            # The SQL endpoint reads the endpoint ID from the first label of the connection string's host.
+            host = f"{endpoint}.modal-db"
+        elif not options and out["host"]:
+            host = out["host"]
+        else:
+            raise InvalidError(
+                f"Database '{self.name}' does not support SQL over HTTP, because its connection info has no "
+                "endpoint ID or hostname."
+            )
+        user, password, dbname = (urllib.parse.quote(out[k], safe="") for k in ("user", "password", "dbname"))
+        async with self._lock:
+            self._sql_dsn = self._sql_dsn or f"postgresql://{user}:{password}@{host}/{dbname}"
+            return self._sql_dsn
+
+    async def query(self, sql: str, params: Sequence[Any] | None = None) -> QueryResult:
+        """Run one SQL statement over HTTPS and return its rows, command and row count.
+
+        `params` fill the statement's `$1`, `$2`, ... placeholders. Each statement is sent once and never retried.
+        """
+        if not isinstance(sql, str) or not sql:
+            raise InvalidError("`sql` must be a non-empty SQL string.")
+        if params is not None and (isinstance(params, (str, bytes, bytearray)) or not isinstance(params, Sequence)):
+            raise InvalidError("`params` must be a sequence of parameter values, such as a list or tuple.")
+        import aiohttp
+
+        dsn = await self._sql_connection_string()
+        url, session = _service_url(self._region) + "/sql", ClientSessionRegistry.get_session()
+        body = {"query": sql, "params": [_pg_text_param(p) for p in ([] if params is None else params)]}
+        try:
+            async with session.post(
+                url,
+                json=body,
+                headers={"Neon-Connection-String": dsn, "Neon-Pool-Opt-In": "true"},
+                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S),
+                allow_redirects=False,
+            ) as resp:
+                raw = await resp.read()
+                if resp.status >= 300:
+                    err = _error_for(resp.status, raw)
+                    if isinstance(err, _Transient):
+                        # The statement may have run, so a retryable status is reported without being retried.
+                        raise ServiceError(str(err)) from None
+                    raise err
+                data = json.loads(raw)
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            # aiohttp exceptions carry the request headers, which hold the database password.
+            raise ServiceError(
+                f"The database service did not answer ({type(exc).__name__}), so the statement may still have run."
+            ) from None
+        return QueryResult(
+            rows=data.get("rows", []), command=data.get("command") or "", row_count=data.get("rowCount") or 0
+        )
 
     connect = MethodWithAio(_connect, _connect_aio, synchronizer)
 

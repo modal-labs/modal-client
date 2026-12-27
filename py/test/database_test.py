@@ -17,7 +17,7 @@ from aiohttp.web import Application, Response, json_response
 from grpclib import GRPCError, Status
 
 from modal import exception
-from modal._database import Database
+from modal._database import Database, QueryResult
 from modal._utils.async_utils import synchronizer
 from modal._utils.http_utils import run_temporary_http_server
 from modal.client import _Client
@@ -27,9 +27,12 @@ ID, OTHER_ID = "db-m9s346q3d25vt4f5v37e3s3e28", "db-01arz3ndde2tsv4rrffq69g5f2"
 KEY = "11111111-2222-4333-8444-555555555555"
 PATH, BY_NAME, CREATE = "/v1/databases/", "/v1/databases/by-name", "/v1/databases"
 INFO = PATH + ID + "/connection-info"
+SQL = "/sql"
 MISSING, SECRET = {"code": "NOT_FOUND"}, "a-shared-secret-of-at-least-32-bytes"
 ERRORS = {400: exception.InvalidError, 401: exception.AuthError, 403: exception.PermissionDeniedError}
 ERRORS.update({404: exception.NotFoundError, 409: exception.ConflictError})
+CONNECTION = {"host": "ep-1", "port": 5432, "database": "db", "username": "app", "password": "p@ss/w ord?"}
+CONNECTION.update(sslmode="require", options="endpoint=ep-01")
 DETAIL: dict[str, Any] = {"id": ID, "name": "orders", "environment_name": "main", "size": "small"}
 DETAIL.update(durability="regional", region="us-east-1", status="ready", created_at="2026-12-25", pg_version=17)
 DETAIL.update(current_operation={"id": "op-1"}, endpoint={"id": "ep-1", "host": None, "port": None})
@@ -38,7 +41,8 @@ pytestmark = pytest.mark.asyncio
 
 @pytest_asyncio.fixture
 async def service(monkeypatch, servicer):
-    st: dict[str, Any] = {"records": {ID: dict(DETAIL)}, "requests": [], "responses": {}, "tokens": {}}
+    st: dict[str, Any] = {"records": {ID: dict(DETAIL)}, "requests": [], "responses": {}, "tokens": {}, "bodies": []}
+    result = {"rows": [{"id": 1}], "command": "SELECT", "rowCount": 1}
 
     async def mint(_servicer, stream):  # each token is scoped to the environment that asks for it
         env = (await stream.recv_message()).environment_name
@@ -53,6 +57,9 @@ async def service(monkeypatch, servicer):
             if payload is None:
                 return Response(status=status)
             return json_response(payload, status=status, headers={"Location": path} if status == 302 else None)
+        if path == SQL:
+            st["bodies"].append(await request.json())
+            return json_response(result)
         if path.endswith("/connection-info"):
             return json_response(st["connection"])
         if method == "POST":
@@ -316,12 +323,98 @@ async def test_connect(client, service, driver, monkeypatch):
     assert len(service["requests"]) == sent
 
 
+async def test_query(client, service):
+    db = Database.from_name("orders", client=client, environment_name="main")
+    service["connection"] = CONNECTION
+    params: list[Any] = [None, True, False, 3, "x", b"ab", [1, "two"]]
+    expected = QueryResult(rows=[{"id": 1}], command="SELECT", row_count=1)
+    assert await db.query.aio("SELECT $1, $2, $3, $4, $5, $6, $7", params) == expected
+    method, path, _, headers = service["requests"][-1]
+    assert (method, path) == ("POST", SQL) and "Authorization" not in headers
+    # The endpoint is the first host label, and credentials are escaped so they survive the URL.
+    assert headers["Neon-Connection-String"] == "postgresql://app:p%40ss%2Fw%20ord%3F@ep-01.modal-db/db"
+    assert headers["Neon-Pool-Opt-In"] == "true"
+    # Parameters are sent as Postgres text, with booleans checked ahead of the ints they subclass and bytes
+    # hex-encoded so the stored value is the caller's.
+    assert service["bodies"][-1]["params"] == [None, "true", "false", "3", "x", "\\x6162", ["1", "two"]]
+    await db.query.aio("SELECT 1")
+    assert service["bodies"][-1]["params"] == []
+    # The connection string is cached, and the sync method shares that cache.
+    assert await asyncio.to_thread(db.query, "SELECT 1") == expected
+    assert [r[1] for r in service["requests"]].count(INFO) == 1
+    # A pickled handle holds no connection string, so it holds no database password.
+    assert b"postgresql://" not in pickle.dumps(db)
+    # A database reached through its own hostname needs no options override.
+    direct = Database.from_name("orders", client=client, environment_name="main")
+    service["connection"] = {**CONNECTION, "options": None, "host": "ep-02.db.example.com"}
+    await direct.query.aio("SELECT 1")
+    assert service["requests"][-1][3]["Neon-Connection-String"].endswith("@ep-02.db.example.com/db")
+    service["connection"] = {**CONNECTION, "options": None, "host": None}
+    hostless = Database.from_name("orders", client=client, environment_name="main")
+    with pytest.raises(exception.InvalidError, match="does not support SQL over HTTP"):
+        await hostless.query.aio("SELECT 1")
+    # A bad statement or parameter list is refused before anything is sent.
+    sent = (len(service["requests"]), len(service["bodies"]))
+    for bad_sql in ("", b"SELECT 1", None):
+        with pytest.raises(exception.InvalidError, match="non-empty SQL string"):
+            await db.query.aio(bad_sql)  # type: ignore[arg-type]
+    for bad_params in ("abc", b"abc", bytearray(b"abc"), 1):
+        with pytest.raises(exception.InvalidError, match="sequence of parameter values"):
+            await db.query.aio("SELECT 1", bad_params)  # type: ignore[arg-type]
+    assert (len(service["requests"]), len(service["bodies"])) == sent
+    # Deleting drops the cached connection string, so the next query refetches it and a deleted database refuses.
+    service["responses"][INFO] = [(409, {"code": "FAILED_PRECONDITION", "message": "deleted"})]
+    await db.delete.aio()
+    infos = [r[1] for r in service["requests"]].count(INFO)
+    with pytest.raises(exception.ConflictError, match="deleted"):
+        await db.query.aio("SELECT 1")
+    assert [r[1] for r in service["requests"]].count(INFO) == infos + 1
+    # A closed client stops a warm handle from reusing its cached connection string.
+    service["responses"].clear()
+    service["connection"] = CONNECTION
+    service["records"][ID]["status"] = "ready"
+    warm = Database.from_name("orders", client=client, environment_name="main")
+    await warm.query.aio("SELECT 1")
+    await client.close.aio()
+    with pytest.raises(exception.ClientClosed):
+        await warm.query.aio("SELECT 1")
+
+
+async def test_query_failures(client, service, monkeypatch):
+    db = Database.from_name("orders", client=client, environment_name="main")
+    service["connection"] = CONNECTION
+    service["responses"][SQL] = [(400, {"message": "syntax error at or near"})]
+    with pytest.raises(exception.InvalidError, match="syntax error"):
+        await db.query.aio("SELECT nope")
+    for status in (502, 503):
+        # The statement may already have run, so a failing request is reported once and not retried.
+        service["responses"][SQL] = [(status, {"message": "unavailable"})]
+        with pytest.raises(exception.ServiceError, match="unavailable") as err:
+            await db.query.aio("INSERT INTO t VALUES (1)")
+        assert type(err.value) is exception.ServiceError
+    service["responses"][SQL] = [(302, {"message": "moved"})]
+    with pytest.raises(exception.ServiceError, match="moved"):
+        await db.query.aio("SELECT 1")
+    assert [r[1] for r in service["requests"]].count(SQL) == 4
+    monkeypatch.setenv("MODAL_DATABASES_URL", "http://127.0.0.1:1")
+    with pytest.raises(exception.ServiceError, match="did not answer") as unreachable:
+        await db.query.aio("SELECT 1")
+    # aiohttp errors carry the request headers, so neither the credential nor the header may reach the error.
+    leaked = [str(unreachable.value), *(str(arg) for arg in unreachable.value.args)]
+    assert unreachable.value.__suppress_context__
+    assert not any(secret in text for text in leaked for secret in ("p@ss", "p%40ss", "Neon-Connection-String"))
+
+
 async def test_region(client, service, monkeypatch):
     records: dict[str, dict[str, Any]] = {}
     hits: list[tuple[str, str]] = []
 
     async def west_serve(request):
         hits.append((request.method, request.path))
+        if request.path == SQL:
+            return json_response({"rows": [], "command": "SELECT", "rowCount": 0})
+        if request.path.endswith("/connection-info"):
+            return json_response(CONNECTION)
         if request.method == "POST":
             oid = f"db-w-{len(records)}"
             records[oid] = {**DETAIL, "id": oid, "name": (await request.json())["name"], "region": "us-west-2"}
@@ -350,6 +443,8 @@ async def test_region(client, service, monkeypatch):
         assert [d.name for d in await Database.objects.list.aio(**in_west)] == ["west-orders"]
         await Database.objects.delete.aio("west-orders", **in_west)
         assert records[db.object_id]["status"] == "deleted" and not service["requests"]
+        assert await db.query.aio("SELECT 1") == QueryResult([], "SELECT", 0)  # answered in the database's region
+        assert hits[-1] == ("POST", SQL) and not service["requests"]
 
         sent = len(hits)
         assert (await Database.from_name("orders", client=client, environment_name="main").info.aio()).id == ID
