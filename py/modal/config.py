@@ -156,12 +156,6 @@ from .exception import AuthError, InvalidError, NotFoundError
 
 # By default, try api.modal.com and fail over to api.modal2.com
 DEFAULT_SERVER_URL = "https://api.modal.com,https://api.modal2.com"
-DEFAULT_STREAMS_URL = "https://modal-labs-streams--streams-service-proxy-direct.us-east.modal.direct"
-DEFAULT_KVQ_URL = "https://modal-labs-streams--kvq-service-proxy-direct.us-east.modal.direct"
-DEFAULT_KVQ_US_WEST_URL = "https://modal-labs-streams--kvq-service-us-west-proxy-direct.us-west.modal.direct"
-DEFAULT_WORKFLOWS_URL = "https://modal-labs-streams--workflows-service-api-direct.us-east.modal.direct"
-DEFAULT_DATABASES_URL = "https://modal-labs-streams--modal-db-db-proxy-direct.us-east.modal.direct"
-DEFAULT_DATABASES_US_WEST_URL = "https://modal-labs-streams--modal-db-us-west-db-proxy-direct.us-west.modal.direct"
 
 
 # Locate config file and read it
@@ -546,10 +540,6 @@ _SETTINGS = {
     "sandbox_channel_idle_timeout": _Setting(30, transform=float),
     "volume_block_read_timeout": _Setting(60, transform=float),
     # --- Internal configuration --------------------------------------------------
-    "streams_url": _Setting(DEFAULT_STREAMS_URL, internal=True),
-    "kvq_url": _Setting(DEFAULT_KVQ_URL, internal=True),
-    "workflows_url": _Setting(DEFAULT_WORKFLOWS_URL, internal=True),
-    "databases_url": _Setting(DEFAULT_DATABASES_URL, internal=True),
     "sync_entrypoint": _Setting(internal=True),
     "heartbeat_interval": _Setting(15, float, internal=True),
     "function_runtime": _Setting(internal=True),
