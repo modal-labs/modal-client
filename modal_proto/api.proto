@@ -5898,6 +5898,8 @@ message TaskClusterHelloResponse {
   repeated string fabric_ids = 6;
   // The rdma_ips of all ranks in no particular order. Empty unless every rank sent some.
   repeated string rdma_ips = 7;
+  // The rank that each of the rdma_ips belongs to
+  repeated uint32 rdma_ip_ranks = 8;
 }
 
 message TaskCurrentInputsResponse {

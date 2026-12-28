@@ -70969,6 +70969,7 @@ type TaskClusterHelloResponse struct {
 	xxx_hidden_ImexPeerIps      []string               `protobuf:"bytes,5,rep,name=imex_peer_ips,json=imexPeerIps,proto3"`
 	xxx_hidden_FabricIds        []string               `protobuf:"bytes,6,rep,name=fabric_ids,json=fabricIds,proto3"`
 	xxx_hidden_RdmaIps          []string               `protobuf:"bytes,7,rep,name=rdma_ips,json=rdmaIps,proto3"`
+	xxx_hidden_RdmaIpRanks      []uint32               `protobuf:"varint,8,rep,packed,name=rdma_ip_ranks,json=rdmaIpRanks,proto3"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -71047,6 +71048,13 @@ func (x *TaskClusterHelloResponse) GetRdmaIps() []string {
 	return nil
 }
 
+func (x *TaskClusterHelloResponse) GetRdmaIpRanks() []uint32 {
+	if x != nil {
+		return x.xxx_hidden_RdmaIpRanks
+	}
+	return nil
+}
+
 func (x *TaskClusterHelloResponse) SetClusterId(v string) {
 	x.xxx_hidden_ClusterId = v
 }
@@ -71075,6 +71083,10 @@ func (x *TaskClusterHelloResponse) SetRdmaIps(v []string) {
 	x.xxx_hidden_RdmaIps = v
 }
 
+func (x *TaskClusterHelloResponse) SetRdmaIpRanks(v []uint32) {
+	x.xxx_hidden_RdmaIpRanks = v
+}
+
 type TaskClusterHelloResponse_builder struct {
 	_ [0]func() // Prevents comparability and use of unkeyed literals for the builder.
 
@@ -71090,6 +71102,8 @@ type TaskClusterHelloResponse_builder struct {
 	FabricIds []string
 	// The rdma_ips of all ranks in no particular order. Empty unless every rank sent some.
 	RdmaIps []string
+	// The rank that each of the rdma_ips belongs to
+	RdmaIpRanks []uint32
 }
 
 func (b0 TaskClusterHelloResponse_builder) Build() *TaskClusterHelloResponse {
@@ -71103,6 +71117,7 @@ func (b0 TaskClusterHelloResponse_builder) Build() *TaskClusterHelloResponse {
 	x.xxx_hidden_ImexPeerIps = b.ImexPeerIps
 	x.xxx_hidden_FabricIds = b.FabricIds
 	x.xxx_hidden_RdmaIps = b.RdmaIps
+	x.xxx_hidden_RdmaIpRanks = b.RdmaIpRanks
 	return m0
 }
 
@@ -91607,7 +91622,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\fcontainer_ip\x18\x02 \x01(\tR\vcontainerIp\x12 \n" +
 	"\fimex_host_ip\x18\x03 \x01(\tR\n" +
 	"imexHostIp\x12\x19\n" +
-	"\brdma_ips\x18\x04 \x03(\tR\ardmaIps\"\x8d\x02\n" +
+	"\brdma_ips\x18\x04 \x03(\tR\ardmaIps\"\xb1\x02\n" +
 	"\x18TaskClusterHelloResponse\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12!\n" +
@@ -91617,7 +91632,8 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\rimex_peer_ips\x18\x05 \x03(\tR\vimexPeerIps\x12\x1d\n" +
 	"\n" +
 	"fabric_ids\x18\x06 \x03(\tR\tfabricIds\x12\x19\n" +
-	"\brdma_ips\x18\a \x03(\tR\ardmaIps\"8\n" +
+	"\brdma_ips\x18\a \x03(\tR\ardmaIps\x12\"\n" +
+	"\rrdma_ip_ranks\x18\b \x03(\rR\vrdmaIpRanks\"8\n" +
 	"\x19TaskCurrentInputsResponse\x12\x1b\n" +
 	"\tinput_ids\x18\x01 \x03(\tR\binputIds\"<\n" +
 	"!TaskGetCommandRouterAccessRequest\x12\x17\n" +
