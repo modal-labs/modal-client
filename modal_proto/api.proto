@@ -5398,6 +5398,8 @@ message ServiceUser {
   message TokenMetadata {
     string token_id = 1;
     optional google.protobuf.Timestamp expires_at = 2;
+    // True while a rotated token remains usable during its grace period.
+    optional bool retiring = 3;
   }
 
   string name = 1;

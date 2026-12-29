@@ -86850,11 +86850,14 @@ func (b0 ServiceUser_EnvironmentRoleEntry_builder) Build() *ServiceUser_Environm
 }
 
 type ServiceUser_TokenMetadata struct {
-	state                protoimpl.MessageState `protogen:"opaque.v1"`
-	xxx_hidden_TokenId   string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3"`
-	xxx_hidden_ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3,oneof"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state                  protoimpl.MessageState `protogen:"opaque.v1"`
+	xxx_hidden_TokenId     string                 `protobuf:"bytes,1,opt,name=token_id,json=tokenId,proto3"`
+	xxx_hidden_ExpiresAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3,oneof"`
+	xxx_hidden_Retiring    bool                   `protobuf:"varint,3,opt,name=retiring,proto3,oneof"`
+	XXX_raceDetectHookData protoimpl.RaceDetectHookData
+	XXX_presence           [1]uint32
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *ServiceUser_TokenMetadata) Reset() {
@@ -86896,12 +86899,24 @@ func (x *ServiceUser_TokenMetadata) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ServiceUser_TokenMetadata) GetRetiring() bool {
+	if x != nil {
+		return x.xxx_hidden_Retiring
+	}
+	return false
+}
+
 func (x *ServiceUser_TokenMetadata) SetTokenId(v string) {
 	x.xxx_hidden_TokenId = v
 }
 
 func (x *ServiceUser_TokenMetadata) SetExpiresAt(v *timestamppb.Timestamp) {
 	x.xxx_hidden_ExpiresAt = v
+}
+
+func (x *ServiceUser_TokenMetadata) SetRetiring(v bool) {
+	x.xxx_hidden_Retiring = v
+	protoimpl.X.SetPresent(&(x.XXX_presence[0]), 2, 3)
 }
 
 func (x *ServiceUser_TokenMetadata) HasExpiresAt() bool {
@@ -86911,8 +86926,20 @@ func (x *ServiceUser_TokenMetadata) HasExpiresAt() bool {
 	return x.xxx_hidden_ExpiresAt != nil
 }
 
+func (x *ServiceUser_TokenMetadata) HasRetiring() bool {
+	if x == nil {
+		return false
+	}
+	return protoimpl.X.Present(&(x.XXX_presence[0]), 2)
+}
+
 func (x *ServiceUser_TokenMetadata) ClearExpiresAt() {
 	x.xxx_hidden_ExpiresAt = nil
+}
+
+func (x *ServiceUser_TokenMetadata) ClearRetiring() {
+	protoimpl.X.ClearPresent(&(x.XXX_presence[0]), 2)
+	x.xxx_hidden_Retiring = false
 }
 
 type ServiceUser_TokenMetadata_builder struct {
@@ -86920,6 +86947,8 @@ type ServiceUser_TokenMetadata_builder struct {
 
 	TokenId   string
 	ExpiresAt *timestamppb.Timestamp
+	// True while a rotated token remains usable during its grace period.
+	Retiring *bool
 }
 
 func (b0 ServiceUser_TokenMetadata_builder) Build() *ServiceUser_TokenMetadata {
@@ -86928,6 +86957,10 @@ func (b0 ServiceUser_TokenMetadata_builder) Build() *ServiceUser_TokenMetadata {
 	_, _ = b, x
 	x.xxx_hidden_TokenId = b.TokenId
 	x.xxx_hidden_ExpiresAt = b.ExpiresAt
+	if b.Retiring != nil {
+		protoimpl.X.SetPresentNonAtomic(&(x.XXX_presence[0]), 2, 3)
+		x.xxx_hidden_Retiring = *b.Retiring
+	}
 	return m0
 }
 
@@ -91285,7 +91318,7 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12!\n" +
 	"\fcontainer_id\x18\x03 \x01(\tR\vcontainerId\x12)\n" +
 	"\x10duration_seconds\x18\x04 \x01(\x01R\x0fdurationSeconds\x12\x16\n" +
-	"\x06status\x18\x05 \x01(\x05R\x06status\"\xde\a\n" +
+	"\x06status\x18\x05 \x01(\x05R\x06status\"\x8d\b\n" +
 	"\vServiceUser\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\btoken_id\x18\x02 \x01(\tR\atokenId\x12\x1d\n" +
@@ -91311,12 +91344,14 @@ const file_modal_proto_api_proto_rawDesc = "" +
 	"\x04role\x18\x02 \x01(\x0e2\x1d.modal.client.EnvironmentRoleR\x04role\x12)\n" +
 	"\x10environment_name\x18\x03 \x01(\tR\x0fenvironmentName\x12\x19\n" +
 	"\brole_str\x18\x04 \x01(\tR\aroleStr\x12g\n" +
-	"\x1benvironment_role_definition\x18\x06 \x01(\v2'.modal.client.EnvironmentRoleDefinitionR\x19environmentRoleDefinitionJ\x04\b\x05\x10\x06\x1ay\n" +
+	"\x1benvironment_role_definition\x18\x06 \x01(\v2'.modal.client.EnvironmentRoleDefinitionR\x19environmentRoleDefinitionJ\x04\b\x05\x10\x06\x1a\xa7\x01\n" +
 	"\rTokenMetadata\x12\x19\n" +
 	"\btoken_id\x18\x01 \x01(\tR\atokenId\x12>\n" +
 	"\n" +
-	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\texpiresAt\x88\x01\x01B\r\n" +
-	"\v_expires_atB\r\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\texpiresAt\x88\x01\x01\x12\x1f\n" +
+	"\bretiring\x18\x03 \x01(\bH\x01R\bretiring\x88\x01\x01B\r\n" +
+	"\v_expires_atB\v\n" +
+	"\t_retiringB\r\n" +
 	"\v_expires_at\"\x93\x01\n" +
 	"\x18ServiceUserCreateRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
