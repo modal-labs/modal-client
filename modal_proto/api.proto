@@ -5400,6 +5400,7 @@ message ServiceUser {
     optional google.protobuf.Timestamp expires_at = 2;
     // True while a rotated token remains usable during its grace period.
     optional bool retiring = 3;
+    optional google.protobuf.Timestamp created_at = 4;
   }
 
   string name = 1;
