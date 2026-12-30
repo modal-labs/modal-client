@@ -1607,8 +1607,21 @@ async def test_persistent_sandbox_concurrent_operations_share_one_implicit_resum
     await Sandbox.from_id(sb.object_id, client=client)._experimental_pause.aio()
 
     with servicer.intercept() as ctx, servicer.task_command_router.intercept() as tcr_ctx:
-        for _ in range(3):
-            tcr_ctx.add_response("TaskExecStart", GRPCError(Status.NOT_FOUND, "sandbox has stopped"))
+        stale_requests = 0
+        all_stale_requests_received = asyncio.Event()
+
+        async def exec_start(router, stream):
+            nonlocal stale_requests
+            if stale_requests == 3:
+                tcr_ctx.custom_defaults.pop("TaskExecStart", None)
+                return await router.TaskExecStart(stream)
+            stale_requests += 1
+            if stale_requests == 3:
+                all_stale_requests_received.set()
+            await all_stale_requests_received.wait()
+            raise GRPCError(Status.NOT_FOUND, "sandbox has stopped")
+
+        tcr_ctx.set_responder("TaskExecStart", exec_start)
         processes = await asyncio.gather(*(sb.exec.aio("echo", "hello") for _ in range(3)))
         for p in processes:
             assert await p.wait.aio() == 0
