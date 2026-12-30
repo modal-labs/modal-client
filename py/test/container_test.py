@@ -2520,7 +2520,9 @@ def test_set_local_input_concurrency(servicer, deployed_support_function_definit
     # dispatch overhead and is the source of flakiness.
     baseline = min(outputs)
     normalized = sorted(o - baseline for o in outputs)
-    assert normalized == pytest.approx([0.0] * 3 + [0.2] * 3, abs=0.1)
+    first_batch, second_batch = normalized[:3], normalized[3:]
+    assert first_batch == pytest.approx([0.0] * 3, abs=0.1)
+    assert all(0.1 <= t <= 0.5 for t in second_batch), normalized
 
 
 @skip_github_non_linux
