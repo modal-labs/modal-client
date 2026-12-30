@@ -816,12 +816,31 @@ def test_experimental_set_name_rejects_v1(app, servicer, monkeypatch):
     assert ctx.get_requests("SandboxSetName") == []
 
 
-def test_experimental_set_name_rejects_invalid_name(app, servicer):
+_INVALID_SANDBOX_NAMES = [
+    "bad name",  # contains a space
+    "a" * 65,  # too long
+    "ap-" + "a" * 22,  # collides with the App ID format
+    "bad/name",  # disallowed character
+]
+
+
+@pytest.mark.parametrize("name", _INVALID_SANDBOX_NAMES)
+def test_sandbox_create_v2_rejects_invalid_name(app, servicer, name):
+    with servicer.intercept() as ctx:
+        with pytest.raises(InvalidError, match="Invalid Sandbox name"):
+            _create_v2_sandbox("sleep", "120", app=app, name=name)
+
+    assert ctx.get_requests("SandboxCreate") == []
+    assert ctx.get_requests("SandboxCreateV2") == []
+
+
+@pytest.mark.parametrize("name", _INVALID_SANDBOX_NAMES)
+def test_experimental_set_name_rejects_invalid_name(app, servicer, name):
     sb = _create_v2_sandbox("bash", "-c", "sleep 100", app=app)
 
     with servicer.intercept() as ctx:
         with pytest.raises(InvalidError, match="Invalid Sandbox name"):
-            sb._experimental_set_name("bad name")
+            sb._experimental_set_name(name)
 
     # Validation happens client-side, so no RPC should be sent.
     assert ctx.get_requests("SandboxSetName") == []
