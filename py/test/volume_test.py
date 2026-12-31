@@ -857,9 +857,14 @@ async def test_open_files_error_annotation(tmp_path):
     open_path = tmp_path / "bar.txt"
     open_path.write_text("")
     proc = await asyncio.create_subprocess_exec("tail", "-f", open_path.as_posix())
-    await asyncio.sleep(0.01)  # Give process some time to start
-    assert _open_files_error_annotation(tmp_path) == f"path bar.txt is open from 'tail -f {open_path.as_posix()}'"
-    proc.kill()
+    expected = f"path bar.txt is open from 'tail -f {open_path.as_posix()}'"
+    try:
+        deadline = time.monotonic() + 5
+        while (annotation := _open_files_error_annotation(tmp_path)) != expected and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert annotation == expected
+    finally:
+        proc.kill()
     await proc.wait()
     assert _open_files_error_annotation(tmp_path) is None
 
