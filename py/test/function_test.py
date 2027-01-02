@@ -1155,6 +1155,29 @@ def test_generator(client, servicer):
             list(later_gen_modal.remote_gen())
 
 
+@pytest.mark.parametrize("routing_region", [None, "us-east"])
+def test_generator_data_out_metadata(client, servicer, routing_region):
+    app = App(include_source=False)
+    generator = app.function(routing_region=routing_region)(later_gen)
+    servicer.function_body(lambda: api_pb2.GeneratorDone(items_total=1))
+    headers = []
+
+    async def get_data_out(self, stream):
+        await stream.recv_message()
+        headers.append((stream.metadata.get("x-modal-input-plane-region"), stream.metadata.get("x-modal-auth-token")))
+        if len(headers) == 1:
+            raise GRPCError(Status.UNAVAILABLE, "retry")
+        await stream.send_message(
+            api_pb2.DataChunk(index=1, data_format=api_pb2.DATA_FORMAT_PICKLE, data=cloudpickle.dumps("foo"))
+        )
+
+    with app.run(client=client), servicer.intercept() as ctx:
+        ctx.set_responder("FunctionCallGetDataOut", get_data_out)
+        assert list(generator.remote_gen()) == ["foo"]
+
+    assert set(headers) == {(routing_region, servicer.auth_token if routing_region else None)}
+
+
 def test_generator_map_invalid(client, servicer):
     app = App(include_source=False)
 

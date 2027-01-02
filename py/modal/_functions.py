@@ -503,6 +503,7 @@ class _InputPlaneInvocation:
                     variant="data_out",
                     attempt_token=self.attempt_token,
                     blob_target=self.blob_target,
+                    input_plane_region=self.input_plane_region,
                 ),
                 callable_to_agen(self.run_function),
             )

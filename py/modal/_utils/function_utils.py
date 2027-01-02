@@ -450,6 +450,7 @@ async def _stream_function_call_data(
     variant: Literal["data_in", "data_out"],
     attempt_token: str | None = None,
     blob_target: FunctionBlobTarget | None = None,
+    input_plane_region: str | None = None,
 ) -> AsyncGenerator[Any, None]:
     """Read from the `data_in` or `data_out` stream of a function call."""
     if not function_call_id and not attempt_token:
@@ -478,8 +479,11 @@ async def _stream_function_call_data(
         )
         if attempt_token:
             req.attempt_token = attempt_token  # oneof clears function_call_id.
+        metadata = None
+        if input_plane_region is not None:
+            metadata = await client.get_input_plane_metadata(input_plane_region)
         try:
-            async for chunk in stub_fn.unary_stream(req):
+            async for chunk in stub_fn.unary_stream(req, metadata=metadata):
                 if chunk.index <= last_index:
                     continue
                 if chunk.data_blob_id:
